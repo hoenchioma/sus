@@ -414,6 +414,7 @@ export default {
 
     if (url.pathname === '/api/stats/games' && request.method === 'POST') {
       // A one-phone game, sent by the phone once it ends. Silent either way: the phone doesn't retry on errors.
+      if (!env.STATS) return new Response(null, { status: 204 });
       const body = await request.text();
       if (body.length > 100_000) return json({ error: 'Too big' }, 413);
       let upload: unknown;
