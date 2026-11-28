@@ -17,7 +17,7 @@ import { formatClock, QuotaError, roomGame } from './lib/room';
 import { QuotaNotice } from './components/Quota';
 import { TvPair } from './screens/TvPair';
 import { LinkTv } from './screens/LinkTv';
-import { useReportGame } from './lib/stats';
+import { fingerprint, useReportGame } from './lib/stats';
 
 export interface Saved {
   game: Game;
@@ -131,7 +131,7 @@ function LocalApp() {
   const statsId = saved ? saved.id ?? `mafia-${saved.game.setup.players[0]?.id}` : '';
   useReportGame(
     ended && { family: 'mafia', id: statsId, skin: ended.skin, startedAt: ended.startedAt ?? null, game: ended.game },
-    ended ? `${statsId}:${ended.game.cursor}:${ended.game.ended}` : '',
+    ended ? `${statsId}:${fingerprint([ended.game.steps.slice(0, ended.game.cursor + 1), ended.game.ended])}` : '',
   );
 
   let content;

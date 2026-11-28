@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "npm run db:local && wrangler dev",
+    "dev": "npm run db:local && wrangler dev --var STATS_SECRET:local-development-only",
     "deploy": "node scripts/deploy.mjs",
     "typecheck": "tsc -p .",
     "db:local": "wrangler d1 migrations apply sus-stats --local"

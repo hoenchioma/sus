@@ -19,7 +19,7 @@ import {
   type Member,
   type Room,
 } from '@sus/engine';
-import { isDeviceId, saveRecord, type StatsEnv } from './stats';
+import { isDeviceId, saveRecord, statsReady, uploadsToday, UPLOADS_PER_DAY, type StatsEnv } from './stats';
 
 type AnyRoom = Room | quest.QuestRoom;
 
@@ -73,6 +73,13 @@ function quotaResetsAt() {
 }
 
 const quotaResponse = () => json({ error: 'quota', resetAt: quotaResetsAt() }, 503);
+/** A short fingerprint of a string (FNV-1a), to notice when a finished game's steps change. */
+function hashOf(text: string) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(36);
+}
+
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 
 const json = (data: unknown, status = 200) =>
@@ -111,11 +118,12 @@ export class RoomObject extends DurableObject<Env> {
   private finishedGame(): GameRecord | null {
     const room = this.room!;
     if (room.phase !== 'over') return null;
-    const key = `${room.gameId}:${room.steps.length}`;
+    // Changes whenever the ending changes, e.g. a host undoes the last vote and it goes the other way.
+    const key = `${room.gameId}:${hashOf(JSON.stringify(room.steps))}`;
     if (room.recorded === key) return null;
     // Marked even with stats off, so turning them on later doesn't record old games with the wrong end time.
     room.recorded = key;
-    if (!this.env.STATS) return null;
+    if (!statsReady(this.env)) return null;
     try {
       const meta = { endedAt: Date.now() };
       return isQuest(room) ? questRoomRecord(room, meta) : mafiaRoomRecord(room, meta);
@@ -274,7 +282,7 @@ export class RoomObject extends DurableObject<Env> {
       const result = msg.type === 'join' ? games.join(room, msg.name, env) : games.rejoin(room, msg.code, env) ?? 'That code is not valid';
       if (typeof result === 'string') return fail(result);
       // A random ID from the phone, so the same phone can be recognised across games in the stats.
-      if (this.env.STATS && isDeviceId(msg.device)) result.device = msg.device;
+      if (statsReady(this.env) && isDeviceId(msg.device)) result.device = msg.device;
       if (msg.test === true) result.test = true;
       ws.serializeAttachment({ playerId: result.id, tv: false } satisfies Attachment);
       ws.send(JSON.stringify({ type: 'joined', token: result.token }));
@@ -414,13 +422,16 @@ export default {
       return json({ error: 'Could not create a room, try again' }, 503);
     }
 
-    if (url.pathname === '/api/stats' && request.method === 'GET') return json({ enabled: !!env.STATS });
+    if (url.pathname === '/api/stats' && request.method === 'GET') return json({ enabled: statsReady(env) });
 
     if (url.pathname === '/api/stats/games' && request.method === 'POST') {
       // A one-phone game, sent by the phone once it ends. Silent either way: the phone doesn't retry on errors.
-      if (!env.STATS) return new Response(null, { status: 204 });
+      if (!statsReady(env)) return new Response(null, { status: 204 });
+      // Refuse big bodies before reading them; a game is a few kilobytes.
+      if (Number(request.headers.get('content-length') ?? Infinity) > 100_000) return json({ error: 'Too big' }, 413);
       const body = await request.text();
       if (body.length > 100_000) return json({ error: 'Too big' }, 413);
+      if ((await uploadsToday(env.STATS)) >= UPLOADS_PER_DAY) return new Response(null, { status: 204 });
       let upload: unknown;
       try {
         upload = JSON.parse(body);

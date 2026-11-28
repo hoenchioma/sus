@@ -425,6 +425,7 @@ function admin(room: QuestRoom, action: QuestAdmin, env: Env): string | null {
       room.steps.pop();
       room.pendingVotes = {};
       if (room.phase === 'over') room.phase = 'game';
+      room.endedByHost = false;
       announce(room, { kind: 'host', hostEvent: 'undo' });
       return null;
     }

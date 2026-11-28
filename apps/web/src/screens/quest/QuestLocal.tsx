@@ -10,7 +10,7 @@ import { useWakeLock } from '../../lib/wakeLock';
 import { cardName, type QuestSkinId } from '../../skins/quest';
 import { ChapterTrack, CharacterReveal, QuestSettingsPanel, RejectionTrack, SeatList, useQuestText, type QuestText } from './parts';
 import { FullscreenButton } from '../../components/FullscreenButton';
-import { useReportGame } from '../../lib/stats';
+import { fingerprint, useReportGame } from '../../lib/stats';
 
 interface Draft {
   names: string[];
@@ -303,7 +303,7 @@ function Board({ saved, setSaved, text, onExit }: { saved: Saved; setSaved: (s: 
   const nameOf = (id: string) => setup.players.find((p) => p.id === id)?.name ?? '?';
   const over = state.phase === 'over';
   const statsId = saved.id ?? `quest-${setup.players[0]?.id}`;
-  useReportGame(over ? { family: 'quest', id: statsId, skin: saved.skin, startedAt: saved.startedAt ?? null, setup, steps } : null, over ? `${statsId}:${steps.length}` : '');
+  useReportGame(over ? { family: 'quest', id: statsId, skin: saved.skin, startedAt: saved.startedAt ?? null, setup, steps } : null, over ? `${statsId}:${fingerprint(steps)}` : '');
 
   const commit = (step: quest.QuestStep) => {
     if (quest.questStepProblem(setup, state, step)) return;

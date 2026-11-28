@@ -16,14 +16,26 @@ export const isDeviceId = (v: unknown): v is string => typeof v === 'string' && 
 
 let warnedNoSecret = false;
 
-async function coder(env: StatsEnv) {
-  let secret = env.STATS_SECRET;
-  if (!secret) {
-    // Only expected in local development; deploys always set one.
-    if (!warnedNoSecret) console.warn('STATS_SECRET is not set; using a development key for stats codes');
-    warnedNoSecret = true;
-    secret = 'local-development-only';
-  }
+/** True when games can be recorded: a database to write to and a key to scramble names with. */
+export function statsReady(env: StatsEnv): env is StatsEnv & { STATS: D1Database; STATS_SECRET: string } {
+  if (!env.STATS) return false;
+  if (env.STATS_SECRET) return true;
+  // Never fall back to a known key: codes made with it could be reversed by anyone with the source.
+  if (!warnedNoSecret) console.error('STATS_SECRET is not set, so games are not being recorded');
+  warnedNoSecret = true;
+  return false;
+}
+
+/** Most one-phone uploads accepted per day, so a flood of fake games can't fill the database or its write allowance. */
+export const UPLOADS_PER_DAY = 300;
+
+export async function uploadsToday(db: D1Database) {
+  const since = new Date(Date.now() - 24 * 3600_000).toISOString();
+  const row = await db.prepare("SELECT count(*) AS n FROM games WHERE source = 'tracker' AND ended_at > ?").bind(since).first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
+async function coder(secret: string) {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return async (kind: 'name' | 'device', value: string) => {
     const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${kind}:${value}`));
@@ -35,9 +47,9 @@ const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOStrin
 
 /** Writes (or rewrites, if the same game ends again after an undo) one game and its seats. */
 export async function saveRecord(env: StatsEnv, record: GameRecord, phoneDevice: string | null = null) {
+  if (!statsReady(env)) return;
   const db = env.STATS;
-  if (!db) return;
-  const code = await coder(env);
+  const code = await coder(env.STATS_SECRET);
   const hostSeat = record.seats.find((s) => s.host);
   const phone = phoneDevice ?? hostSeat?.device ?? null;
 

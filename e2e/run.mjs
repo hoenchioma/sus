@@ -33,7 +33,8 @@ if (!process.env.BASE_URL) {
   // The local stats database needs its tables before the first game ends.
   spawnSync('npm', ['run', 'db:local', '-w', '@sus/server'], { stdio: 'ignore' });
   const log = openSync(`${artifacts}/server.log`, 'w');
-  server = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--ip', '127.0.0.1'], {
+  // A throwaway key, so the local Worker records stats into its local database.
+  server = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--ip', '127.0.0.1', '--var', 'STATS_SECRET:local-development-only'], {
     cwd: new URL('../apps/server/', import.meta.url),
     stdio: ['ignore', log, log],
     detached: true,

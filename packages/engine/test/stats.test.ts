@@ -132,4 +132,23 @@ describe('one-phone uploads', () => {
     expect(trackerRecord(null, 1)).toBe('Bad upload');
     expect(trackerRecord({ family: 'quest', id: 'tracker-game-1', skin: 'polashi', setup: { players: [] }, steps: [] }, 1)).toBe('Bad setup');
   });
+
+  it('refuses setups and values the app could never produce', () => {
+    const game = finished();
+    const villagers = makeSetup({ a: 'villager', b: 'villager', c: 'villager', d: 'villager', e: 'villager' });
+    expect(trackerRecord(upload({ ...game, setup: villagers }), 1)).toBe('Bad roles');
+    expect(trackerRecord(upload({ ...game, setup: { ...setup, roles: { ...setup.roles, a: 'constructor' } } }), 1)).toBe('Bad roles');
+    expect(trackerRecord(upload({ ...game, setup: { ...setup, rules: { deathReveal: 'Someone lives at 1 Main St' } } }), 1)).toBe('Bad setup');
+    expect(trackerRecord(upload({ ...game, steps: [game.steps[1], game.steps[0]] }), 1)).toBe('Bad steps');
+    expect(trackerRecord(upload({ ...game, steps: [{ kind: 'night', actions: { 'free text': 'c' } }, game.steps[1]] }), 1)).toBe('Bad steps');
+    expect(trackerRecord(upload({ ...game, steps: [game.steps[0], { kind: 'day', eliminated: ['a'], mayorRevealed: 'a note' }] }), 1)).toBe('Bad steps');
+    expect(trackerRecord(upload({ ...game, steps: [game.steps[0], { kind: 'day', eliminated: ['a'], note: 'x' }] }), 1)).toBe('Bad steps');
+    expect(trackerRecord(upload(game, { startedAt: -1e20 }), 1_000)).toBe('Bad start time');
+    expect(trackerRecord(upload(game, { skin: 'polashi' }), 1)).toBe('Bad skin');
+  });
+
+  it('keeps uploaded games in their own id space', () => {
+    const record = trackerRecord(upload(finished()), 1);
+    expect(typeof record !== 'string' && record.id).toBe('tracker-tracker-game-1');
+  });
 });
