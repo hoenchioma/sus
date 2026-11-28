@@ -16,15 +16,16 @@ import { Roles, RulesStep } from './Setup';
 import { AnnouncementCard } from '../components/Announcement';
 import { FullscreenButton } from '../components/FullscreenButton';
 import { RoleFace } from '../components/RoleCard';
-import { cardHint, roleGuide, voteHint } from '../lib/guide';
+import { cardHint, QUICK_NIGHT_HINT, roleGuide, voteHint } from '../lib/guide';
 
 type Send = (cmd: Command) => void;
 
 const rulesIn = (view: RoomView) => effectiveRules(view.settings.rules, view.settings.counts);
 
+const inPlayOf = (view: RoomView) => new Set((Object.keys(view.settings.counts) as RoleId[]).filter((r) => (view.settings.counts[r] ?? 0) > 0));
+
 function guideFor(view: RoomView, skin: Skin) {
-  const inPlay = new Set((Object.keys(view.settings.counts) as RoleId[]).filter((r) => (view.settings.counts[r] ?? 0) > 0));
-  return roleGuide(view.you!.role!, skin, rulesIn(view), inPlay, view.settings.nightStyle);
+  return roleGuide(view.you!.role!, skin, rulesIn(view), inPlayOf(view), view.settings.nightStyle);
 }
 
 const teammateNames = (view: RoomView, skin: Skin) => view.you!.teammates.map((t) => `${t.name} (${skin.roles[t.role].name})`);
@@ -521,7 +522,7 @@ function cardTitle(card: CardView, skin: Skin) {
     vigilante: 'Do you take a shot tonight?',
     bodyguard: 'Who do you guard tonight?',
     doctor: 'Who do you protect tonight?',
-    lover: 'Who do you spend the night with?',
+    lover: 'Who is your partner tonight?',
     detective: 'Who do you check tonight?',
   };
   return titles[card.key!] ?? 'Choose a player';
@@ -536,8 +537,14 @@ function NightCardPanel({ card, view, skin, send }: { card: CardView; view: Room
   const mafia = card.kind === 'action' && card.key === 'mafia';
   const locked = !mafia && card.target !== undefined;
   const you = view.you!;
-  // A lone Mafia member has no team votes to watch, so skip that hint for them.
-  const hint = mafia && you.teammates.length === 0 ? null : cardHint(card, skin, rulesIn(view), you.role === 'godfather' || you.teammates.some((t) => t.role === 'godfather'), view.night?.number ?? 1);
+  const alive = (id: string) => view.players.find((p) => p.id === id)?.alive ?? false;
+  const godfatherAlive = you.role === 'godfather' || you.teammates.some((t) => t.role === 'godfather' && alive(t.id));
+  // Quick-tap nights must look the same on every phone, so they all get one shared line. In a narrated night only
+  // the role being called is awake, so the hint can be about their pick (a lone Mafia member has no team votes to watch).
+  const hint =
+    view.settings.nightStyle === 'quick' ? QUICK_NIGHT_HINT :
+    mafia && you.teammates.length === 0 ? null :
+    cardHint(card, skin, rulesIn(view), inPlayOf(view), godfatherAlive, view.night?.number ?? 1);
 
   return (
     <Card className="animate-rise">
