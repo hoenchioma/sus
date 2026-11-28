@@ -110,10 +110,12 @@ export class RoomObject extends DurableObject<Env> {
   /** The record of a game that has just ended, once per ending (a game can end again after the host undoes a step). */
   private finishedGame(): GameRecord | null {
     const room = this.room!;
-    if (room.phase !== 'over' || !this.env.STATS) return null;
+    if (room.phase !== 'over') return null;
     const key = `${room.gameId}:${room.steps.length}`;
     if (room.recorded === key) return null;
+    // Marked even with stats off, so turning them on later doesn't record old games with the wrong end time.
     room.recorded = key;
+    if (!this.env.STATS) return null;
     try {
       const meta = { endedAt: Date.now() };
       return isQuest(room) ? questRoomRecord(room, meta) : mafiaRoomRecord(room, meta);
@@ -272,7 +274,7 @@ export class RoomObject extends DurableObject<Env> {
       const result = msg.type === 'join' ? games.join(room, msg.name, env) : games.rejoin(room, msg.code, env) ?? 'That code is not valid';
       if (typeof result === 'string') return fail(result);
       // A random ID from the phone, so the same phone can be recognised across games in the stats.
-      if (isDeviceId(msg.device)) result.device = msg.device;
+      if (this.env.STATS && isDeviceId(msg.device)) result.device = msg.device;
       if (msg.test === true) result.test = true;
       ws.serializeAttachment({ playerId: result.id, tv: false } satisfies Attachment);
       ws.send(JSON.stringify({ type: 'joined', token: result.token }));
@@ -411,6 +413,8 @@ export default {
       }
       return json({ error: 'Could not create a room, try again' }, 503);
     }
+
+    if (url.pathname === '/api/stats' && request.method === 'GET') return json({ enabled: !!env.STATS });
 
     if (url.pathname === '/api/stats/games' && request.method === 'POST') {
       // A one-phone game, sent by the phone once it ends. Silent either way: the phone doesn't retry on errors.
