@@ -112,8 +112,8 @@ if (stats) {
   // would cut every player off from their earlier games, so leave it alone then.
   const newWorker = !listed.ok && /not found|10007|does not exist/i.test(listed.err + listed.out);
   if (!listed.ok && !newWorker) console.warn(`⚠ Could not check the Worker's secrets, so STATS_SECRET was left as it is: ${listed.err.trim()}`);
-  const names = listed.ok ? (parseJson(listed.out) ?? []).map((s) => s.name) : [];
   if (listed.ok && !Array.isArray(parseJson(listed.out))) fail(`Could not read the Worker's secrets: ${listed.out.trim()}`);
+  const names = listed.ok ? parseJson(listed.out).map((s) => s.name) : [];
   if ((listed.ok || newWorker) && !names.includes('STATS_SECRET')) {
     const secretsFile = join(scratch, 'secrets.json');
     writeFileSync(secretsFile, JSON.stringify({ STATS_SECRET: process.env.STATS_SECRET?.trim() || randomBytes(32).toString('base64url') }));

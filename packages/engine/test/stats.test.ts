@@ -111,7 +111,7 @@ describe('one-phone uploads', () => {
     game = setStep(game, 1, { kind: 'day', eliminated: ['a'] });
     return endGame(game, 'village');
   };
-  const upload = (game: unknown, extra = {}) => ({ family: 'mafia', id: 'tracker-game-1', skin: 'werewolf', game, ...extra });
+  const upload = (game: unknown, extra = {}) => ({ family: 'mafia', id: '0b9c2f4e-6a1d-4c3b-9e8f-7d6c5b4a3f21', skin: 'werewolf', game, ...extra });
 
   it('accepts a finished game and records it without names', () => {
     const record = trackerRecord(upload(finished(), { test: true, startedAt: 10 }), 100);
@@ -130,7 +130,7 @@ describe('one-phone uploads', () => {
     expect(trackerRecord(upload(game, { id: 'x' }), 1)).toBe('Bad id');
     expect(trackerRecord(upload({ ...game, steps: 'nope' }), 1)).toBe('Bad game');
     expect(trackerRecord(null, 1)).toBe('Bad upload');
-    expect(trackerRecord({ family: 'quest', id: 'tracker-game-1', skin: 'polashi', setup: { players: [] }, steps: [] }, 1)).toBe('Bad setup');
+    expect(trackerRecord({ family: 'quest', id: '0b9c2f4e-6a1d-4c3b-9e8f-7d6c5b4a3f21', skin: 'polashi', setup: { players: [] }, steps: [] }, 1)).toBe('Bad setup');
   });
 
   it('refuses setups and values the app could never produce', () => {
@@ -147,8 +147,11 @@ describe('one-phone uploads', () => {
     expect(trackerRecord(upload(game, { skin: 'polashi' }), 1)).toBe('Bad skin');
   });
 
-  it('keeps uploaded games in their own id space', () => {
-    const record = trackerRecord(upload(finished()), 1);
-    expect(typeof record !== 'string' && record.id).toBe('tracker-tracker-game-1');
+  it('refuses ids the app would never make, and role entries for players who are not listed', () => {
+    const game = finished();
+    expect(trackerRecord(upload(game, { id: 'AliKhan_Road5_01711000000' }), 1)).toBe('Bad id');
+    expect(trackerRecord(upload({ ...game, setup: { ...setup, roles: { ...setup.roles, 'Someone lives at 12 Road 5': 'villager' } } }), 1)).toBe('Bad roles');
+    const villagers = makeSetup({ a: 'villager', b: 'villager', c: 'villager', d: 'villager', e: 'villager' });
+    expect(trackerRecord(upload({ ...game, setup: { ...villagers, roles: { ...villagers.roles, ghost: 'mafia' } } }), 1)).toBe('Bad roles');
   });
 });

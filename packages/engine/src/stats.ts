@@ -365,6 +365,10 @@ export type TrackerUpload =
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const has = (o: object, key: string) => Object.prototype.hasOwnProperty.call(o, key);
+/** Roles for exactly the listed players: no extra entries, which would be counted and stored. */
+const rolesMatchPlayers = (setup: { players: { id: string }[]; roles: object }) =>
+  Object.keys(setup.roles).length === setup.players.length && setup.players.every((p) => has(setup.roles, p.id));
+
 const okPlayers = (players: unknown, min: number, max: number) =>
   Array.isArray(players) &&
   players.length >= min &&
@@ -408,11 +412,11 @@ function okMafiaStep(step: unknown, index: number, ids: Set<string>): boolean {
 export function trackerRecord(body: unknown, endedAt: number): GameRecord | string {
   if (!isObject(body)) return 'Bad upload';
   const { id, skin, test, startedAt } = body;
-  if (typeof id !== 'string' || !/^[\w-]{8,64}$/.test(id)) return 'Bad id';
+  // Exactly the ids the app makes (a UUID, perhaps prefixed), so the id can't carry chosen text.
+  if (typeof id !== 'string' || !/^(mafia-|quest-)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32})$/.test(id)) return 'Bad id';
   if (typeof skin !== 'string' || !/^\w{1,20}$/.test(skin)) return 'Bad skin';
   if (startedAt !== undefined && startedAt !== null && (typeof startedAt !== 'number' || !(startedAt <= endedAt && startedAt >= endedAt - MAX_GAME_MS))) return 'Bad start time';
-  // Uploaded games get their own id space, so an upload can never replace a game recorded by a room.
-  const meta: Meta = { id: `tracker-${id}`, skin, test: test === true, startedAt: (startedAt as number | undefined) ?? null, endedAt };
+  const meta: Meta = { id, skin, test: test === true, startedAt: (startedAt as number | undefined) ?? null, endedAt };
 
   try {
     if (body.family === 'mafia') {
@@ -421,7 +425,7 @@ export function trackerRecord(body: unknown, endedAt: number): GameRecord | stri
       if (!isObject(game) || !isObject(game.setup) || !Array.isArray(game.steps) || game.steps.length > 200) return 'Bad game';
       const setup = game.setup as unknown as Setup;
       if (!okPlayers(setup.players, 5, 30) || !isObject(setup.roles) || !okRules(setup.rules, RULE_DEFS as RuleDef<never>[])) return 'Bad setup';
-      if (!setup.players.every((p) => typeof setup.roles[p.id] === 'string' && has(ROLES, setup.roles[p.id]!))) return 'Bad roles';
+      if (!rolesMatchPlayers(setup) || !setup.players.every((p) => typeof setup.roles[p.id] === 'string' && has(ROLES, setup.roles[p.id]!))) return 'Bad roles';
       if (setupProblems(roleCounts(setup)).length) return 'Bad roles';
       const g = game as unknown as Game;
       if (typeof g.cursor !== 'number' || !Number.isInteger(g.cursor) || g.cursor < 0 || g.cursor >= g.steps.length) return 'Bad cursor';
@@ -439,7 +443,7 @@ export function trackerRecord(body: unknown, endedAt: number): GameRecord | stri
       if (!okRules(setup.rules, QUEST_RULE_DEFS as RuleDef<never>[])) return 'Bad setup';
       const n = setup.players.length;
       if (!Number.isInteger(setup.firstCommander) || setup.firstCommander < 0 || setup.firstCommander >= n) return 'Bad setup';
-      if (!setup.players.every((p) => typeof setup.roles[p.id] === 'string' && has(QUEST_ROLES, setup.roles[p.id]!))) return 'Bad roles';
+      if (!rolesMatchPlayers(setup) || !setup.players.every((p) => typeof setup.roles[p.id] === 'string' && has(QUEST_ROLES, setup.roles[p.id]!))) return 'Bad roles';
       // The roles must be exactly the deck the app deals for these rules.
       const dealt = setup.players.map((p) => setup.roles[p.id]!).sort().join();
       if (dealt !== questDeck(n, setup.rules).sort().join()) return 'Bad roles';

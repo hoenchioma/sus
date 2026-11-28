@@ -120,7 +120,8 @@ export class RoomObject extends DurableObject<Env> {
     if (room.phase !== 'over') return null;
     // Changes whenever the ending changes, e.g. a host undoes the last vote and it goes the other way.
     const key = `${room.gameId}:${hashOf(JSON.stringify(room.steps))}`;
-    if (room.recorded === key) return null;
+    // Rooms recorded before the key above existed hold `gameId:stepCount`; treat those as recorded too.
+    if (room.recorded === key || room.recorded === `${room.gameId}:${room.steps.length}`) return null;
     // Marked even with stats off, so turning them on later doesn't record old games with the wrong end time.
     room.recorded = key;
     if (!statsReady(this.env)) return null;
@@ -427,11 +428,11 @@ export default {
     if (url.pathname === '/api/stats/games' && request.method === 'POST') {
       // A one-phone game, sent by the phone once it ends. Silent either way: the phone doesn't retry on errors.
       if (!statsReady(env)) return new Response(null, { status: 204 });
-      // Refuse big bodies before reading them; a game is a few kilobytes.
-      if (Number(request.headers.get('content-length') ?? Infinity) > 100_000) return json({ error: 'Too big' }, 413);
+      // Refuse big bodies before reading them when the size is declared; a game is a few kilobytes.
+      const declared = request.headers.get('content-length');
+      if (declared && Number(declared) > 100_000) return json({ error: 'Too big' }, 413);
       const body = await request.text();
       if (body.length > 100_000) return json({ error: 'Too big' }, 413);
-      if ((await uploadsToday(env.STATS)) >= UPLOADS_PER_DAY) return new Response(null, { status: 204 });
       let upload: unknown;
       try {
         upload = JSON.parse(body);
@@ -440,6 +441,11 @@ export default {
       }
       const record = trackerRecord(upload, Date.now());
       if (typeof record === 'string') return json({ error: record }, 400);
+      // Checked only for valid games, so junk costs no database reads. Past the cap, quietly drop.
+      if ((await uploadsToday(env.STATS)) >= UPLOADS_PER_DAY) return new Response(null, { status: 204 });
+      // An upload may replace an earlier upload of the same game (the host edited its ending), never a room's game.
+      const existing = await env.STATS.prepare('SELECT source FROM games WHERE id = ?').bind(record.id).first<{ source: string }>();
+      if (existing && existing.source !== 'tracker') return json({ error: 'Bad id' }, 400);
       const device = (upload as { device?: unknown }).device;
       await saveRecord(env, record, isDeviceId(device) ? device : null).catch((error) => console.error('stats not saved', error));
       return new Response(null, { status: 204 });

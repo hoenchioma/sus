@@ -10,7 +10,7 @@ import { useWakeLock } from '../../lib/wakeLock';
 import { cardName, type QuestSkinId } from '../../skins/quest';
 import { ChapterTrack, CharacterReveal, QuestSettingsPanel, RejectionTrack, SeatList, useQuestText, type QuestText } from './parts';
 import { FullscreenButton } from '../../components/FullscreenButton';
-import { fingerprint, useReportGame } from '../../lib/stats';
+import { fingerprint, randomId, useReportGame } from '../../lib/stats';
 
 interface Draft {
   names: string[];
@@ -49,9 +49,9 @@ export function QuestLocal() {
         groups={groups}
         text={text}
         onDeal={() => {
-          const players = draft.names.map((name) => ({ id: crypto.randomUUID(), name }));
+          const players = draft.names.map((name) => ({ id: randomId(), name }));
           const setup = quest.dealQuest(players, draft.rules, Math.random, quest.cardFaces(draft.skin), draft.firstCommander ?? undefined);
-          setSaved({ stage: 'reveal', skin: draft.skin, setup, steps: [], redo: [], id: crypto.randomUUID(), startedAt: Date.now() });
+          setSaved({ stage: 'reveal', skin: draft.skin, setup, steps: [], redo: [], id: randomId(), startedAt: Date.now() });
         }}
       />
     );
@@ -303,7 +303,7 @@ function Board({ saved, setSaved, text, onExit }: { saved: Saved; setSaved: (s: 
   const nameOf = (id: string) => setup.players.find((p) => p.id === id)?.name ?? '?';
   const over = state.phase === 'over';
   const statsId = saved.id ?? `quest-${setup.players[0]?.id}`;
-  useReportGame(over ? { family: 'quest', id: statsId, skin: saved.skin, startedAt: saved.startedAt ?? null, setup, steps } : null, over ? `${statsId}:${fingerprint(steps)}` : '');
+  useReportGame(over ? { family: 'quest', id: statsId, skin: saved.skin, startedAt: saved.startedAt ?? null, setup, steps } : null, over ? `${statsId}:${fingerprint(steps)}` : '', over ? `${statsId}:${steps.length}` : undefined);
 
   const commit = (step: quest.QuestStep) => {
     if (quest.questStepProblem(setup, state, step)) return;

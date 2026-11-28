@@ -26,6 +26,7 @@ import { RoleArt } from '../art/RoleArt';
 import { Button, Card, Chip, Screen, TEAM_TEXT } from '../components/ui';
 import { SKINS, type Skin, type SkinId } from '../skins';
 import { FullscreenButton } from '../components/FullscreenButton';
+import { randomId } from '../lib/stats';
 
 const STEPS = ['Players', 'Roles', 'Rules', 'Deal'] as const;
 
@@ -56,7 +57,7 @@ export function SetupScreen({
   ][step];
 
   const start = () => {
-    const players = draft.names.map((name) => ({ id: crypto.randomUUID(), name }));
+    const players = draft.names.map((name) => ({ id: randomId(), name }));
     const roles =
       draft.deal === 'app'
         ? dealRoles(players, draft.counts)
