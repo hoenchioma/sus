@@ -19,5 +19,10 @@
     { "tag": "v1", "new_sqlite_classes": ["RoomObject"] },
     { "tag": "v2", "new_sqlite_classes": ["PairObject"] }
   ],
+  // Long-term game stats. No database id here, so nothing account-specific is in the repo: wrangler commands find
+  // the database by name, and the deploy script creates it on the first deploy and fills in its id.
+  "d1_databases": [
+    { "binding": "STATS", "database_name": "sus-stats", "migrations_dir": "migrations" }
+  ],
   "observability": { "enabled": true }
 }
