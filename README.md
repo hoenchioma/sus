@@ -9,7 +9,7 @@ A helper app for in-person social deduction games: Mafia / Werewolf and Polashi 
 
 ### Mafia / Werewolf
 
-A hidden team kills one player each night; everyone else talks it out by day and votes someone out. The town wins by removing every killer; the Mafia wins once it matches the rest in number. For 5+ players (up to 20 on phones). The setup screen suggests a balanced mix for the player count and scores any mix you pick.
+A hidden team kills one player each night; everyone else talks it out by day and votes someone out. The town wins by removing every killer. The Mafia wins once it matches the rest in number, but only after any Serial Killer is dead. If nobody survives, it's a draw. For 5+ players (up to 20 on phones). The setup screen suggests a balanced mix for the player count and scores any mix you pick.
 
 The two games play by the same rules; only the names, art and narration differ. Each role is listed below as **Mafia name / Werewolf name**.
 
@@ -25,14 +25,14 @@ The two games play by the same rules; only the names, art and narration differ. 
 | **Lover** | Town | Protects a partner each night. If the Lover dies at night, the partner dies too. The partner is named in the morning and can't vote that day. |
 | **Vigilante / Hunter** | Town | One shot at night, once per game. |
 | **Mayor / Elder** | Town | Can reveal themselves by day; from then on their vote counts twice. |
-| **Serial Killer / Lone Wolf** | Neutral | Kills every night; wins only as the last one standing. |
+| **Serial Killer / Lone Wolf** | Neutral | Kills every night. Wins when they're the last one standing, or left one-on-one with a non-Mafia player. While they live, nobody else can win. |
 | **Jester / Fool** | Neutral | Wins by getting voted out. |
 
 House rules cover what a death reveals, whether protectors must switch targets, self-protection, how many votes are needed and how ties are broken, ghost votes for the dead, and more. Presets: Classic, Beginner and Hidden roles. On phones, nights are either *quick tap* (everyone taps at once, so nobody can tell who has a power) or *narrated* (the TV or host phone calls each role in turn).
 
 ### Polashi / Avalon
 
-Teams go on five missions. Each round a leader proposes a team and everyone votes on it. If the team is approved, its members secretly play Success or Betrayal, and one Betrayal sinks the mission (two on mission 4 with 7+ players). Three successes win it for the good side, unless the evil side then identifies their hidden informer. Three failures, or five rejected teams in a row, win it for evil. For 5–15 players (11–15 use a house table).
+The game runs over up to five rounds: *chapters* in Polashi, *quests* in Avalon. Each round a commander (Avalon's leader) proposes a team and everyone votes on it. If the team is approved, its members secretly play Success or Betrayal (Avalon: Fail). One Betrayal sinks the round, or two in round 4 with 7+ players. Three successful rounds win it for the good side, unless Mir Jafar / the Assassin then names Mir Madan / Merlin. Three failed rounds, or five rejected teams in a row, win it for evil. For 5–15 players (11–15 use a house table).
 
 **Polashi** retells the 1757 Battle of Plassey: the Nawab's loyalists against the East India Company (EIC) and its conspirators, in English or Bangla. **Avalon** is the classic Arthurian version. Each role is listed below as **Polashi name / Avalon name**.
 
@@ -40,17 +40,21 @@ Teams go on five missions. Each round a leader proposes a team and everyone vote
 |---|---|---|
 | **Mir Madan / Merlin** | Good | Knows who is evil (except Ray Durlov / Mordred). Must guide without being found out. |
 | **Mohon Lal / Percival** | Good | Sees Mir Madan / Merlin, but Ghoseti Begum / Morgana looks the same. |
-| **Nawab's loyalist / Loyal Servant** | Good | No power. |
-| **Mir Jafar / Assassin** | Evil | Knows the evil team. If good wins three missions, gets one guess at Mir Madan / Merlin; a correct guess wins it for evil. |
+| **Nawab's loyalist / Loyal Servant of Arthur** | Good | No power. |
+| **Mir Jafar / Assassin** | Evil | Knows the evil team. If good wins three rounds, gets one guess at Mir Madan / Merlin; a correct guess wins it for evil. |
 | **Ghoseti Begum / Morgana** | Evil | Appears as Mir Madan / Merlin to Mohon Lal / Percival. |
 | **Ray Durlov / Mordred** | Evil | Hidden from Mir Madan / Merlin. |
 | **Umichad / Oberon** | Evil | On the evil side, but unknown to them and they to him. |
-| **EIC conspirator / Minion of Mordred** | Evil | Knows the evil team; slips Betrayals into missions. |
+| **EIC conspirator / Minion of Mordred** | Evil | Knows the evil team; slips Betrayals into rounds. |
 
-Mir Madan / Merlin and Mir Jafar / Assassin are always in play; the others are optional. In Polashi, each card also carries a named historical figure from the battle, such as Siraj-ud-Daulah or Robert Clive. This is just flavour and doesn't affect the rules. Optional rules:
-- **Spy / Lady of the Lake:** after missions 2–4, the holder secretly learns one player's side.
-- **Anonymous votes**
-- **Choosing the first leader:** host's pick or random.
+Mir Madan / Merlin and Mir Jafar / Assassin are always in play; the others are optional. Ghoseti Begum / Morgana needs Mohon Lal / Percival. How many of the optional evil powers fit depends on the player count: one up to 6 players, two up to 9, three from 10.
+
+In Polashi, each card also shows a figure of the period, such as Siraj-ud-Daulah or Robert Clive. This is just flavour and doesn't affect the rules. When an optional power is off, its character's name can turn up on a card with no power.
+
+Optional rules:
+- **Spy / Lady of the Lake:** after rounds 2–4, the holder secretly learns one player's side.
+- **Anonymous votes:** hides who voted for or against each team.
+- **Choosing the first commander:** host's pick or random.
 
 Presets: First game, Classic and Full.
 
@@ -201,8 +205,8 @@ A debug build can point at `wrangler dev`; from the Android emulator that's `SUS
 
 ## Layout
 
-- `packages/engine` — pure TypeScript game logic (roles, night resolution, votes, win checks, house rules, balance meter). A game is a setup plus a list of steps; state is always derived by replaying the steps, which is what makes back/forward editing safe.
-- `apps/web` — React + Vite + Tailwind PWA (Mafia and Werewolf skins, SVG character art). Routes: `/` (home + Mode 1), `/play/CODE` (player phone), `/tv/CODE` (TV dashboard).
+- `packages/engine` — pure TypeScript game logic: `mafia/` (roles, night resolution, votes, win checks, house rules, balance meter) and `quest/` (Polashi/Avalon tables, rounds, knowledge, balance). A game is a setup plus a list of steps; state is always derived by replaying the steps, which is what makes back/forward editing safe.
+- `apps/web` — React + Vite + Tailwind PWA (Mafia, Werewolf, Polashi and Avalon skins in `src/skins/`, Polashi/Avalon screens in `src/screens/quest/`, SVG character art). Routes: `/` (home + Mode 1), `/play/CODE` (player phone), `/tv/CODE` (TV dashboard).
 - `apps/androidtv` — the Android TV app: a small Android wrapper around `/tv` that adds the TV's voice and keeps the screen on.
-- `apps/server` — Cloudflare Worker + `RoomObject` Durable Object. The room logic itself lives in `packages/engine/src/mafia/online.ts`; the server only holds sockets, persists the room and sends each client its own view.
+- `apps/server` — Cloudflare Worker + `RoomObject` Durable Object. The room logic itself lives in `packages/engine/src/mafia/online.ts` and `packages/engine/src/quest/online.ts`; the server only holds sockets, persists the room and sends each client its own view.
 - Narration clips go in `apps/web/public/audio/<skin>/<cue>.mp3` (e.g. `wake-mafia.mp3`, `sleep-doctor.mp3`, `night.mp3`, `dawn.mp3`); until they exist the browser's voice reads the lines.
