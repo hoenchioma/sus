@@ -1,6 +1,6 @@
 import { balance, setupProblems } from './balance';
 import { phaseOf, replay, rulesOf, voteInfo, winnerOf } from './game';
-import { detectiveResult, holdersOf, nightPrompts, targetProblem } from './night';
+import { detectiveResult, holdersOf, nightPrompts, resolveNight, targetProblem } from './night';
 import { ROLES, teamOf, type PromptKey, type RoleId, type Team } from './roles';
 import { callDeadRoles, type PresetId, type RoleCounts, type RuleChoices } from './rules';
 import { dealRoles, suggestedRoles, suggestedRules } from './setup';
@@ -104,6 +104,12 @@ export interface Ballot {
   ghost?: boolean;
 }
 
+export interface DetectiveCheck {
+  night: number;
+  target: PlayerId;
+  result: 'mafia' | 'innocent' | 'blocked';
+}
+
 export interface Room {
   code: string;
   createdAt: number;
@@ -119,6 +125,8 @@ export interface Room {
   day: DayProgress | null;
   pendingAdjust: Adjustments;
   predictions: Prediction[];
+  /** What each night's Detective check showed, after blocks. Only the Detective sees these. */
+  checks?: DetectiveCheck[];
   winner: Winner | null;
   endedByHost: boolean;
   deadline: number | null;
@@ -452,6 +460,13 @@ function finishNight(room: Room, env: Env) {
     }
   }
   for (const [by, target] of Object.entries(night.mafiaVotes)) (room.killVotes ??= []).push({ night: night.number, by, target });
+  // The Detective's answer goes through the same resolution as every other power, so a block stops it.
+  const resolved = resolveNight(setup, before, night.number, step.actions, rulesOf(setup));
+  const check = resolved.events.find((e) => e.type === 'check');
+  if (check?.type === 'check') (room.checks ??= []).push({ night: night.number, target: check.target, result: check.result });
+  else if (step.actions.detective && resolved.events.some((e) => e.type === 'blocked' && e.key === 'detective')) {
+    (room.checks ??= []).push({ night: night.number, target: step.actions.detective, result: 'blocked' });
+  }
   room.steps.push(step);
   const after = gameState(room)!;
   const rules = rulesOf(setup);
@@ -687,6 +702,7 @@ export function apply(room: Room, playerId: PlayerId, cmd: Command, env: Env): s
       room.steps = [];
       room.revealed = [];
       room.predictions = [];
+      room.checks = [];
       room.ballots = [];
       room.killVotes = [];
       room.gameId = env.id();
@@ -784,6 +800,11 @@ export function apply(room: Room, playerId: PlayerId, cmd: Command, env: Env): s
 function actionProblem(room: Room, state: State, key: PromptKey, target: PlayerId) {
   const rules = rulesOf(room.setup!);
   const setup = room.setup!;
+  // The same per-target rules the phones show (no checking yourself, alternating protectors…), enforced here too.
+  if (key !== 'mafia') {
+    const problem = targetProblem(setup, state, key, target, rules);
+    if (problem) return problem;
+  }
   if (key === 'mafia' || key === 'roleblocker') {
     const role = setup.roles[target]!;
     if (teamOf(role) === 'mafia') return "That's a teammate";
@@ -1005,6 +1026,11 @@ export interface CardView extends NightCard {
   index: number;
   options: { id: PlayerId; name: string; disabled?: string }[];
   result?: 'mafia' | 'innocent';
+  /**
+   * The Detective was blocked tonight, so there's no answer. A separate field rather than a third `result`,
+   * because an older app version still open on a phone would read any unknown result as "innocent".
+   */
+  blocked?: boolean;
 }
 
 export interface RoomView {
@@ -1022,6 +1048,8 @@ export interface RoomView {
     ghostVote: boolean;
     myVote?: PlayerId | 'skip';
     isMayor: boolean;
+    /** The Detective's own checks so far, by name. */
+    checks: { night: number; name: string; result: DetectiveCheck['result'] }[];
   } | null;
   players: PlayerSummary[];
   hostName: string | null;
@@ -1110,6 +1138,7 @@ export function viewFor(room: Room, viewer: PlayerId | 'tv'): RoomView {
       ghostVote: !!info && info.ghostsAvailable.includes(me.id) && !room.day?.ghostVotes[me.id] && !room.day?.ghostsUsed.includes(me.id),
       myVote: room.day?.votes[me.id] ?? room.day?.ghostVotes[me.id],
       isMayor: myRole === 'mayor',
+      checks: myRole === 'detective' ? (room.checks ?? []).map((c) => ({ night: c.night, name: memberName(room, c.target), result: c.result })) : [],
     };
   }
 
@@ -1133,7 +1162,7 @@ export function viewFor(room: Room, viewer: PlayerId | 'tv'): RoomView {
                   ? cardProblem(room, state, card.key, m.id) ?? undefined
                   : m.id === me.id ? 'You' : undefined,
             })),
-          result: card.kind === 'action' && card.key === 'detective' && card.target ? detectiveResult(setup, card.target, rules!) : undefined,
+          ...(card.kind === 'action' && card.key === 'detective' && card.target ? liveCheck(room, card.target) : {}),
         }))
       : [];
     const showMafia = !!myRole && teamOf(myRole) === 'mafia' && awake;
@@ -1205,6 +1234,22 @@ export function viewFor(room: Room, viewer: PlayerId | 'tv'): RoomView {
     host,
     tvConnected: room.tvConnected,
   };
+}
+
+/**
+ * What the Detective's card shows straight after they pick. Only in a narrated night, where the Roleblocker has
+ * already acted (they're called first), so a block can be honoured; on a quick night everyone picks at once and the
+ * answer waits for the morning.
+ */
+function liveCheck(room: Room, target: PlayerId): Pick<CardView, 'result' | 'blocked'> {
+  if (room.settings.nightStyle !== 'narrated') return {};
+  const setup = room.setup!;
+  const night = room.night!;
+  const detective = holdersOf(setup, 'detective')[0];
+  const blocker = holdersOf(setup, 'roleblocker')[0];
+  const blockedBy = blocker ? night.cards[blocker]?.find((c) => c.kind === 'action' && c.key === 'roleblocker')?.target : undefined;
+  if (detective && blockedBy === detective) return { blocked: true };
+  return { result: detectiveResult(setup, target, rulesOf(setup)) };
 }
 
 function cardProblem(room: Room, state: State, key: PromptKey, target: PlayerId): string | null {

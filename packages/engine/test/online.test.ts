@@ -306,3 +306,57 @@ describe('online room: playtest regressions', () => {
     expect(viewFor(s.room, s.id('gu')).you?.ghostVote).toBe(false);
   });
 });
+
+describe('online room: the Roleblocker stops the Detective', () => {
+  const withBlocker = { ali: 'mafia', bo: 'roleblocker', cy: 'doctor', di: 'detective', ed: 'villager', fa: 'villager', gu: 'villager' } as const;
+
+  it('holds a quick night answer until morning, and shows nothing when blocked', () => {
+    for (const blocked of [true, false]) {
+      const { room, id, run } = started(withBlocker);
+      answerAll(room, run, (name, card) => {
+        if (card === 1) return null;
+        if (name === 'bo') return blocked ? id('di') : id('ed');
+        if (name === 'di') return id('ali');
+        return null;
+      });
+      // Everyone picks at once, so the answer can't show on the card.
+      expect(viewFor(room, id('di')).night!.cards.every((c) => c.result === undefined)).toBe(true);
+      tick(room, env(10_000));
+      expect(room.phase).toBe('day');
+      expect(viewFor(room, id('di')).you!.checks).toEqual([{ night: 1, name: 'ali', result: blocked ? 'blocked' : 'mafia' }]);
+      // Nobody else sees the Detective's checks.
+      expect(viewFor(room, id('ed')).you!.checks).toEqual([]);
+    }
+  });
+
+  it("refuses a pick the phone would grey out, like the Detective checking themselves", () => {
+    const { room, id, run } = started(withBlocker);
+    const card = room.night!.cards[id('di')]!.findIndex((c) => c.key === 'detective');
+    expect(run('di', { type: 'pick', card, target: id('di') })).not.toBeNull();
+    expect(run('di', { type: 'pick', card, target: id('ali') })).toBeNull();
+  });
+
+  it('shows "blocked" on the card in a narrated night, where the Roleblocker acts first', () => {
+    const { room, id, run } = started(withBlocker, { nightStyle: 'narrated', sleepSeconds: 3 });
+    for (const m of room.members) run(m.name, { type: 'ready' });
+    let now = 0;
+    let shown: string | undefined;
+    for (let i = 0; i < 40 && room.phase === 'night'; i++) {
+      for (const m of room.members) {
+        const view = viewFor(room, m.id);
+        if (!view.night?.awake) continue;
+        for (const card of view.night.cards) {
+          if (card.target !== undefined) continue;
+          const target = m.name === 'bo' ? id('di') : m.name === 'di' ? id('ali') : m.name === 'ali' ? id('ed') : null;
+          run(m.name, { type: 'pick', card: card.index, target }, now);
+          if (m.name === 'di') shown = viewFor(room, m.id).night!.cards[0]!.blocked ? 'blocked' : viewFor(room, m.id).night!.cards[0]!.result;
+        }
+        run(m.name, { type: 'done' }, now);
+      }
+      now += 6_000;
+      tick(room, env(now));
+    }
+    expect(shown).toBe('blocked');
+    expect(room.checks).toEqual([{ night: 1, target: id('ali'), result: 'blocked' }]);
+  });
+});

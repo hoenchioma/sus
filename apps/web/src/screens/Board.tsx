@@ -231,7 +231,9 @@ function PromptCard({
   const [fakeWait] = useState(() => 5 + Math.floor(Math.random() * 6));
   const [waiting, setWaiting] = useState(false);
   const holders = prompt.holders.map((id) => nameOf(game.setup, id)).join(' & ');
-  const result = target && prompt.key === 'detective' ? detectiveResult(game.setup, target, v.rules) : null;
+  // The Roleblocker is called first, so by now the host has entered their pick: a blocked Detective gets no answer.
+  const blocked = prompt.key === 'detective' && previewNight(game, game.cursor).events.some((e) => e.type === 'blocked' && e.key === 'detective');
+  const result = target && prompt.key === 'detective' ? (blocked ? 'blocked' : detectiveResult(game.setup, target, v.rules)) : null;
 
   return (
     <Card className={`!p-4 ${prompt.disabled ? 'opacity-70' : ''}`}>
@@ -277,8 +279,12 @@ function PromptCard({
             </Chip>
           </div>
           {result && (
-            <div className={`mt-3 rounded-2xl px-4 py-3 text-center text-lg font-black ${result === 'mafia' ? 'bg-mafia/15 text-mafia' : 'bg-village/15 text-village'}`}>
-              {result === 'mafia' ? `👎 ${skin.teams.mafia}` : `👍 Not ${skin.teams.mafia}`}
+            <div
+              className={`mt-3 rounded-2xl px-4 py-3 text-center text-lg font-black ${
+                result === 'blocked' ? 'bg-night-800 text-mist' : result === 'mafia' ? 'bg-mafia/15 text-mafia' : 'bg-village/15 text-village'
+              }`}
+            >
+              {result === 'blocked' ? `🚫 Blocked by the ${skin.roles.roleblocker.name}: give no answer` : result === 'mafia' ? `👎 ${skin.teams.mafia}` : `👍 Not ${skin.teams.mafia}`}
             </div>
           )}
         </>

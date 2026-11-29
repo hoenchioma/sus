@@ -65,8 +65,13 @@ export function roleGuide(role: RoleId, skin: Skin, rules: Rules, inPlay: Set<Ro
     case 'detective':
       return {
         win,
-        night: `Each night, check one player and learn straight away whether they're with the ${killers}.`,
-        tip: `Share what you learn carefully: once the ${killers} know who you are, you're next.${rules.godfatherInnocent && inPlay.has('godfather') ? ` The ${n('godfather')} shows as innocent to you.` : ''}`,
+        night:
+          style === 'quick'
+            ? `Each night, check one player. In the morning, hold the bar at the top of your screen to see whether they're with the ${killers}.`
+            : `Each night, check one player and learn whether they're with the ${killers}.`,
+        tip: `Share what you learn carefully: once the ${killers} know who you are, you're next.${rules.godfatherInnocent && inPlay.has('godfather') ? ` The ${n('godfather')} shows as innocent to you.` : ''}${
+          inPlay.has('roleblocker') ? ` If the ${n('roleblocker')} blocks you, you learn nothing that night.` : ''
+        }`,
       };
     case 'bodyguard':
       return { win, night: `Each night, guard one player. If they are attacked, you die in their place${notSk}.`, tip: `Guard whoever you think the ${killers} want most.${alternate}` };
@@ -120,7 +125,7 @@ export function cardHint(card: CardView, skin: Skin, rules: Rules, inPlay: Set<R
     case 'lover':
       return `They’re protected tonight${notSk}, but if you die, they die too. They can’t vote tomorrow.`;
     case 'detective':
-      return `You'll see the answer straight away: ${skin.teams.mafia} or not.`;
+      return inPlay.has('roleblocker') ? `You'll see the answer straight away, unless the ${n('roleblocker')} blocked you.` : `You'll see the answer straight away: ${skin.teams.mafia} or not.`;
     case 'vigilante':
       return 'You get one shot all game. Pick Nobody to keep it for later.';
     case 'serialKiller':
@@ -130,9 +135,9 @@ export function cardHint(card: CardView, skin: Skin, rules: Rules, inPlay: Set<R
   }
 }
 
-/** Who the Roleblocker should aim at, naming only roles in play. Online, the Detective sees their answer straight away, so blocking them doesn't help. */
-function blockTargets(inPlay: Set<RoleId>, style: NightStyle, n: (r: RoleId) => string) {
-  const targets = (['doctor', 'bodyguard', 'detective'] as RoleId[]).filter((r) => inPlay.has(r) && (r !== 'detective' || style === 'tracker'));
+/** Who the Roleblocker should aim at, naming only roles in play. */
+function blockTargets(inPlay: Set<RoleId>, _style: NightStyle, n: (r: RoleId) => string) {
+  const targets = (['doctor', 'bodyguard', 'detective'] as RoleId[]).filter((r) => inPlay.has(r));
   return targets.length ? `Block whoever you think is the ${targets.map(n).join(' or the ')}.` : 'Block whoever you think has a power.';
 }
 
