@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Command, RoomView } from '@sus/engine';
-import { deviceId, isTestPhone } from './stats';
+import { deviceForJoin, isTestPhone } from './stats';
 
 type Status = 'connecting' | 'needJoin' | 'live' | 'missing' | 'quota';
 
@@ -150,9 +150,9 @@ export function useRoom<V = RoomView, C = Command>(code: string, as: 'player' | 
     quotaResetAt,
     storageFullUntil,
     send: useCallback((command: C) => sendRaw({ type: 'command', command }), [sendRaw]),
-    join: useCallback((name: string) => sendRaw({ type: 'join', name, device: deviceId(), test: isTestPhone() || undefined }), [sendRaw]),
+    join: useCallback((name: string) => sendRaw({ type: 'join', name, device: deviceForJoin(), test: isTestPhone() || undefined }), [sendRaw]),
     rejoin: useCallback(
-      (rejoinCode: string) => sendRaw({ type: 'rejoin', code: rejoinCode, device: deviceId(), test: isTestPhone() || undefined }),
+      (rejoinCode: string) => sendRaw({ type: 'rejoin', code: rejoinCode, device: deviceForJoin(), test: isTestPhone() || undefined }),
       [sendRaw],
     ),
     switchGame: useCallback((game: 'mafia' | 'quest') => sendRaw({ type: 'switchGame', game }), [sendRaw]),

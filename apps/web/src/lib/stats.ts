@@ -1,11 +1,14 @@
-// Anonymous game stats. Each phone keeps a random ID so the same phone can be recognised across games, and
-// one-phone games are sent to the server once they end (queued while offline). Names are scrambled server-side.
+// Anonymous game stats, only when the site has them turned on (GAME_STATS). Then each phone keeps a random ID so
+// the same phone can be recognised across games, and one-phone games are sent to the server once they end (queued
+// while offline). Names are scrambled server-side. With stats off, the phone keeps and sends nothing.
 import { useEffect } from 'react';
 import type { TrackerUpload } from '@sus/engine';
 
 const DEVICE_KEY = 'sus.device';
 const QUEUE_KEY = 'sus.stats.queue';
 const SENT_KEY = 'sus.stats.sent';
+/** Whether the site records stats, as last heard from the server (so it's known offline too). */
+const ON_KEY = 'sus.stats.on';
 
 let memoryDevice: string | null = null;
 
@@ -25,6 +28,11 @@ function store(key: string, value: unknown) {
     // Private mode or full storage: stats are best-effort.
   }
 }
+
+export const statsOn = () => load<boolean>(ON_KEY, false) === true;
+
+/** The phone's stats ID to send when joining a room, or nothing when the site doesn't record stats. */
+export const deviceForJoin = () => (statsOn() ? deviceId() : undefined);
 
 export function deviceId(): string {
   const saved = load<string | null>(DEVICE_KEY, null);
@@ -64,6 +72,7 @@ export async function flushStats() {
 
 /** Queues a finished one-phone game, once per ending (`key` changes if the game is reopened and ends again). */
 function reportGame(upload: TrackerUpload, key: string) {
+  if (!statsOn()) return;
   const sent = load<string[]>(SENT_KEY, []);
   if (sent.includes(key)) return;
   store(SENT_KEY, [...sent, key].slice(-50));
@@ -82,5 +91,15 @@ export function useReportGame(upload: TrackerUpload | null, key: string) {
 
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => void flushStats());
-  void flushStats();
+  fetch('/api/stats')
+    .then((res) => (res.ok ? (res.json() as Promise<{ enabled?: boolean }>) : null))
+    .then((config) => {
+      if (!config) return;
+      store(ON_KEY, config.enabled === true);
+      if (config.enabled) void flushStats();
+      else store(QUEUE_KEY, []);
+    })
+    .catch(() => {
+      // Offline: keep whatever was last known.
+    });
 }

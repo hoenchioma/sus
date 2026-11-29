@@ -3,9 +3,10 @@
 // TV_APP_URL is where <site>/tv.apk sends people for the Android TV app. Variables can also go in a .env
 // file at the repo root.
 //
-// It also sets up the stats database: it finds (or creates) the `sus-stats` D1 database on the account, applies
-// its schema, and deploys with it attached. The first deploy generates STATS_SECRET, the key that scrambles
-// names; it stays on the Worker afterwards. If the API token can't use D1, the site deploys without stats.
+// With GAME_STATS=true it also sets up anonymous game stats: it finds (or creates) the `sus-stats` D1 database on
+// the account, applies its schema, and deploys with it attached. The first such deploy generates STATS_SECRET, the
+// key that scrambles names; it stays on the Worker afterwards. If the API token can't use D1, the site deploys
+// without stats. Without GAME_STATS, nothing is recorded and no database is touched.
 import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -59,8 +60,12 @@ function setUpDatabase() {
 
 // Strip whole-line comments so the config parses as JSON (no value in it contains "//").
 const config = JSON.parse(readFileSync(new URL('wrangler.jsonc', serverDir), 'utf8').replace(/^\s*\/\/.*$/gm, ''));
-const database = setUpDatabase();
-if (database.error) {
+const statsOn = /^(1|true|on|yes)$/i.test(process.env.GAME_STATS?.trim() ?? '');
+const database = statsOn ? setUpDatabase() : { error: null, off: true };
+if (database.off) {
+  console.log('Game stats are off. Set GAME_STATS=true to record finished games.');
+  delete config.d1_databases;
+} else if (database.error) {
   console.warn(`\n⚠ Game stats are off for this deploy: ${database.error}`);
   console.warn('  To turn them on, give the API token the "D1: Edit" permission.\n');
   delete config.d1_databases;
@@ -69,14 +74,14 @@ if (database.error) {
 }
 writeFileSync(new URL(deployConfig, serverDir), JSON.stringify(config, null, 2));
 
-if (!database.error) {
+if (!database.off && !database.error) {
   const migrated = wrangler(['d1', 'migrations', 'apply', DATABASE, '--remote', '--config', deployConfig], { env: { CI: 'true' } });
   if (!migrated.ok) process.exit(1);
 }
 
 // Only the first deploy sets the secret; later deploys keep whatever the Worker has (--secrets-file only adds).
 const deployArgs = ['deploy', '--config', deployConfig];
-if (!database.error) {
+if (!database.off && !database.error) {
   const listed = wrangler(['secret', 'list', '--config', deployConfig], { quiet: true });
   // A brand-new Worker has no secrets yet. Any other failure might hide an existing secret, and replacing it
   // would cut every player off from their earlier games, so leave it alone then.
