@@ -177,7 +177,7 @@ describe('fuzz: quest rooms', () => {
     expectAnonymous(record, members);
     expect(record.winner).toBe(questRoomState(r)!.winner);
     // The same game, uploaded as if it had been played on one phone, must pass the server's checks.
-    const upload = mafia.trackerRecord({ family: 'quest', id: `game-${seed}-xyz`, skin: r.settings.skin, setup: r.setup, steps: r.steps }, 1);
+    const upload = mafia.trackerRecord({ family: 'quest', id: `quest-${String(seed).padStart(8, '0')}-0000-4000-8000-000000000000`, skin: r.settings.skin, setup: r.setup, steps: r.steps }, 1);
     if (typeof upload === 'string') throw new Error(upload);
     expect(upload.seats.map((s) => s.won)).toEqual(record.seats.map((s) => s.won));
     return questRoomState(r)!.reason;

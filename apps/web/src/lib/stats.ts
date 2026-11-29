@@ -34,18 +34,34 @@ export const statsOn = () => load<boolean>(ON_KEY, false) === true;
 /** The phone's stats ID to send when joining a room, or nothing when the site doesn't record stats. */
 export const deviceForJoin = () => (statsOn() ? deviceId() : undefined);
 
+/** A random ID, also on browsers without crypto.randomUUID (older phones, or plain http on a local network). */
+export function randomId() {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 export function deviceId(): string {
   const saved = load<string | null>(DEVICE_KEY, null);
   if (saved) return saved;
-  memoryDevice ??= crypto.randomUUID();
+  memoryDevice ??= randomId();
   store(DEVICE_KEY, memoryDevice);
   return memoryDevice;
+}
+
+/** A short fingerprint of a game (FNV-1a), so a finished game is sent again if its ending is edited. */
+export function fingerprint(value: unknown) {
+  const text = JSON.stringify(value);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(36);
 }
 
 /** The simulated-game tests mark their phones so their games can be left out of stats. */
 export const isTestPhone = () => load<unknown>('sus.test', null) === true;
 
-type Queued = TrackerUpload & { device: string };
+/** `key` identifies this version of the game, so an edit queued mid-send isn't removed with the old version. */
+type Queued = TrackerUpload & { device: string; key: string };
+const entryOf = (q: Queued) => `${q.id}|${q.key}`;
 
 let flushing = false;
 
@@ -53,7 +69,13 @@ export async function flushStats() {
   if (flushing) return;
   flushing = true;
   try {
-    for (const upload of load<Queued[]>(QUEUE_KEY, [])) {
+    // Re-read the queue each time, so a game queued while this is sending goes out in the same run. `tried` stops
+    // a loop if storage can't be written (private mode) and the same game keeps coming back.
+    const tried = new Set<string>();
+    for (;;) {
+      const upload = load<Queued[]>(QUEUE_KEY, []).find((q) => !tried.has(entryOf(q)));
+      if (!upload) break;
+      tried.add(entryOf(upload));
       let done: boolean;
       try {
         const res = await fetch('/api/stats/games', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(upload) });
@@ -63,7 +85,7 @@ export async function flushStats() {
         done = false;
       }
       if (!done) break;
-      store(QUEUE_KEY, load<Queued[]>(QUEUE_KEY, []).filter((q) => q.id !== upload.id));
+      store(QUEUE_KEY, load<Queued[]>(QUEUE_KEY, []).filter((q) => entryOf(q) !== entryOf(upload)));
     }
   } finally {
     flushing = false;
@@ -71,20 +93,22 @@ export async function flushStats() {
 }
 
 /** Queues a finished one-phone game, once per ending (`key` changes if the game is reopened and ends again). */
-function reportGame(upload: TrackerUpload, key: string) {
+function reportGame(upload: TrackerUpload, key: string, legacyKey?: string) {
   if (!statsOn()) return;
   const sent = load<string[]>(SENT_KEY, []);
   if (sent.includes(key)) return;
   store(SENT_KEY, [...sent, key].slice(-50));
+  // Sent by an earlier version of the app, which keyed games differently; don't send it a second time.
+  if (legacyKey && sent.includes(legacyKey)) return;
   const queue = load<Queued[]>(QUEUE_KEY, []).filter((q) => q.id !== upload.id);
-  store(QUEUE_KEY, [...queue, { ...upload, test: isTestPhone() || undefined, device: deviceId() }].slice(-20));
+  store(QUEUE_KEY, [...queue, { ...upload, test: isTestPhone() || undefined, device: deviceId(), key }].slice(-20));
   void flushStats();
 }
 
 /** Sends a one-phone game when it ends; `upload` is null while it's still going. */
-export function useReportGame(upload: TrackerUpload | null, key: string) {
+export function useReportGame(upload: TrackerUpload | null, key: string, legacyKey?: string) {
   useEffect(() => {
-    if (upload) reportGame(upload, key);
+    if (upload) reportGame(upload, key, legacyKey);
     // `key` captures everything about the ending that matters, so a new upload object alone doesn't resend.
   }, [upload === null, key]);
 }

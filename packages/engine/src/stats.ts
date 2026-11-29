@@ -1,14 +1,17 @@
 // Anonymous game records for long-term stats: who played which role, what they did, and who won.
 // Players appear by seat number; the server turns each name into a scrambled code before anything is stored.
-import { balance } from './mafia/balance';
+import type { RuleDef } from './core/rules';
+import { balance, setupProblems } from './mafia/balance';
 import { phaseOf, replay, roleCounts, rulesOf, winnerOf } from './mafia/game';
 import type { Ballot, Prediction, Room, RoomSettings } from './mafia/online';
-import { ROLE_IDS, ROLES, teamOf } from './mafia/roles';
+import { PROMPTS, ROLES, teamOf } from './mafia/roles';
+import { RULE_DEFS } from './mafia/rules';
 import type { Game, PlayerId, Setup, Step, Winner } from './mafia/types';
 import { questBalance } from './quest/balance';
-import { questRulesOf, replayQuest, type QuestSetup, type QuestStep } from './quest/game';
+import { questDeck, questRulesOf, replayQuest, type QuestSetup, type QuestStep } from './quest/game';
 import type { QuestRoom } from './quest/online';
 import { QUEST_ROLES, sideOf } from './quest/roles';
+import { QUEST_RULE_DEFS } from './quest/rules';
 import { MAX_QUEST_PLAYERS, MIN_QUEST_PLAYERS } from './quest/tables';
 
 /** Bump when the shape of `settings`, `timeline` or the per-seat `stats` changes. */
@@ -361,49 +364,96 @@ export type TrackerUpload =
   | { family: 'quest'; id: string; skin: string; test?: boolean; startedAt?: number | null; setup: QuestSetup; steps: QuestStep[] };
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const has = (o: object, key: string) => Object.prototype.hasOwnProperty.call(o, key);
+/** Roles for exactly the listed players: no extra entries, which would be counted and stored. */
+const rolesMatchPlayers = (setup: { players: { id: string }[]; roles: object }) =>
+  Object.keys(setup.roles).length === setup.players.length && setup.players.every((p) => has(setup.roles, p.id));
+
 const okPlayers = (players: unknown, min: number, max: number) =>
   Array.isArray(players) &&
   players.length >= min &&
   players.length <= max &&
-  players.every((p) => isObject(p) && typeof p.id === 'string' && typeof p.name === 'string' && p.name.length <= 40) &&
+  players.every((p) => isObject(p) && typeof p.id === 'string' && p.id.length <= 64 && typeof p.name === 'string' && p.name.length <= 40) &&
   new Set(players.map((p) => (p as { id: string }).id)).size === players.length;
+
+/** Every chosen rule must be a known rule set to one of its options, so nothing free-form reaches storage. */
+const okRules = (rules: unknown, defs: RuleDef<never>[]) =>
+  isObject(rules) &&
+  Object.entries(rules).every(([key, value]) => {
+    const def = defs.find((d) => d.id === key);
+    return !!def && def.options.some((o) => o.value === value);
+  });
+
+const MAX_GAME_MS = 7 * 24 * 3600_000;
+
+/** A tracker step may only hold known fields with player ids, booleans and known prompt keys. */
+function okMafiaStep(step: unknown, index: number, ids: Set<string>): boolean {
+  if (!isObject(step) || step.kind !== phaseOf(index).kind) return false;
+  const idList = (v: unknown) => v === undefined || (Array.isArray(v) && v.every((x) => typeof x === 'string' && ids.has(x)));
+  const adjust = (v: unknown) => v === undefined || (isObject(v) && Object.entries(v).every(([k, x]) => ids.has(k) && typeof x === 'boolean'));
+  const allowed = step.kind === 'night' ? ['kind', 'actions', 'overrideDeaths', 'adjust'] : ['kind', 'eliminated', 'mayorRevealed', 'ghostVotes', 'adjust'];
+  if (!Object.keys(step).every((k) => allowed.includes(k)) || !adjust(step.adjust)) return false;
+  if (step.kind === 'night') {
+    const keys = PROMPTS.map((p) => p.key as string);
+    return (
+      isObject(step.actions) &&
+      Object.entries(step.actions).every(([k, v]) => keys.includes(k) && (v === null || v === undefined || (typeof v === 'string' && ids.has(v)))) &&
+      idList(step.overrideDeaths)
+    );
+  }
+  return Array.isArray(step.eliminated) && idList(step.eliminated) && (step.mayorRevealed === undefined || typeof step.mayorRevealed === 'boolean') && idList(step.ghostVotes);
+}
 
 /**
  * Checks a one-phone upload (which comes from anyone on the internet) and turns it into a record, or explains
- * why not. The game must replay cleanly and actually be over.
+ * why not. The setup must be one the app could have made, every value must be one the app could have entered,
+ * and the game must replay to the ending it claims.
  */
 export function trackerRecord(body: unknown, endedAt: number): GameRecord | string {
   if (!isObject(body)) return 'Bad upload';
   const { id, skin, test, startedAt } = body;
-  if (typeof id !== 'string' || !/^[\w-]{8,64}$/.test(id)) return 'Bad id';
+  // Exactly the ids the app makes (a UUID, perhaps prefixed), so the id can't carry chosen text.
+  if (typeof id !== 'string' || !/^(mafia-|quest-)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32})$/.test(id)) return 'Bad id';
   if (typeof skin !== 'string' || !/^\w{1,20}$/.test(skin)) return 'Bad skin';
-  if (startedAt !== undefined && startedAt !== null && (typeof startedAt !== 'number' || startedAt > endedAt)) return 'Bad start time';
+  if (startedAt !== undefined && startedAt !== null && (typeof startedAt !== 'number' || !(startedAt <= endedAt && startedAt >= endedAt - MAX_GAME_MS))) return 'Bad start time';
   const meta: Meta = { id, skin, test: test === true, startedAt: (startedAt as number | undefined) ?? null, endedAt };
 
   try {
     if (body.family === 'mafia') {
+      if (!['mafia', 'werewolf'].includes(skin)) return 'Bad skin';
       const game = body.game;
       if (!isObject(game) || !isObject(game.setup) || !Array.isArray(game.steps) || game.steps.length > 200) return 'Bad game';
       const setup = game.setup as unknown as Setup;
-      if (!okPlayers(setup.players, 3, 30) || !isObject(setup.roles) || !isObject(setup.rules)) return 'Bad setup';
-      if (!setup.players.every((p) => (ROLE_IDS as string[]).includes(setup.roles[p.id] as string))) return 'Bad roles';
+      if (!okPlayers(setup.players, 5, 30) || !isObject(setup.roles) || !okRules(setup.rules, RULE_DEFS as RuleDef<never>[])) return 'Bad setup';
+      if (!rolesMatchPlayers(setup) || !setup.players.every((p) => typeof setup.roles[p.id] === 'string' && has(ROLES, setup.roles[p.id]!))) return 'Bad roles';
+      if (setupProblems(roleCounts(setup)).length) return 'Bad roles';
       const g = game as unknown as Game;
-      if (typeof g.cursor !== 'number' || g.cursor < 0 || g.cursor >= g.steps.length) return 'Bad cursor';
+      if (typeof g.cursor !== 'number' || !Number.isInteger(g.cursor) || g.cursor < 0 || g.cursor >= g.steps.length) return 'Bad cursor';
       const steps = g.steps.slice(0, g.cursor + 1);
-      if (!steps.every((st) => isObject(st) && (st.kind === 'night' || st.kind === 'day'))) return 'Bad steps';
+      const ids = new Set(setup.players.map((p) => p.id));
+      if (!steps.every((st, i) => okMafiaStep(st, i, ids))) return 'Bad steps';
       const final = replay(setup, steps).states.at(-1)!;
       if (!g.ended || winnerOf(setup, final, rulesOf(setup)) !== g.ended) return 'The game is not over';
-      return mafiaTrackerRecord(g, meta)!;
+      return mafiaTrackerRecord({ setup, steps, cursor: steps.length - 1, ended: g.ended }, meta)!;
     }
     if (body.family === 'quest') {
+      if (!['polashi', 'avalon'].includes(skin)) return 'Bad skin';
       const setup = body.setup as QuestSetup;
       if (!isObject(setup) || !okPlayers(setup.players, MIN_QUEST_PLAYERS, MAX_QUEST_PLAYERS) || !isObject(setup.roles)) return 'Bad setup';
-      if (!setup.players.every((p) => setup.roles[p.id]! in QUEST_ROLES)) return 'Bad roles';
+      if (!okRules(setup.rules, QUEST_RULE_DEFS as RuleDef<never>[])) return 'Bad setup';
+      const n = setup.players.length;
+      if (!Number.isInteger(setup.firstCommander) || setup.firstCommander < 0 || setup.firstCommander >= n) return 'Bad setup';
+      if (!rolesMatchPlayers(setup) || !setup.players.every((p) => typeof setup.roles[p.id] === 'string' && has(QUEST_ROLES, setup.roles[p.id]!))) return 'Bad roles';
+      // The roles must be exactly the deck the app deals for these rules.
+      const dealt = setup.players.map((p) => setup.roles[p.id]!).sort().join();
+      if (dealt !== questDeck(n, setup.rules).sort().join()) return 'Bad roles';
       if (!Array.isArray(body.steps) || body.steps.length > 200) return 'Bad steps';
       const steps = body.steps as QuestStep[];
+      const plays = (st: QuestStep) => st.kind !== 'chapter' || (isObject(st.plays) && Object.values(st.plays).every((c) => c === 'success' || c === 'betray'));
+      if (!steps.every((st) => isObject(st) && plays(st))) return 'Bad steps';
       const replayed = replayQuest(setup, steps);
       if (replayed.problem) return replayed.problem;
-      return questTrackerRecord(setup, steps, meta) ?? 'The game is not over';
+      return questTrackerRecord({ ...setup, cards: {} }, steps, meta) ?? 'The game is not over';
     }
   } catch {
     return 'Bad game';

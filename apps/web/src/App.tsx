@@ -17,7 +17,7 @@ import { formatClock, QuotaError, roomGame } from './lib/room';
 import { QuotaNotice } from './components/Quota';
 import { TvPair } from './screens/TvPair';
 import { LinkTv } from './screens/LinkTv';
-import { useReportGame } from './lib/stats';
+import { fingerprint, randomId, useReportGame } from './lib/stats';
 
 export interface Saved {
   game: Game;
@@ -131,7 +131,8 @@ function LocalApp() {
   const statsId = saved ? saved.id ?? `mafia-${saved.game.setup.players[0]?.id}` : '';
   useReportGame(
     ended && { family: 'mafia', id: statsId, skin: ended.skin, startedAt: ended.startedAt ?? null, game: ended.game },
-    ended ? `${statsId}:${ended.game.cursor}:${ended.game.ended}` : '',
+    ended ? `${statsId}:${fingerprint([ended.game.steps.slice(0, ended.game.cursor + 1), ended.game.ended])}` : '',
+    ended ? `${statsId}:${ended.game.cursor}:${ended.game.ended}` : undefined,
   );
 
   let content;
@@ -144,7 +145,7 @@ function LocalApp() {
         setGroups={setGroups}
         onBack={() => setScreen('home')}
         onStart={(setup, revealed) => {
-          setSaved({ game: newGame(setup), skin: draft.skin, revealed, id: crypto.randomUUID(), startedAt: Date.now() });
+          setSaved({ game: newGame(setup), skin: draft.skin, revealed, id: randomId(), startedAt: Date.now() });
           setScreen('play');
         }}
       />
