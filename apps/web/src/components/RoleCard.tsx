@@ -5,7 +5,7 @@ import type { Skin } from '../skins';
 import { TEAM_TEXT } from './ui';
 
 /** The face of a role card: who you are, what you can do, how you win, and your team if you have one. */
-export function RoleFace({ role, skin, guide, teammates }: { role: RoleId; skin: Skin; guide: RoleGuide; teammates?: string[] }) {
+export function RoleFace({ role, skin, guide, teammates, checks }: { role: RoleId; skin: Skin; guide: RoleGuide; teammates?: string[]; checks?: string[] }) {
   const team = teamOf(role);
   return (
     <div className="flex h-full flex-col items-center justify-center bg-gradient-to-b from-night-600 to-night-800 p-5 text-center">
@@ -14,6 +14,13 @@ export function RoleFace({ role, skin, guide, teammates }: { role: RoleId; skin:
       <div className="text-2xl font-black leading-tight">{skin.roles[role].name}</div>
       <p className="mt-1 text-sm font-bold text-ink/90">{skin.roles[role].blurb}</p>
       {teammates && teammates.length > 0 && <p className="mt-2 text-sm font-bold text-mafia">Your team: {teammates.join(', ')}</p>}
+      {checks && checks.length > 0 && (
+        <ul className="mt-2 w-full rounded-2xl bg-night-900/60 p-2 text-left text-sm font-bold">
+          {checks.map((c) => (
+            <li key={c}>🔍 {c}</li>
+          ))}
+        </ul>
+      )}
       <GuideLines guide={guide} className="mt-3" />
     </div>
   );
