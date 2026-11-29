@@ -47,7 +47,7 @@ export async function play(browser, base, artifacts) {
     if ((await visible(done)) && (await done.isEnabled().catch(() => false))) return tap(done);
 
     const options = page.locator('button.min-h-14:not([disabled])');
-    const prompt = page.getByText(/Who should be voted out\?|Runoff: one of these two|Who (do you|should)|Do you take a shot|Whose ability/).first();
+    const prompt = page.getByText(/Who should be voted out\?|Runoff: one of these two|Who (do you|should|is your partner)|Do you take a shot|Whose ability/).first();
     if ((await visible(prompt)) && (await options.count())) {
       if (await page.locator('button.min-h-14.bg-sky, button.min-h-14.bg-mafia').count()) return false;
       return tap(options.nth((i + 3) % (await options.count())));
