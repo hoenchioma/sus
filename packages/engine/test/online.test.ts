@@ -329,6 +329,13 @@ describe('online room: the Roleblocker stops the Detective', () => {
     }
   });
 
+  it("refuses a pick the phone would grey out, like the Detective checking themselves", () => {
+    const { room, id, run } = started(withBlocker);
+    const card = room.night!.cards[id('di')]!.findIndex((c) => c.key === 'detective');
+    expect(run('di', { type: 'pick', card, target: id('di') })).not.toBeNull();
+    expect(run('di', { type: 'pick', card, target: id('ali') })).toBeNull();
+  });
+
   it('shows "blocked" on the card in a narrated night, where the Roleblocker acts first', () => {
     const { room, id, run } = started(withBlocker, { nightStyle: 'narrated', sleepSeconds: 3 });
     for (const m of room.members) run(m.name, { type: 'ready' });
@@ -342,7 +349,7 @@ describe('online room: the Roleblocker stops the Detective', () => {
           if (card.target !== undefined) continue;
           const target = m.name === 'bo' ? id('di') : m.name === 'di' ? id('ali') : m.name === 'ali' ? id('ed') : null;
           run(m.name, { type: 'pick', card: card.index, target }, now);
-          if (m.name === 'di') shown = viewFor(room, m.id).night!.cards[0]!.result;
+          if (m.name === 'di') shown = viewFor(room, m.id).night!.cards[0]!.blocked ? 'blocked' : viewFor(room, m.id).night!.cards[0]!.result;
         }
         run(m.name, { type: 'done' }, now);
       }

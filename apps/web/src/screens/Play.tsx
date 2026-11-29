@@ -471,7 +471,7 @@ function RolePeek({ view, skin }: { view: RoomView; skin: Skin }) {
             skin={skin}
             guide={guideFor(view, skin)}
             teammates={teammateNames(view, skin)}
-            checks={view.you!.checks.map((c) => `Night ${c.night}: ${c.name}: ${checkText(c.result, skin)}`)}
+            checks={(view.you!.checks ?? []).map((c) => `Night ${c.night}: ${c.name}: ${checkText(c.result, skin)}`)}
           />
         </div>
       )}
@@ -573,7 +573,7 @@ function NightCardPanel({ card, view, skin, send }: { card: CardView; view: Room
             >
               {o.name}
               {/* Small and faint on purpose: readable in your hand, not from across the room. */}
-              {mafia && voters.length > 0 && <span className="block truncate text-[9px] font-semibold leading-tight opacity-40">← {voters.join(', ')}</span>}
+              {mafia && voters.length > 0 && <span className="block text-[10px] font-semibold leading-tight opacity-60">← {voters.join(', ')}</span>}
               {o.disabled && <span className="block text-[11px] font-bold">{o.disabled}</span>}
             </button>
           );
@@ -586,9 +586,9 @@ function NightCardPanel({ card, view, skin, send }: { card: CardView; view: Room
           {card.kind === 'action' ? 'Nobody' : 'Skip'}
         </button>
       </div>
-      {card.result && (
-        <div className={`mt-4 rounded-2xl px-4 py-3 text-center text-lg font-black ${card.result === 'mafia' ? 'bg-mafia/15 text-mafia' : card.result === 'blocked' ? 'bg-night-800 text-mist' : 'bg-village/15 text-village'}`}>
-          {checkText(card.result, skin)}
+      {(card.result || card.blocked) && (
+        <div className={`mt-4 rounded-2xl px-4 py-3 text-center text-lg font-black ${card.blocked ? 'bg-night-800 text-mist' : card.result === 'mafia' ? 'bg-mafia/15 text-mafia' : 'bg-village/15 text-village'}`}>
+          {checkText(card.blocked ? 'blocked' : card.result!, skin)}
         </div>
       )}
     </Card>
@@ -623,7 +623,7 @@ function Night({ view, skin, send }: { view: RoomView; skin: Skin; send: Send })
             <div key={c.index} className="rounded-2xl bg-night-800 px-4 py-3 text-left text-sm">
               <div className="font-bold text-mist">{cardTitle(c, skin)}</div>
               <div className="font-extrabold">
-                {c.result ? checkText(c.result, skin) : 'Locked in 🔒'}
+                {c.blocked ? checkText('blocked', skin) : c.result ? checkText(c.result, skin) : 'Locked in 🔒'}
               </div>
             </div>
           ))}

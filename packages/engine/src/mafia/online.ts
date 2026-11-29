@@ -800,6 +800,11 @@ export function apply(room: Room, playerId: PlayerId, cmd: Command, env: Env): s
 function actionProblem(room: Room, state: State, key: PromptKey, target: PlayerId) {
   const rules = rulesOf(room.setup!);
   const setup = room.setup!;
+  // The same per-target rules the phones show (no checking yourself, alternating protectors…), enforced here too.
+  if (key !== 'mafia') {
+    const problem = targetProblem(setup, state, key, target, rules);
+    if (problem) return problem;
+  }
   if (key === 'mafia' || key === 'roleblocker') {
     const role = setup.roles[target]!;
     if (teamOf(role) === 'mafia') return "That's a teammate";
@@ -1020,7 +1025,12 @@ export interface PlayerSummary {
 export interface CardView extends NightCard {
   index: number;
   options: { id: PlayerId; name: string; disabled?: string }[];
-  result?: 'mafia' | 'innocent' | 'blocked';
+  result?: 'mafia' | 'innocent';
+  /**
+   * The Detective was blocked tonight, so there's no answer. A separate field rather than a third `result`,
+   * because an older app version still open on a phone would read any unknown result as "innocent".
+   */
+  blocked?: boolean;
 }
 
 export interface RoomView {
@@ -1152,7 +1162,7 @@ export function viewFor(room: Room, viewer: PlayerId | 'tv'): RoomView {
                   ? cardProblem(room, state, card.key, m.id) ?? undefined
                   : m.id === me.id ? 'You' : undefined,
             })),
-          result: card.kind === 'action' && card.key === 'detective' && card.target ? liveCheck(room, card.target) : undefined,
+          ...(card.kind === 'action' && card.key === 'detective' && card.target ? liveCheck(room, card.target) : {}),
         }))
       : [];
     const showMafia = !!myRole && teamOf(myRole) === 'mafia' && awake;
@@ -1231,15 +1241,15 @@ export function viewFor(room: Room, viewer: PlayerId | 'tv'): RoomView {
  * already acted (they're called first), so a block can be honoured; on a quick night everyone picks at once and the
  * answer waits for the morning.
  */
-function liveCheck(room: Room, target: PlayerId): CardView['result'] {
-  if (room.settings.nightStyle !== 'narrated') return undefined;
+function liveCheck(room: Room, target: PlayerId): Pick<CardView, 'result' | 'blocked'> {
+  if (room.settings.nightStyle !== 'narrated') return {};
   const setup = room.setup!;
   const night = room.night!;
   const detective = holdersOf(setup, 'detective')[0];
   const blocker = holdersOf(setup, 'roleblocker')[0];
   const blockedBy = blocker ? night.cards[blocker]?.find((c) => c.kind === 'action' && c.key === 'roleblocker')?.target : undefined;
-  if (detective && blockedBy === detective) return 'blocked';
-  return detectiveResult(setup, target, rulesOf(setup));
+  if (detective && blockedBy === detective) return { blocked: true };
+  return { result: detectiveResult(setup, target, rulesOf(setup)) };
 }
 
 function cardProblem(room: Room, state: State, key: PromptKey, target: PlayerId): string | null {
