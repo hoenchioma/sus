@@ -1,6 +1,8 @@
 // Three rounds of the hidden-word game on bot-driven phones plus a TV. Phone 1 plays in Bangla, phone 3 reloads
 // mid-round, and a sixth phone joins between rounds. Checks that exactly one phone is the impostor each round,
-// that the TV never shows the word before the result, and that the final scores follow the scoring rules.
+// that every phone and the TV show the same grid of words, that holding the grid lights up the word on every phone
+// but the impostor's, that the TV never singles out the word before the result, and that the final scores follow
+// the scoring rules. A caught impostor guesses by tapping a word on the grid.
 import { phone, saveScreens, sleep, tap, visible } from '../lib.mjs';
 
 const NAMES = ['John Doe', 'Jane Alexandra Doe', 'Richard Roe', 'John Q. Public', 'জন ডো', 'Mary Major-Minor'];
@@ -14,7 +16,8 @@ const re = {
   impostor: /^(Impostor|ছদ্মবেশী)$/,
   clueDone: /Done, I said my clue|বলেছি, পরের জন/,
   vote: /Who is the impostor\?|ছদ্মবেশী কে\?/,
-  guess: /Pick the secret word to escape|পালাতে গোপন শব্দটা বেছে নিন/,
+  guess: /Tap the secret word on the grid to escape|পালাতে ছক থেকে গোপন শব্দটা বেছে নিন/,
+  holdGrid: /Hold the grid to see your word|নিজের শব্দ দেখতে ছকটা চেপে ধরুন/,
   startVote: /Start the vote now|এখনই ভোট শুরু/,
 };
 
@@ -48,6 +51,11 @@ export async function play(browser, base, artifacts) {
 
   /** What each phone saw in the current round: `{ impostor, word, topic }` keyed by name. */
   let seen = new Map();
+  /** Phones whose grid has been checked this round, and the grid they all showed. */
+  let gridChecked = new Set();
+  let gridWords = null;
+  let gridChecks = 0;
+  let gridGuesses = 0;
   const rounds = [];
   let reloaded = false;
   let lateJoiner = false;
@@ -71,9 +79,46 @@ export async function play(browser, base, artifacts) {
     return tap(page.getByRole('button', { name: re.gotIt }));
   };
 
+  /** The words on a grid, cell by cell. */
+  const cellsOf = (scope) => scope.locator('ol[lang] > li').allInnerTexts().then((t) => t.map((x) => x.trim()));
+
+  /**
+   * Holds a phone's grid once a round: it must match every other phone's grid, show no lit cell until it's held,
+   * and then light up exactly the word this phone was shown, or nothing on the impostor's phone.
+   */
+  const checkGrid = async (p) => {
+    const page = p.page;
+    const mine = seen.get(p.name);
+    if (!mine || gridChecked.has(p.name)) return false;
+    const hold = page.locator('button', { has: page.getByText(re.holdGrid) });
+    if (!(await visible(hold))) return false;
+    const cells = await cellsOf(hold).catch(() => []);
+    if (!cells.length) return false;
+    gridWords ??= cells;
+    if (cells.join('|') !== gridWords.join('|')) throw new Error(`${p.name}'s grid differs: ${cells.join(', ')} vs ${gridWords.join(', ')}`);
+    if (await hold.locator('[aria-current]').count()) throw new Error(`${p.name}'s grid lights a word without being held`);
+    await hold.scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => {});
+    const box = await hold.boundingBox().catch(() => null);
+    if (!box) return false;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(150);
+    // The whole page, not `hold`: while held, the line under the grid names your word instead of saying "hold".
+    const lit = await page.locator('ol[lang] > li[aria-current="true"]').allInnerTexts().catch(() => null);
+    await page.mouse.up();
+    if (lit === null) return false;
+    if (mine.impostor && lit.length) throw new Error(`the impostor's grid lit up ${lit.join(', ')}`);
+    if (!mine.impostor && (lit.length !== 1 || lit[0].trim() !== mine.word)) throw new Error(`${p.name} held the grid and saw ${lit.join(', ') || 'nothing'}, not ${mine.word}`);
+    if (!cells.includes(mine.impostor ? [...seen.values()].find((s) => !s.impostor)?.word : mine.word)) throw new Error(`the grid is missing the word`);
+    gridChecked.add(p.name);
+    gridChecks += 1;
+    return true;
+  };
+
   const step = async (p) => {
     const page = p.page;
     if (await visible(page.getByRole('button', { name: re.gotIt }))) return reveal(p);
+    if (await checkGrid(p)) return true;
     const clueDone = page.getByRole('button', { name: re.clueDone });
     if (await visible(clueDone)) return tap(clueDone);
 
@@ -93,8 +138,16 @@ export async function play(browser, base, artifacts) {
 
     const guess = page.getByText(re.guess);
     if (await visible(guess)) {
-      const options = guess.locator('xpath=ancestor::div[contains(@class,"rounded-card")]').locator('button');
-      return tap(options.nth(Math.floor(Math.random() * (await options.count()))));
+      // The caught impostor taps a word on the grid (and confirms). Sometimes they find the word.
+      const cells = guess.locator('xpath=ancestor::div[contains(@class,"rounded-card")]').locator('ol[lang] > li button');
+      const words = (await cells.allInnerTexts().catch(() => [])).map((w) => w.trim());
+      if (!words.length) return false;
+      if (gridWords && words.join('|') !== gridWords.join('|')) throw new Error(`the guess grid differs from the round's grid`);
+      const secret = [...seen.values()].find((s) => !s.impostor)?.word;
+      const pick = secret && Math.random() < 0.4 ? words.indexOf(secret) : Math.floor(Math.random() * words.length);
+      const tapped = await tap(cells.nth(Math.max(0, pick)));
+      if (tapped) gridGuesses += 1;
+      return tapped;
     }
     return false;
   };
@@ -121,12 +174,21 @@ export async function play(browser, base, artifacts) {
     let acted = false;
     for (const p of players) acted = (await step(p)) || acted;
 
-    // The TV must never show the word while a round is being played.
+    // The TV must never single out the word while a round is being played: it may only appear as one cell of the
+    // grid, with no cell lit, and the grid must be the phones' grid.
     const secret = [...seen.values()].find((s) => !s.impostor)?.word;
     if (secret && !(await visible(players[2].page.getByRole('heading', { level: 1 })))) {
       const shown = await tv.locator('main').innerText().catch(() => '');
-      if (new RegExp(`(^|\\W)${secret.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|\\W)`).test(shown) && !/The word/.test(shown)) {
-        throw new Error(`the TV showed the word "${secret}" before the result`);
+      const tvGrid = await tv.locator('main ol[lang]').innerText().catch(() => '');
+      const lit = await tv.locator('main [aria-current]').count().catch(() => 0);
+      const count = (text) => (text.match(new RegExp(`(^|\\W)${secret.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|\\W)`, 'g')) ?? []).length;
+      if (!/The word/.test(shown)) {
+        if (count(shown) > count(tvGrid)) throw new Error(`the TV showed the word "${secret}" outside the grid before the result`);
+        if (lit) throw new Error('the TV lit up a word on the grid before the result');
+        const tvCells = await cellsOf(tv.locator('main')).catch(() => []);
+        if (gridWords && tvCells.length && tvCells.join('|') !== gridWords.join('|') && !/The word/.test(await tv.locator('main').innerText().catch(() => ''))) {
+          throw new Error(`the TV's grid differs: ${tvCells.join(', ')}`);
+        }
       }
     }
 
@@ -153,7 +215,12 @@ export async function play(browser, base, artifacts) {
       const shown = Number((await host.locator('header').innerText().catch(() => '')).match(/Round (\d+)/)?.[1] ?? 0);
       if (shown > rounds.length) {
         await recordResult();
+        // Every phone dealt in had its grid checked before the round ended.
+        const missed = [...seen.keys()].filter((n) => !gridChecked.has(n));
+        if (missed.length) throw new Error(`round ${rounds.length}: grids not checked for ${missed.join(', ')}`);
         seen = new Map();
+        gridChecked = new Set();
+        gridWords = null;
       }
       if (!lateJoiner) {
         // Someone arrives between rounds and is dealt in from the next one.
@@ -169,6 +236,7 @@ export async function play(browser, base, artifacts) {
     if (await visible(final)) {
       if (!reloaded) throw new Error('game ended before the reload check ran');
       if (!skippedTimer) throw new Error('the host never cut a discussion short');
+      if (gridChecks < ROUNDS * 5) throw new Error(`only ${gridChecks} grids were checked`);
       if (rounds.length !== ROUNDS) throw new Error(`played ${rounds.length} rounds`);
       if (!rounds.slice(1).every((r) => r.players.includes(NAMES[5]))) throw new Error('the late joiner was not dealt in');
 
@@ -186,7 +254,7 @@ export async function play(browser, base, artifacts) {
         if (expected[name] !== score) throw new Error(`${name} has ${score} points, expected ${expected[name]}`);
       }
       if (errors.length) throw new Error(`page errors: ${errors.slice(0, 3).join(' | ')}`);
-      return `${ROUNDS} rounds; ${rounds.map((r) => r.headline).join(' / ')}`;
+      return `${ROUNDS} rounds; ${rounds.map((r) => r.headline).join(' / ')}; ${gridChecks} grids held, ${gridGuesses} grid guesses`;
     }
     if (!acted) await sleep(400);
   }

@@ -6,14 +6,14 @@ import { inTvApp, unlockAudio, useQuestCues } from '../../lib/audio';
 import { formatClock, useRoom, useSecondsLeft } from '../../lib/room';
 import { useWakeLock } from '../../lib/wakeLock';
 import { FullscreenButton } from '../../components/FullscreenButton';
-import { outcomeOf, Scoreboard, SpeakingOrder, topicName, winnersOf, WordsArt, type WordsView } from './parts';
+import { outcomeOf, Scoreboard, SpeakingOrder, topicName, winnersOf, WordGrid, WordsArt, type WordsView } from './parts';
 import { wordsTextIn, type WordsText } from './text';
 
 type View = WordsView;
 
 /**
  * The shared screen. It speaks the room's word language, and never shows the word or who the impostor is until
- * the round's result.
+ * the round's result. From the clues on it shows the topic's grid of words, with nothing lit until the result.
  */
 export function WordsTv({ code }: { code: string }) {
   const { view, status, clockOffset, quotaResetAt, storageFullUntil } = useRoom<View, words.WordsCommand>(code, 'tv');
@@ -58,7 +58,7 @@ export function WordsTv({ code }: { code: string }) {
         {view.phase === 'lobby' && <Lobby view={view} text={text} />}
         {view.phase === 'round' && r && (
           <div className="grid w-full grid-cols-[1fr_26vw] items-start gap-[3vw]">
-            <div className="flex min-h-[60vh] flex-col items-center justify-center gap-[2.5vw] text-center">
+            <div className="flex min-h-[60vh] flex-col items-center justify-center gap-[1.8vw] text-center">
               {r.stage === 'result' ? <Result view={view} text={text} /> : <Stage view={view} text={text} clockOffset={clockOffset} />}
             </div>
             <aside className="rounded-[2vw] bg-night-800/70 p-[1.5vw] ring-1 ring-white/5">
@@ -112,11 +112,13 @@ function Stage({ view, text, clockOffset }: { view: View; text: WordsText; clock
   const { t } = text;
   const left = useSecondsLeft(view.deadline, clockOffset);
   const nameOf = (id: string | null) => view.players.find((p) => p.id === id)?.name ?? '?';
+  // The grid takes the room from the clues to the guess; the topic gets smaller to make space for it.
+  const showGrid = r.stage !== 'reveal';
   return (
     <>
       <div>
         <div className="text-[1.6vw] font-black uppercase tracking-widest text-haze">{t.topic}</div>
-        <div className="text-[6vw] font-black leading-none">{topicName(r, view.settings.lang)}</div>
+        <div className={`font-black leading-none ${showGrid ? 'text-[4.2vw]' : 'text-[6vw]'}`}>{topicName(r, view.settings.lang)}</div>
       </div>
       {r.stage === 'reveal' && (
         <>
@@ -146,6 +148,11 @@ function Stage({ view, text, clockOffset }: { view: View; text: WordsText; clock
           <p className="text-[2.4vw] font-bold text-mist">{t.guessWaiting}</p>
         </>
       )}
+      {showGrid && (
+        <div className="w-full max-w-[44vw]">
+          <WordGrid grid={r.grid} lang={view.settings.lang} big />
+        </div>
+      )}
       {(r.stage === 'clues' || r.stage === 'reveal' || r.stage === 'discuss') && (
         <div className="max-w-[60vw]">
           <div className="mb-[1vw] text-[1.3vw] font-black uppercase tracking-widest text-haze">{t.order}</div>
@@ -166,21 +173,24 @@ function Result({ view, text }: { view: View; text: WordsText }) {
   return (
     <>
       <h1 className={`text-[5vw] font-black leading-none animate-rise ${outcome.impostorWon ? 'text-mafia' : 'text-village'}`}>{outcome.headline}</h1>
-      <div className="grid grid-cols-2 gap-[3vw]">
-        <div>
-          <div className="text-[1.6vw] font-black uppercase tracking-widest text-haze">{t.impostorWas}</div>
-          <div className="text-[4vw] font-black text-mafia">{nameOf(res.impostor)}</div>
+      <div className="grid w-full grid-cols-[1fr_32vw] items-center gap-[3vw]">
+        <div className="flex flex-col gap-[1.5vw]">
+          <div>
+            <div className="text-[1.6vw] font-black uppercase tracking-widest text-haze">{t.impostorWas}</div>
+            <div className="text-[4vw] font-black leading-tight text-mafia">{nameOf(res.impostor)}</div>
+          </div>
+          <div>
+            <div className="text-[1.6vw] font-black uppercase tracking-widest text-haze">{t.wordWas}</div>
+            <div className="text-[4vw] font-black leading-tight text-sun">{res.word[lang]}</div>
+          </div>
+          {res.guess !== null && (
+            <p className="text-[2vw] font-bold text-mist">
+              {t.theirGuess}: {res.guess[lang]} {res.guessedRight ? '✓' : '✗'}
+            </p>
+          )}
         </div>
-        <div>
-          <div className="text-[1.6vw] font-black uppercase tracking-widest text-haze">{t.wordWas}</div>
-          <div className="text-[4vw] font-black text-sun">{res.word[lang]}</div>
-        </div>
+        <WordGrid grid={r.grid} lang={lang} secret={res.wordCell} guess={res.guessCell} big />
       </div>
-      {res.guess !== null && (
-        <p className="text-[2vw] font-bold text-mist">
-          {t.theirGuess}: {res.guess[lang]} {res.guessedRight ? '✓' : '✗'}
-        </p>
-      )}
       <ul className="flex max-w-[60vw] flex-wrap justify-center gap-[0.8vw]">
         {res.votes.map((v, i) => (
           <li key={v.voter} className="rounded-full bg-night-800 px-[1.4vw] py-[0.5vw] text-[1.6vw] font-bold animate-flip" style={{ animationDelay: `${i * 80}ms` }}>

@@ -8,8 +8,6 @@ type PlayerId = string;
 
 export const MIN_WORDS_PLAYERS = 3;
 export const MAX_WORDS_PLAYERS = 12;
-/** How many words the caught impostor chooses from. */
-export const GUESS_CHOICES = 8;
 
 const HOST_GRACE_MS = 60_000;
 const ABSENT_AFTER_MS = 45_000;
@@ -47,8 +45,13 @@ export interface WordsRound {
   stage: WordsStage;
   seen: PlayerId[];
   votes: Record<PlayerId, PlayerId>;
-  /** Word indexes offered to a caught impostor. */
-  choices: number[];
+  /**
+   * Every one of the topic's word indexes, shuffled once when the round is dealt. Everyone sees the words in this
+   * order, and a caught impostor guesses from it. Rounds saved before the grid existed don't have it: see `gridOf`.
+   */
+  grid?: number[];
+  /** Older rounds only: the 8 words offered to a caught impostor, before the grid replaced them. */
+  choices?: number[];
   guess: number | null;
   caught: boolean | null;
   /** Points each player gained this round. */
@@ -205,7 +208,6 @@ function startRound(room: WordsRoom, env: Env): string | null {
   const pool = room.settings.topics.length ? TOPICS.filter((t) => room.settings.topics.includes(t.id)) : TOPICS;
   const topic = pool[Math.floor(env.random() * pool.length)] ?? TOPICS[0]!;
   const word = Math.floor(env.random() * topic.words.length);
-  const others = shuffle(topic.words.map((_, i) => i).filter((i) => i !== word), env.random).slice(0, GUESS_CHOICES - 1);
   room.round = {
     number: room.history.length + 1,
     topic: topic.id,
@@ -217,7 +219,8 @@ function startRound(room: WordsRoom, env: Env): string | null {
     stage: 'reveal',
     seen: [],
     votes: {},
-    choices: shuffle([word, ...others], env.random),
+    // Shuffled on its own, so where the word sits on the grid says nothing about which word it is.
+    grid: shuffle(topic.words.map((_, i) => i), env.random),
     guess: null,
     caught: null,
     points: {},
@@ -226,6 +229,16 @@ function startRound(room: WordsRoom, env: Env): string | null {
   room.deadline = null;
   cue(room, 'reveal');
   return null;
+}
+
+/**
+ * The round's grid of word indexes. A round saved before the grid existed falls back to the words its impostor was
+ * offered, or else to all of the topic's words in their usual order.
+ */
+export function gridOf(r: WordsRound): number[] {
+  if (r.grid?.length) return r.grid;
+  if (r.choices?.length) return r.choices;
+  return (topicById(r.topic)?.words ?? []).map((_, i) => i);
 }
 
 const clueRoundsOf = (settings: WordsSettings) => Math.max(1, Math.min(MAX_CLUE_ROUNDS, Math.round(settings.clueRounds ?? 1)));
@@ -381,7 +394,7 @@ export function applyWords(room: WordsRoom, playerId: PlayerId, cmd: WordsComman
     case 'guess': {
       if (!r || r.stage !== 'guess') return 'Not now';
       if (playerId !== r.impostor) return 'Only the impostor guesses';
-      if (!r.choices.includes(cmd.word)) return 'Pick one of the words';
+      if (!gridOf(r).includes(cmd.word)) return 'Pick one of the words';
       r.guess = cmd.word;
       finishRound(room);
       return null;
@@ -537,7 +550,15 @@ export interface WordsRoomView {
     word: Word | null;
     seen: boolean;
     myVote?: PlayerId;
-    /** Words to guess from, only for a caught impostor. `id` is what the guess command sends back. */
+    /**
+     * Which cell of `round.grid` holds the secret word: only for players in the round who aren't the impostor (they
+     * already know the word). Never for the impostor, a player sitting the round out, or the TV.
+     */
+    wordCell: number | null;
+    /**
+     * Words to guess from, only for a caught impostor while they guess: the whole grid, in grid order. `id` is what
+     * the guess command sends back. Phones from before the grid read this too.
+     */
     choices: WordChoice[];
   } | null;
   round: {
@@ -548,6 +569,8 @@ export interface WordsRoomView {
      * versions still agree on what the word is.
      */
     topicName: Word;
+    /** All of the topic's words, in this round's grid order: the same for every phone and the TV. */
+    grid: WordChoice[];
     stage: WordsStage;
     order: PlayerId[];
     turn: PlayerId | null;
@@ -565,6 +588,9 @@ export interface WordsRoomView {
       word: Word;
       caught: boolean;
       guess: Word | null;
+      /** The cells of `grid` holding the word and the impostor's guess, to mark them on the grid. */
+      wordCell: number | null;
+      guessCell: number | null;
       /** Whether a caught impostor named the word. */
       guessedRight: boolean;
       votes: { voter: string; target: string }[];
@@ -589,6 +615,10 @@ export function viewWords(room: WordsRoom, viewer: PlayerId | 'tv'): WordsRoomVi
   const r = room.round;
   const inRound = !!me && !!r && r.order.includes(me.id);
   const over = r?.stage === 'result';
+  const grid = r ? gridOf(r) : [];
+  const gridWords = r ? grid.map((id) => ({ id, ...wordAt(r.topic, id) })) : [];
+  /** Where a word index sits on the grid, or null if it isn't there. */
+  const cellOf = (index: number | null) => (index === null || !grid.includes(index) ? null : grid.indexOf(index));
   return {
     kind: 'words',
     code: room.code,
@@ -604,9 +634,10 @@ export function viewWords(room: WordsRoom, viewer: PlayerId | 'tv'): WordsRoomVi
           inRound,
           impostor: inRound && r!.impostor === me.id,
           word: inRound && r!.impostor !== me.id ? wordAt(r!.topic, r!.word) : null,
+          wordCell: inRound && r!.impostor !== me.id ? cellOf(r!.word) : null,
           seen: !!r?.seen.includes(me.id),
           myVote: r?.votes[me.id],
-          choices: r?.stage === 'guess' && r.impostor === me.id ? r.choices.map((id) => ({ id, ...wordAt(r.topic, id) })) : [],
+          choices: r?.stage === 'guess' && r.impostor === me.id ? gridWords : [],
         }
       : null,
     round: r
@@ -614,6 +645,7 @@ export function viewWords(room: WordsRoom, viewer: PlayerId | 'tv'): WordsRoomVi
           number: r.number,
           topic: r.topic,
           topicName: { ...(topicById(r.topic)?.name ?? { en: r.topic, bn: r.topic }) },
+          grid: gridWords,
           stage: r.stage,
           order: r.order,
           turn: r.stage === 'clues' ? speakerOf(r) ?? null : null,
@@ -629,6 +661,8 @@ export function viewWords(room: WordsRoom, viewer: PlayerId | 'tv'): WordsRoomVi
                 word: wordAt(r.topic, r.word),
                 caught: !!r.caught,
                 guess: r.guess === null ? null : wordAt(r.topic, r.guess),
+                wordCell: cellOf(r.word),
+                guessCell: cellOf(r.guess),
                 guessedRight: !!r.caught && r.guess === r.word,
                 votes: Object.entries(r.votes).map(([voter, target]) => ({ voter: nameOf(room, voter), target: nameOf(room, target) })),
                 points: r.points,

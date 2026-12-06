@@ -10,7 +10,7 @@ import { GamePicker } from '../../components/GamePicker';
 import { FullscreenButton } from '../../components/FullscreenButton';
 import { familyLabel, type GameFamily } from '../../config/games';
 import { useWakeLock } from '../../lib/wakeLock';
-import { IMPOSTOR_WORD, LangToggle, outcomeOf, Scoreboard, SpeakingOrder, topicName, winnersOf, WordsArt, type WordsView } from './parts';
+import { IMPOSTOR_WORD, LangToggle, outcomeOf, Scoreboard, SpeakingOrder, topicName, winnersOf, WordGrid, WordsArt, type WordsView } from './parts';
 import { useWordsText, type WordsText } from './text';
 
 type View = WordsView;
@@ -439,22 +439,33 @@ function Reveal({ view, text, send }: { view: View; text: WordsText; send: Send 
   );
 }
 
-/** A small hold-to-peek strip, the same size for every player. */
-function Peek({ view, text }: { view: View; text: WordsText }) {
-  const [peek, setPeek] = useState(false);
+/**
+ * The topic's words, laid out the same on every phone. Holding the grid is how you check your word: your word's
+ * cell lights up and the line underneath names it. The impostor's phone goes into exactly the same held state, with
+ * no cell lit and "Impostor" underneath, so an unheld grid never gives anyone away.
+ */
+function GridHold({ view, text }: { view: View; text: WordsText }) {
+  const [held, setHeld] = useState(false);
   const r = view.round!;
   const lang = view.settings.lang;
   return (
-    <HoldButton onHold={setPeek} className="h-12 w-full touch-none select-none truncate rounded-2xl bg-night-800 px-3 text-sm font-bold text-mist">
-      {peek ? (
-        <span className="text-ink">
-          <span className={lang === 'bn' ? 'font-bangla' : ''}>
-            {topicName(r, lang)} · {cardWord(view)}
-          </span>
+    // Panning stays on, so a drag that starts on the grid still scrolls the page (and lets go of the hold).
+    <HoldButton
+      onHold={setHeld}
+      className={`block w-full touch-pan-y select-none rounded-card p-2.5 text-left ring-2 transition [-webkit-touch-callout:none] ${
+        held ? 'bg-night-700 ring-sky' : 'bg-night-800/50 ring-white/5'
+      }`}
+    >
+      <div className="mb-2 flex items-center gap-2 px-1 text-xs font-black uppercase tracking-widest text-haze">
+        <span className="min-w-0 flex-1 truncate">
+          {text.t.topic}: <span className={lang === 'bn' ? 'font-bangla' : ''}>{topicName(r, lang)}</span>
         </span>
-      ) : (
-        `${text.t.holdToPeek} 👁`
-      )}
+        <span aria-hidden>👁</span>
+      </div>
+      <WordGrid grid={r.grid} lang={lang} secret={held ? view.you!.wordCell : null} />
+      <div className={`mt-2 truncate px-1 text-center text-sm font-bold ${held ? 'text-ink' : 'text-mist'}`}>
+        {held ? <span className={lang === 'bn' ? 'font-bangla' : ''}>{cardWord(view)}</span> : text.t.holdGrid}
+      </div>
     </HoldButton>
   );
 }
@@ -478,6 +489,9 @@ function Round({ view, text, send, clockOffset }: { view: View; text: WordsText;
           <div className="text-2xl font-black">{topic}</div>
         </Card>
         <Card className="text-center font-bold text-mist">{t.sitOut}</Card>
+        <Card className="p-3">
+          <WordGrid grid={r.grid} lang={view.settings.lang} />
+        </Card>
         {r.stage === 'clues' && (
           <Card>
             <SpeakingOrder view={view} text={text} />
@@ -489,14 +503,20 @@ function Round({ view, text, send, clockOffset }: { view: View; text: WordsText;
   if (r.stage === 'reveal') return <Reveal view={view} text={text} send={send} />;
 
   const myTurn = r.turn === you.id;
+  // A caught impostor picks their guess straight off the grid; everyone else keeps the hold-to-check grid.
+  const guessing = r.stage === 'guess' && you.choices.length > 0;
+  const pickGuess = (cell: number) => {
+    const word = r.grid[cell];
+    if (word && confirm(`${word[view.settings.lang]}?`)) send({ type: 'guess', word: word.id });
+  };
   return (
     <>
-      <Peek view={view} text={text} />
+      {!guessing && <GridHold view={view} text={text} />}
 
       {r.stage === 'clues' && (
         <Card>
           <div className="text-xs font-black uppercase tracking-widest text-haze">
-            {r.clueRounds > 1 ? t.clueRoundOf(text.num(r.clueRound), text.num(r.clueRounds)) : t.clues} · {t.topic}: {topic}
+            {r.clueRounds > 1 ? t.clueRoundOf(text.num(r.clueRound), text.num(r.clueRounds)) : t.clues}
           </div>
           <div className={`mt-2 text-2xl font-black ${myTurn ? 'text-sky' : ''}`}>{myTurn ? `🎤 ${t.yourTurn}` : `🎤 ${t.turnOf(nameOf(r.turn))}`}</div>
           <p className="mt-1 text-sm text-mist">{myTurn ? t.yourTurnHint : t.order}</p>
@@ -568,18 +588,14 @@ function Round({ view, text, send, clockOffset }: { view: View; text: WordsText;
       )}
 
       {r.stage === 'guess' &&
-        (you.choices.length > 0 ? (
-          <Card>
+        (guessing ? (
+          <Card className="p-4">
             <div className="text-2xl font-black text-mafia">{t.caught}</div>
             <p className="mt-1 text-sm text-mist">
-              {t.guessPrompt} ({t.topic}: {topic})
+              {t.guessPrompt} ({t.topic}: <span className={view.settings.lang === 'bn' ? 'font-bangla' : ''}>{topic}</span>)
             </p>
-            <div className={`mt-3 grid grid-cols-2 gap-2 ${view.settings.lang === 'bn' ? 'font-bangla' : ''}`}>
-              {you.choices.map((w) => (
-                <Button key={w.id} tone="ghost" className="min-h-14" onClick={() => confirm(`${w[view.settings.lang]}?`) && send({ type: 'guess', word: w.id })}>
-                  {w[view.settings.lang]}
-                </Button>
-              ))}
+            <div className="mt-3">
+              <WordGrid grid={r.grid} lang={view.settings.lang} onPick={pickGuess} />
             </div>
           </Card>
         ) : (
@@ -628,6 +644,22 @@ function Result({ view, text, send }: { view: View; text: WordsText; send: Send 
             {t.theirGuess}: <span className={lang === 'bn' ? 'font-bangla' : ''}>{res.guess[lang]}</span> {res.guessedRight ? '✓' : '✗'}
           </div>
         )}
+      </Card>
+      <Card className="p-3">
+        <div className="mb-2 truncate px-1 text-xs font-black uppercase tracking-widest text-haze">
+          {t.topic}: <span className={lang === 'bn' ? 'font-bangla' : ''}>{topicName(r, lang)}</span>
+        </div>
+        <WordGrid grid={r.grid} lang={lang} secret={res.wordCell} guess={res.guessCell} />
+        <div className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs font-bold text-mist">
+          <span className="flex items-center gap-1.5">
+            <span className="h-3 w-3 rounded bg-sun" /> {t.wordWas}
+          </span>
+          {res.guess !== null && !res.guessedRight && (
+            <span className="flex items-center gap-1.5">
+              <span className="h-3 w-3 rounded ring-2 ring-inset ring-mafia" /> {t.theirGuess}
+            </span>
+          )}
+        </div>
       </Card>
       <Card>
         <div className="mb-2 text-xs font-black uppercase tracking-widest text-haze">{t.votes}</div>

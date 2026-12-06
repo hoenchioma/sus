@@ -62,10 +62,10 @@ Presets: First game, Classic and Full.
 
 A hidden-word bluffing game, played on everyone's phone (with an optional TV). For 3–12 players.
 
-1. Each round, the app picks a word from a topic. Everyone sees the word except one player, the impostor, who sees only the topic.
+1. Each round, the app picks a word from a topic. Everyone sees the word except one player, the impostor, who sees only the topic. All 12 of the topic's words are laid out on a grid that every phone shows the same way (and the TV, larger), so the game works without a TV. Holding the grid on your phone lights up your word; the impostor's phone shows the same held grid with nothing lit, so a glance across the room gives nobody away.
 2. In a random speaking order, each player says one clue word out loud: enough to show they know the word, not enough to give it away. The impostor has to bluff from the others' clues.
 3. After an optional discussion timer, everyone votes on their phone, in secret, for the impostor. The impostor is caught only if they get the most votes outright; a tie lets them escape.
-4. A caught impostor gets one last chance: pick the word from 8 choices on their phone.
+4. A caught impostor gets one last chance: tap the word on the grid. The result marks the word, and their guess, on the grid.
 
 | Outcome | Points |
 |---|---|

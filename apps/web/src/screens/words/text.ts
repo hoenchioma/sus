@@ -45,7 +45,8 @@ export interface WordsUi {
 
   round: (n: number) => string;
   holdToSee: string;
-  holdToPeek: string;
+  /** On the grid of words: holding it lights up your word (the impostor's lights up nothing). */
+  holdGrid: string;
   gotIt: string;
   waitingForOthers: string;
   seen: (n: number, of: number) => string;
@@ -139,16 +140,16 @@ const en: WordsUi = {
   mins: (n) => `${n} min`,
   howToPlay: 'How to play',
   rules: [
-    'Everyone sees the same secret word, except one impostor who only sees the topic.',
+    "Everyone sees the same secret word, except one impostor who only sees the topic. All of the topic's words are on a grid on every phone.",
     'In turn, each player says one clue word out loud. Prove you know the word without giving it away.',
     'Talk it over, then vote in secret for the impostor. A tie lets the impostor escape.',
-    'A caught impostor gets one guess at the word to escape.',
+    'A caught impostor gets one guess at the word, from the grid, to escape.',
   ],
   scoring: ['Impostor escapes: impostor +2', 'Caught but guesses the word: impostor +1', 'Otherwise: everyone else +1'],
 
   round: (n) => `Round ${n}`,
   holdToSee: 'Hold to see your word',
-  holdToPeek: 'Hold to see your word again',
+  holdGrid: 'Hold the grid to see your word',
   gotIt: 'Got it',
   waitingForOthers: 'Waiting for everyone…',
   seen: (n, of) => `${n} of ${of} have looked`,
@@ -174,7 +175,7 @@ const en: WordsUi = {
   voted: 'Vote saved',
 
   caught: 'The impostor was caught!',
-  guessPrompt: 'You were caught. Pick the secret word to escape.',
+  guessPrompt: 'You were caught. Tap the secret word on the grid to escape.',
   guessWaiting: 'They get one guess at the word…',
 
   escaped: 'The impostor got away',
@@ -256,16 +257,16 @@ const bn: WordsUi = {
   mins: (n) => `${bd(n)} মিনিট`,
   howToPlay: 'কীভাবে খেলবেন',
   rules: [
-    'সবাই একই গোপন শব্দ দেখবেন, শুধু একজন ছদ্মবেশী দেখবেন কেবল বিষয়টা।',
+    'সবাই একই গোপন শব্দ দেখবেন, শুধু একজন ছদ্মবেশী দেখবেন কেবল বিষয়টা। বিষয়ের সব শব্দ সবার ফোনে একটা ছকে থাকে।',
     'পালা করে প্রত্যেকে জোরে একটা সূত্র-শব্দ বলবেন। শব্দটা যে জানেন তা বোঝান, কিন্তু ফাঁস করবেন না।',
     'আলোচনার পর গোপনে ছদ্মবেশীকে ভোট দিন। ভোট সমান হলে ছদ্মবেশী পালিয়ে যায়।',
-    'ধরা পড়া ছদ্মবেশী শব্দটা একবার আন্দাজ করে পালানোর সুযোগ পায়।',
+    'ধরা পড়া ছদ্মবেশী ছক থেকে শব্দটা একবার আন্দাজ করে পালানোর সুযোগ পায়।',
   ],
   scoring: ['ছদ্মবেশী পালালে: ছদ্মবেশী +২', 'ধরা পড়েও শব্দ মিলালে: ছদ্মবেশী +১', 'নইলে: বাকি সবাই +১'],
 
   round: (n) => `রাউন্ড ${bd(n)}`,
   holdToSee: 'আপনার শব্দ দেখতে চেপে ধরুন',
-  holdToPeek: 'শব্দটা আবার দেখতে চেপে ধরুন',
+  holdGrid: 'নিজের শব্দ দেখতে ছকটা চেপে ধরুন',
   gotIt: 'বুঝেছি',
   waitingForOthers: 'সবার জন্য অপেক্ষা…',
   seen: (n, of) => `${bd(of)} জনের মধ্যে ${bd(n)} জন দেখেছেন`,
@@ -291,7 +292,7 @@ const bn: WordsUi = {
   voted: 'ভোট নেওয়া হয়েছে',
 
   caught: 'ছদ্মবেশী ধরা পড়েছে!',
-  guessPrompt: 'আপনি ধরা পড়েছেন। পালাতে গোপন শব্দটা বেছে নিন।',
+  guessPrompt: 'আপনি ধরা পড়েছেন। পালাতে ছক থেকে গোপন শব্দটা বেছে নিন।',
   guessWaiting: 'শব্দটা আন্দাজের একটাই সুযোগ…',
 
   escaped: 'ছদ্মবেশী পালিয়ে গেছে',

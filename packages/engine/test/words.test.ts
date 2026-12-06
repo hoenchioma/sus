@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { words, type Env, type Member } from '../src';
 
-const { applyWords, createWordsRoom, joinWords, setWordsConnected, tickWords, useWordsRejoinCode, viewWords, wordsNextAlarm, TOPICS, GUESS_CHOICES } = words;
+const { applyWords, createWordsRoom, joinWords, setWordsConnected, tickWords, useWordsRejoinCode, viewWords, wordsNextAlarm, TOPICS, GRID_WORDS, gridOf } = words;
 type WordsRoom = words.WordsRoom;
 
 function rng(seed: number) {
@@ -72,7 +72,7 @@ describe('word game', () => {
   it('has enough words in every topic, in both languages', () => {
     expect(new Set(TOPICS.map((t) => t.id)).size).toBe(TOPICS.length);
     for (const t of TOPICS) {
-      expect(t.words.length).toBeGreaterThanOrEqual(GUESS_CHOICES);
+      expect(t.words.length).toBe(GRID_WORDS);
       expect(t.words.every((w) => w.en.trim() && w.bn.trim())).toBe(true);
       expect(new Set(t.words.map((w) => w.en)).size).toBe(t.words.length);
       expect(new Set(t.words.map((w) => w.bn)).size).toBe(t.words.length);
@@ -109,10 +109,10 @@ describe('word game', () => {
         continue;
       }
       expect(r.round!.stage).toBe('guess');
-      expect(viewWords(r, imp).you!.choices).toHaveLength(GUESS_CHOICES);
+      expect(viewWords(r, imp).you!.choices).toHaveLength(GRID_WORDS);
       expect(viewWords(r, others[0]!).you!.choices).toEqual([]);
       const word = r.round!.word;
-      const wrong = r.round!.choices.find((c) => c !== word)!;
+      const wrong = r.round!.grid!.find((c) => c !== word)!;
       expect(run(others[0]!, { type: 'guess', word })).toBe('Only the impostor guesses');
       run(imp, { type: 'guess', word: ending === 'guessed' ? word : wrong });
       expect(r.round!.stage).toBe('result');
@@ -278,7 +278,7 @@ describe('word game: review fixes', () => {
     const choices = viewWords(r, imp).you!.choices;
     for (const c of choices) expect({ en: c.en, bn: c.bn }).toEqual(topic.words[c.id]);
     const wrong = choices.find((c) => c.id !== r.round!.word)!;
-    // The guess still names an index, checked against the choices offered.
+    // The guess still names an index, checked against the grid.
     expect(run(imp, { type: 'guess', word: 999 })).toBe('Pick one of the words');
     expect(run(imp, { type: 'guess', word: wrong.id })).toBeNull();
     const result = viewWords(r, 'tv').round!.result!;
@@ -327,6 +327,128 @@ describe('word game: review fixes', () => {
   });
 });
 
+describe('word game: the grid', () => {
+  const topicOf = (r: WordsRoom) => TOPICS.find((t) => t.id === r.round!.topic)!;
+
+  it("deals every one of the topic's words onto the grid, in one shuffled order that every phone and the TV share", () => {
+    const orders = new Set<string>();
+    for (let seed = 1; seed <= 20; seed++) {
+      const { r, run, members, host } = room(5, 100 + seed);
+      const topic = topicOf(r);
+      const grid = r.round!.grid!;
+      expect([...grid].sort((a, b) => a - b)).toEqual(topic.words.map((_, i) => i));
+      orders.add(grid.join());
+      const expected = grid.map((id) => ({ id, ...topic.words[id]! }));
+      // The same grid, as text, for everyone, at every stage of the round.
+      const check = () => {
+        for (const viewer of [...members.map((m) => m.id), 'tv' as const]) expect(viewWords(r, viewer).round!.grid).toEqual(expected);
+      };
+      check();
+      toVote(r, run);
+      check();
+      while (r.round!.stage !== 'result') {
+        run(host, skip(r));
+        check();
+      }
+      // A new round deals a new grid.
+      run(host, { type: 'admin', action: { kind: 'nextRound' } });
+      expect(viewWords(r, 'tv').round!.grid.map((w) => w.id)).toEqual(r.round!.grid);
+    }
+    // Not the topic's own order, and not the same order every time.
+    expect(orders.size).toBeGreaterThan(15);
+  });
+
+  it('tells only the players who know the word which cell it is in', () => {
+    const { r, run, members, host, env } = room(5, 31);
+    // Someone not dealt in (their phone was asleep when the round started) learns nothing either.
+    while (r.round!.stage !== 'result') run(host, skip(r));
+    const asleep = members.find((m) => m.id !== host)!;
+    setWordsConnected(r, asleep.id, false, env().now);
+    run(host, { type: 'admin', action: { kind: 'nextRound' } });
+    setWordsConnected(r, asleep.id, true, env().now);
+    const round = r.round!;
+    const cell = round.grid!.indexOf(round.word);
+    for (const m of members) {
+      const v = viewWords(r, m.id);
+      const knows = round.order.includes(m.id) && m.id !== round.impostor;
+      expect(v.you!.wordCell).toBe(knows ? cell : null);
+      if (knows) expect({ en: v.round!.grid[cell]!.en, bn: v.round!.grid[cell]!.bn }).toEqual(v.you!.word);
+    }
+    expect(viewWords(r, asleep.id).you!.inRound).toBe(false);
+    expect(viewWords(r, round.impostor).you!.wordCell).toBeNull();
+  });
+
+  it("never shows the TV or the impostor the word's cell before the result, then marks the word and the guess", () => {
+    const { r, run } = room(4, 32);
+    const imp = r.round!.impostor;
+    const secretFree = () => {
+      for (const viewer of ['tv' as const, imp]) {
+        const v = viewWords(r, viewer);
+        expect(v.round!.result).toBeNull();
+        expect(v.you?.wordCell ?? null).toBeNull();
+        expect(JSON.stringify(v)).not.toMatch(/"(wordCell|guessCell)":\d/);
+      }
+    };
+    secretFree();
+    toVote(r, run);
+    secretFree();
+    for (const id of r.round!.order) run(id, { type: 'vote', target: id === imp ? r.round!.order.find((o) => o !== imp)! : imp });
+    expect(r.round!.stage).toBe('guess');
+    secretFree();
+    const grid = r.round!.grid!;
+    const wrongCell = grid.findIndex((id) => id !== r.round!.word);
+    run(imp, { type: 'guess', word: grid[wrongCell]! });
+    const result = viewWords(r, 'tv').round!.result!;
+    expect(result.wordCell).toBe(grid.indexOf(r.round!.word));
+    expect(result.guessCell).toBe(wrongCell);
+  });
+
+  it('lets a caught impostor guess any word on the grid, and nothing else', () => {
+    const { r, run } = room(4, 33);
+    const imp = r.round!.impostor;
+    toVote(r, run);
+    for (const id of r.round!.order) run(id, { type: 'vote', target: id === imp ? r.round!.order.find((o) => o !== imp)! : imp });
+    expect(r.round!.stage).toBe('guess');
+    const v = viewWords(r, imp);
+    expect(v.you!.choices).toEqual(v.round!.grid);
+    expect(v.you!.choices).toHaveLength(GRID_WORDS);
+    for (const bad of [GRID_WORDS, -1, 1.5, '3' as unknown as number, null as unknown as number]) {
+      expect(run(imp, { type: 'guess', word: bad })).toBe('Pick one of the words');
+    }
+    expect(r.round!.stage).toBe('guess');
+    // The grid's last cell: a word the old 8 choices might not have offered.
+    const last = r.round!.grid!.at(-1)!;
+    expect(run(imp, { type: 'guess', word: last })).toBeNull();
+    expect(r.round!.guess).toBe(last);
+    expect(r.round!.stage).toBe('result');
+  });
+
+  it('copes with a round saved before the grid existed', () => {
+    const { r, run, members } = room(4, 34);
+    const imp = r.round!.impostor;
+    const topic = topicOf(r);
+    const word = r.round!.word;
+    // Saved with 8 choices and no grid: the choices stand in for the grid.
+    const choices = [word, ...topic.words.map((_, i) => i).filter((i) => i !== word).slice(0, 7)].reverse();
+    delete r.round!.grid;
+    r.round!.choices = choices;
+    expect(gridOf(r.round!)).toEqual(choices);
+    const crew = members.find((m) => m.id !== imp)!;
+    expect(viewWords(r, crew.id).round!.grid.map((w) => w.id)).toEqual(choices);
+    expect(viewWords(r, crew.id).you!.wordCell).toBe(choices.indexOf(word));
+    toVote(r, run);
+    for (const id of r.round!.order) run(id, { type: 'vote', target: id === imp ? r.round!.order.find((o) => o !== imp)! : imp });
+    const outside = topic.words.findIndex((_, i) => !choices.includes(i));
+    expect(run(imp, { type: 'guess', word: outside })).toBe('Pick one of the words');
+    expect(run(imp, { type: 'guess', word })).toBeNull();
+    expect(viewWords(r, 'tv').round!.result).toMatchObject({ guessedRight: true, wordCell: choices.indexOf(word), guessCell: choices.indexOf(word) });
+    // With neither, every word of the topic, in the topic's order.
+    delete r.round!.choices;
+    expect(gridOf(r.round!)).toEqual(topic.words.map((_, i) => i));
+    expect(viewWords(r, 'tv').round!.grid).toHaveLength(GRID_WORDS);
+  });
+});
+
 describe('fuzz: word game rooms', () => {
   it('plays many random games without getting stuck, leaking the impostor or the word', () => {
     for (let seed = 1; seed <= 150; seed++) {
@@ -358,6 +480,13 @@ describe('fuzz: word game rooms', () => {
           expect(viewWords(r, 'tv').round!.result).toBeNull();
           for (const m of members) if (m.id !== round.impostor) expect(viewWords(r, m.id).you!.impostor).toBe(false);
           expect(viewWords(r, round.impostor).you!.word).toBeNull();
+          expect(viewWords(r, round.impostor).you!.wordCell).toBeNull();
+          expect(JSON.stringify(viewWords(r, 'tv'))).not.toMatch(/"(wordCell|guessCell)":\d/);
+        }
+        // Every viewer sees the same grid.
+        const grid = JSON.stringify(viewWords(r, 'tv').round!.grid);
+        for (const m of members) expect(JSON.stringify(viewWords(r, m.id).round!.grid)).toBe(grid);
+        if (round.stage !== 'result') {
         }
         for (const m of members) {
           if (m.absent || !m.connected) continue;

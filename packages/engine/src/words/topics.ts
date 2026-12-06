@@ -1,7 +1,10 @@
 // Topics for the hidden-word game, in English and Bangla. Each word is one pair so either language can be played.
-// Topics should have at least 8 words: the impostor's final guess offers 8 choices.
+// Every topic has 12 words (`GRID_WORDS`): they fill the 3×4 grid everyone sees, and a caught impostor guesses from it.
 
 export type WordLang = 'en' | 'bn';
+
+/** How many words each topic has: the grid is 3 across and 4 down on a phone. */
+export const GRID_WORDS = 12;
 
 export interface Word {
   en: string;

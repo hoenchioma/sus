@@ -101,6 +101,56 @@ export function Scoreboard({
   );
 }
 
+/**
+ * The round's words as a grid, in the order the server dealt them, so every phone and the TV show the same thing,
+ * 3 across and 4 down. `secret` lights up the word's cell and `guess` marks the impostor's
+ * guess; with `onPick`, each cell is a button that picks that cell.
+ */
+export function WordGrid({
+  grid,
+  lang,
+  secret = null,
+  guess = null,
+  onPick,
+  big = false,
+}: {
+  grid: words.WordChoice[];
+  lang: Lang;
+  secret?: number | null;
+  guess?: number | null;
+  onPick?: (cell: number) => void;
+  big?: boolean;
+}) {
+  return (
+    <ol lang={lang} className={`grid grid-cols-3 ${big ? 'gap-[0.7vw]' : 'gap-1.5'} ${lang === 'bn' ? 'font-bangla' : ''}`}>
+      {grid.map((word, i) => {
+        const isWord = i === secret;
+        const isGuess = i === guess;
+        const tone = isWord ? 'bg-sun text-night-950 ring-sun' : isGuess ? 'bg-mafia/15 text-ink ring-mafia' : 'bg-night-800 text-ink ring-white/5';
+        const mark = isGuess ? (isWord ? '\u00a0✓' : '\u00a0✗') : '';
+        const cell = `flex h-full w-full items-center justify-center text-center font-extrabold leading-tight ring-2 break-words hyphens-auto transition ${
+          big ? 'min-h-[4.2vw] rounded-[1vw] px-[0.6vw] py-[0.3vw] text-[1.7vw]' : 'min-h-[3.25rem] rounded-xl px-1 py-1 text-[0.8125rem]'
+        } ${tone}`;
+        return (
+          // Only the lit cell carries `aria-current`, and only while it is lit.
+          <li key={word.id} aria-current={isWord || undefined} data-guess={isGuess || undefined} className="min-w-0">
+            {onPick ? (
+              <button type="button" className={`${cell} active:scale-95`} onClick={() => onPick(i)}>
+                {word[lang]}
+              </button>
+            ) : (
+              <div className={cell}>
+                {word[lang]}
+                {mark}
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 /** The speaking order, with whoever's turn it is lit up and those who have spoken ticked. */
 export function SpeakingOrder({ view, text, big = false }: { view: WordsView; text: WordsText; big?: boolean }) {
   const r = view.round!;
