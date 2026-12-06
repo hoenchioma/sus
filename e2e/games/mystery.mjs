@@ -167,6 +167,7 @@ export async function play(browser, base, artifacts) {
       await p.page.getByText(sheet.secrets[0].text.slice(0, 40)).first().waitFor();
       // Everyone's phone has the same hold-to-read card; only the killer's says so.
       const holdCard = p.page.getByText('Hold to read the truth');
+      await holdCard.scrollIntoViewIfNeeded();
       const box = await holdCard.boundingBox();
       await p.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await p.page.mouse.down();

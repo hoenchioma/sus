@@ -48,7 +48,8 @@ export function MysteryTv({ code }: { code: string }) {
   if (!view) return <div className="grid min-h-dvh place-items-center text-[3vw] font-black">…</div>;
 
   return (
-    <div className="flex min-h-dvh flex-col gap-[1.6vw] p-[3vw]">
+    // While narrating, the screen is pinned to the TV's height so the timer stays on screen and a long board clips its oldest clues.
+    <div className={`flex flex-col gap-[1.6vw] p-[3vw] ${view.phase === 'intro' || view.phase === 'act' ? 'h-dvh overflow-hidden' : 'min-h-dvh'}`}>
       <header className="flex items-center justify-between gap-[2vw]">
         <div className="min-w-0 truncate text-[2.2vw] font-black">
           {view.phase !== 'lobby' && view.story ? view.story.title : gameName('mystery')} <span className="text-mist">· {view.code}</span>
@@ -79,7 +80,7 @@ export function MysteryTv({ code }: { code: string }) {
           The server's free storage for today is used up; the game carries on but isn't being saved until {formatClock(storageFullUntil)}.
         </p>
       )}
-      <main className="flex flex-1 items-stretch">
+      <main className="flex min-h-0 flex-1 items-stretch">
         {view.phase === 'lobby' && <Lobby view={view} />}
         {view.phase === 'briefing' && <Briefing view={view} />}
         {(view.phase === 'intro' || view.phase === 'act') && <Narration view={view} clockOffset={clockOffset} />}
@@ -180,10 +181,11 @@ function Briefing({ view }: { view: View }) {
 
 function EvidenceBoard({ view }: { view: View }) {
   return (
-    <aside className="flex min-h-0 flex-col rounded-[2vw] bg-night-800/70 p-[1.4vw] ring-1 ring-white/5">
+    <aside className="flex min-h-0 flex-col overflow-hidden rounded-[2vw] bg-night-800/70 p-[1.4vw] ring-1 ring-white/5">
       <div className="mb-[0.8vw] text-[1.3vw] font-black uppercase tracking-widest text-haze">🔎 Evidence board</div>
       {view.evidence.length ? (
         <ul className="flex min-h-0 flex-col gap-[0.7vw] overflow-hidden" aria-label="Evidence">
+          {/* The view lists evidence newest first, so the clues that fall off the bottom are the oldest. */}
           {view.evidence.map((e) => {
             const fresh = e.act === view.act;
             return (
@@ -212,7 +214,7 @@ function Narration({ view, clockOffset }: { view: View; clockOffset: number }) {
   const elapsed = useElapsed(view.actStartedAt, clockOffset);
   const timer = actTimerText(elapsed, view.settings.actMinutes);
   return (
-    <div className="grid w-full grid-cols-[1fr_30vw] gap-[2.5vw]">
+    <div className="grid min-h-0 w-full grid-cols-[1fr_30vw] grid-rows-[minmax(0,1fr)] gap-[2.5vw]">
       <section className="flex min-h-0 flex-col">
         <div className="text-[1.5vw] font-black uppercase tracking-widest text-haze">{view.phase === 'intro' ? 'The intro' : actLabel(view.act)}</div>
         <h1 className="mt-[0.3vw] text-[3.4vw] font-black leading-none">{view.phase === 'intro' ? view.story?.title : view.story?.acts[view.act - 1]}</h1>
