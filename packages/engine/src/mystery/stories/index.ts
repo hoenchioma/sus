@@ -3,5 +3,6 @@ import type { Story } from '../story';
 import grauhornChalet from './grauhorn-chalet';
 import hollowHall from './hollow-hall';
 import theOffsite from './the-offsite';
+import zamindarWill from './zamindar-will';
 
-export const STORIES: Story[] = [grauhornChalet, theOffsite, hollowHall];
+export const STORIES: Story[] = [grauhornChalet, theOffsite, hollowHall, zamindarWill];
