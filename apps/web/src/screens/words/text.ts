@@ -48,8 +48,8 @@ export interface WordsUi {
   seen: (n: number, of: number) => string;
   topic: string;
   secretWord: string;
-  youAreImpostor: string;
   wordHint: string;
+  /** Under the impostor's one-word card: the explanation lives here, in small print. */
   impostorHint: string;
   sitOut: string;
 
@@ -148,9 +148,8 @@ const en: WordsUi = {
   seen: (n, of) => `${n} of ${of} have looked`,
   topic: 'Topic',
   secretWord: 'The secret word',
-  youAreImpostor: "You're the impostor",
   wordHint: 'Give a one-word clue that shows you know it, without giving it away.',
-  impostorHint: 'Blend in: listen to the others and give a clue that fits.',
+  impostorHint: "You're the impostor and don't know the word. Listen, then give a clue that fits.",
   sitOut: "You joined mid-round. You'll be dealt in next round.",
 
   clues: 'Clues',
@@ -263,9 +262,8 @@ const bn: WordsUi = {
   seen: (n, of) => `${bd(of)} জনের মধ্যে ${bd(n)} জন দেখেছেন`,
   topic: 'বিষয়',
   secretWord: 'গোপন শব্দ',
-  youAreImpostor: 'আপনিই ছদ্মবেশী',
   wordHint: 'এমন একটা সূত্র-শব্দ বলুন যাতে বোঝা যায় আপনি জানেন, কিন্তু শব্দটা ফাঁস না হয়।',
-  impostorHint: 'মিশে থাকুন: অন্যদের কথা শুনে মানানসই একটা সূত্র বলুন।',
+  impostorHint: 'আপনিই ছদ্মবেশী, শব্দটা আপনি জানেন না। অন্যদের কথা শুনে মানানসই একটা সূত্র বলুন।',
   sitOut: 'আপনি রাউন্ডের মাঝে এসেছেন। পরের রাউন্ড থেকে খেলবেন।',
 
   clues: 'সূত্র',

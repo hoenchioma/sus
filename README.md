@@ -73,7 +73,7 @@ A hidden-word bluffing game, played on everyone's phone (with an optional TV). F
 | The impostor is caught but picks the right word | Impostor +1 |
 | The impostor is caught and picks the wrong word | Everyone else +1 |
 
-Rounds repeat with a new word and a new impostor, and the scores carry over until the host ends the game. The host picks the topics, the discussion timer and the language of the words (English or Bangla); each phone can show the rest of the screen in either language. Players who arrive between rounds are dealt in from the next round.
+Rounds repeat with a new word and a new impostor, and the scores carry over until the host ends the game. The host picks the topics, the discussion timer and the language of the words (English or Bangla); each phone can show the rest of the screen in either language. Players who arrive between rounds are dealt in from the next round; a phone that isn't connected when a round starts sits that round out.
 
 ## Development
 

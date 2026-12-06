@@ -6,7 +6,7 @@ import { inTvApp, unlockAudio, useQuestCues } from '../../lib/audio';
 import { formatClock, useRoom, useSecondsLeft } from '../../lib/room';
 import { useWakeLock } from '../../lib/wakeLock';
 import { FullscreenButton } from '../../components/FullscreenButton';
-import { outcomeOf, Scoreboard, SpeakingOrder, topicName, winnersOf, WordsArt, wordOf, type WordsView } from './parts';
+import { outcomeOf, Scoreboard, SpeakingOrder, topicName, winnersOf, WordsArt, type WordsView } from './parts';
 import { wordsTextIn, type WordsText } from './text';
 
 type View = WordsView;
@@ -116,7 +116,7 @@ function Stage({ view, text, clockOffset }: { view: View; text: WordsText; clock
     <>
       <div>
         <div className="text-[1.6vw] font-black uppercase tracking-widest text-haze">{t.topic}</div>
-        <div className="text-[6vw] font-black leading-none">{topicName(r.topic, view.settings.lang)}</div>
+        <div className="text-[6vw] font-black leading-none">{topicName(r, view.settings.lang)}</div>
       </div>
       {r.stage === 'reveal' && (
         <>
@@ -170,12 +170,12 @@ function Result({ view, text }: { view: View; text: WordsText }) {
         </div>
         <div>
           <div className="text-[1.6vw] font-black uppercase tracking-widest text-haze">{t.wordWas}</div>
-          <div className="text-[4vw] font-black text-sun">{wordOf(r.topic, res.word, lang)}</div>
+          <div className="text-[4vw] font-black text-sun">{res.word[lang]}</div>
         </div>
       </div>
       {res.guess !== null && (
         <p className="text-[2vw] font-bold text-mist">
-          {t.theirGuess}: {wordOf(r.topic, res.guess, lang)} {res.guess === res.word ? '✓' : '✗'}
+          {t.theirGuess}: {res.guess[lang]} {res.guessedRight ? '✓' : '✗'}
         </p>
       )}
       <ul className="flex max-w-[60vw] flex-wrap justify-center gap-[0.8vw]">

@@ -4,16 +4,19 @@ import type { WordsText } from './text';
 
 export type WordsView = words.WordsRoomView;
 
-/** A topic's name in the room's word language. */
-export const topicName = (id: string, lang: Lang) => words.topicById(id)?.name[lang] ?? id;
+/** The round's topic in the room's word language, as the server named it (not this phone's copy of the topics). */
+export const topicName = (round: NonNullable<WordsView['round']>, lang: Lang) => round.topicName[lang];
 
-/** One of a topic's words, by index, in the room's word language. */
-export const wordOf = (topic: string, index: number, lang: Lang) => words.topicById(topic)?.words[index]?.[lang] ?? '?';
+/**
+ * The big word on the impostor's card, in the room's word language. Kept to one short word so that, from across
+ * the room, the impostor's card looks like everyone else's.
+ */
+export const IMPOSTOR_WORD: words.Word = { en: 'Impostor', bn: 'ছদ্মবেশী' };
 
 /** How the round ended, as a headline. */
 export function outcomeOf(result: NonNullable<NonNullable<WordsView['round']>['result']>, text: WordsText) {
   if (!result.caught) return { headline: text.t.escaped, impostorWon: true };
-  if (result.guess === result.word) return { headline: text.t.guessed, impostorWon: true };
+  if (result.guessedRight) return { headline: text.t.guessed, impostorWon: true };
   return { headline: text.t.caughtOut, impostorWon: false };
 }
 

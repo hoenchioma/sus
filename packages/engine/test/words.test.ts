@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { words, type Env, type Member } from '../src';
 
-const { applyWords, createWordsRoom, joinWords, setWordsConnected, tickWords, viewWords, wordsNextAlarm, TOPICS, GUESS_CHOICES } = words;
+const { applyWords, createWordsRoom, joinWords, setWordsConnected, tickWords, useWordsRejoinCode, viewWords, wordsNextAlarm, TOPICS, GUESS_CHOICES } = words;
 type WordsRoom = words.WordsRoom;
 
 function rng(seed: number) {
@@ -28,11 +28,16 @@ function room(players: number, seed = 1, discussionSeconds = 0) {
   return { r, members, host, run, env, advance: (ms: number) => (now += ms) };
 }
 
+/** "Done, I said my clue", for the turn the room is on now. */
+const done = (r: WordsRoom): words.WordsCommand => ({ type: 'clueDone', turn: r.round!.turn });
+/** The host's skip, for the stage (and clue turn) the room is on now. */
+const skip = (r: WordsRoom): words.WordsCommand => ({ type: 'admin', action: { kind: 'skip', stage: r.round!.stage, turn: r.round!.turn } });
+
 /** Everyone looks at their word and says a clue, in order. */
 function toVote(r: WordsRoom, run: (id: string, c: words.WordsCommand) => string | null) {
   for (const id of r.round!.order) run(id, { type: 'seen' });
   expect(r.round!.stage).toBe('clues');
-  for (const id of [...r.round!.order]) expect(run(id, { type: 'clueDone' })).toBeNull();
+  for (const id of [...r.round!.order]) expect(run(id, done(r))).toBeNull();
   expect(r.round!.stage).toBe('vote');
 }
 
@@ -53,7 +58,7 @@ describe('word game', () => {
     for (const m of members) {
       const v = viewWords(r, m.id);
       expect(v.you!.impostor).toBe(m.id === impostor);
-      expect(v.you!.word).toBe(m.id === impostor ? null : r.round!.word);
+      expect(v.you!.word).toEqual(m.id === impostor ? null : TOPICS.find((t) => t.id === r.round!.topic)!.words[r.round!.word]);
       expect(v.you!.choices).toEqual([]);
     }
     // Player ids are public; what must stay hidden is anything marking one of them as the impostor, and the word.
@@ -86,7 +91,8 @@ describe('word game', () => {
       expect(r.round!.stage).toBe('result');
       if (ending === 'guessed') expect(r.scores[imp]).toBe(1);
       else for (const id of others) expect(r.scores[id]).toBe(1);
-      expect(viewWords(r, 'tv').round!.result).toMatchObject({ impostor: imp, word, caught: true });
+      const text = TOPICS.find((t) => t.id === r.round!.topic)!.words[word]!;
+      expect(viewWords(r, 'tv').round!.result).toMatchObject({ impostor: imp, word: text, caught: true, guessedRight: ending === 'guessed' });
     }
   });
 
@@ -108,13 +114,13 @@ describe('word game', () => {
     const { r, run, host } = room(4, 3);
     for (const id of r.round!.order) run(id, { type: 'seen' });
     const notFirst = r.round!.order.find((id, i) => i > 0 && id !== host)!;
-    expect(run(notFirst, { type: 'clueDone' })).toBe("It's not your turn");
-    for (const id of [...r.round!.order]) run(id, { type: 'clueDone' });
+    expect(run(notFirst, done(r))).toBe("It's not your turn");
+    for (const id of [...r.round!.order]) run(id, done(r));
     const me = r.round!.order[0]!;
     expect(run(me, { type: 'vote', target: me })).toBe("You can't vote for yourself");
-    expect(run(host, { type: 'admin', action: { kind: 'skip' } })).toBeNull();
+    expect(run(host, skip(r))).toBeNull();
     expect(r.round!.stage).not.toBe('vote');
-    if (r.round!.stage === 'guess') run(host, { type: 'admin', action: { kind: 'skip' } });
+    if (r.round!.stage === 'guess') run(host, skip(r));
     const before = { ...r.scores };
     expect(run(host, { type: 'admin', action: { kind: 'nextRound' } })).toBeNull();
     expect(r.round!.number).toBe(2);
@@ -130,7 +136,7 @@ describe('word game', () => {
     advance(60_000);
     tickWords(r, env());
     expect(members.find((m) => m.id === gone)!.absent).toBe(true);
-    for (const id of r.round!.order) if (id !== gone && r.round!.stage === 'clues') run(id, { type: 'clueDone' });
+    for (const id of r.round!.order) if (id !== gone && r.round!.stage === 'clues') run(id, done(r));
     expect(r.round!.stage).toBe('vote');
     for (const id of r.round!.order) if (id !== gone) run(id, { type: 'vote', target: r.round!.order.find((o) => o !== id && o !== gone)! });
     expect(['guess', 'result']).toContain(r.round!.stage);
@@ -139,7 +145,7 @@ describe('word game', () => {
   it('moves from discussion to the vote when the timer runs out', () => {
     const { r, run, env, advance } = room(3, 5, 30);
     for (const id of r.round!.order) run(id, { type: 'seen' });
-    for (const id of [...r.round!.order]) run(id, { type: 'clueDone' });
+    for (const id of [...r.round!.order]) run(id, done(r));
     expect(r.round!.stage).toBe('discuss');
     expect(wordsNextAlarm(r)).toBe(env().now + 30_000);
     advance(30_000);
@@ -151,12 +157,146 @@ describe('word game', () => {
   it('lets a newcomer join between rounds but not during one', () => {
     const { r, run, host, env } = room(3, 9);
     expect(joinWords(r, 'Late', env())).toBe('Wait for this round to finish');
-    run(host, { type: 'admin', action: { kind: 'skip' } });
-    while (r.round!.stage !== 'result') run(host, { type: 'admin', action: { kind: 'skip' } });
+    run(host, skip(r));
+    while (r.round!.stage !== 'result') run(host, skip(r));
     const late = joinWords(r, 'Late', env()) as Member;
     expect(late.id).toBeTruthy();
     run(host, { type: 'admin', action: { kind: 'nextRound' } });
     expect(r.round!.order).toContain(late.id);
+  });
+});
+
+describe('word game: review fixes', () => {
+  it('ignores a repeated Done, or a skip that crosses with Done, instead of ending the next turn too', () => {
+    const { r, run, host } = room(5, 21);
+    for (const id of r.round!.order) run(id, { type: 'seen' });
+    const [first, second] = r.round!.order as [string, string];
+    const tap = done(r);
+    expect(run(first, tap)).toBeNull();
+    // A double tap: the second message still says turn 0.
+    expect(run(first, tap)).toBeNull();
+    expect(r.round!.turn).toBe(1);
+    // The speaker's Done and the host's skip for the same turn arrive together.
+    const late = skip(r);
+    expect(run(second, done(r))).toBeNull();
+    expect(run(host, late)).toBeNull();
+    expect(r.round!.turn).toBe(2);
+    expect(r.round!.order[r.round!.turn]).not.toBe(second);
+  });
+
+  it("doesn't close the vote with a stale skip after the host speaks last", () => {
+    const { r, run, host } = room(4, 22);
+    for (const id of r.round!.order) run(id, { type: 'seen' });
+    // Put the host last in the speaking order.
+    r.round!.order = [...r.round!.order.filter((id) => id !== host), host];
+    for (const id of r.round!.order.slice(0, -1)) run(id, done(r));
+    const stale = skip(r);
+    expect(run(host, done(r))).toBeNull();
+    expect(r.round!.stage).toBe('vote');
+    expect(run(host, stale)).toBeNull();
+    expect(r.round!.stage).toBe('vote');
+    expect(r.round!.votes).toEqual({});
+    // A skip that does say "vote" still works.
+    expect(run(host, skip(r))).toBeNull();
+    expect(r.round!.stage).not.toBe('vote');
+  });
+
+  it('keeps a player kicked mid-round out: no votes, and reconnecting does not bring them back', () => {
+    const { r, run, host, members, env } = room(5, 23);
+    toVote(r, run);
+    const kicked = members.find((m) => m.id !== host)!;
+    const token = kicked.token;
+    expect(run(host, { type: 'admin', action: { kind: 'kick', player: kicked.id } })).toBeNull();
+    expect(kicked.absent).toBe(true);
+    expect(kicked.token).not.toBe(token);
+    const target = r.round!.order.find((id) => id !== kicked.id)!;
+    expect(run(kicked.id, { type: 'vote', target })).toBe("You're not in this game");
+    expect(r.round!.votes[kicked.id]).toBeUndefined();
+    // Their phone's socket reconnecting can't undo the kick.
+    setWordsConnected(r, kicked.id, true, env().now);
+    expect(kicked.absent).toBe(true);
+    expect(kicked.connected).toBe(false);
+    // The host can still let them back in with a rejoin code.
+    run(host, { type: 'admin', action: { kind: 'rejoinCode', player: kicked.id } });
+    const code = Object.keys(r.rejoinCodes)[0]!;
+    const back = useWordsRejoinCode(r, code, env())!;
+    expect(back.id).toBe(kicked.id);
+    expect(back.absent).toBe(false);
+    setWordsConnected(r, kicked.id, false, env().now);
+    setWordsConnected(r, kicked.id, true, env().now);
+    expect(back.connected).toBe(true);
+  });
+
+  it("deals in only connected phones, so a sleeping one isn't dealt a word", () => {
+    const { r, run, host, members, env } = room(5, 24);
+    while (r.round!.stage !== 'result') run(host, skip(r));
+    const asleep = members.find((m) => m.id !== host)!;
+    setWordsConnected(r, asleep.id, false, env().now);
+    expect(run(host, { type: 'admin', action: { kind: 'nextRound' } })).toBeNull();
+    expect(r.round!.order).not.toContain(asleep.id);
+    expect(r.round!.impostor).not.toBe(asleep.id);
+    expect(r.round!.order).toHaveLength(4);
+  });
+
+  it('sends the words as text in both languages, not as indexes', () => {
+    const { r, run, members } = room(4, 25);
+    const topic = TOPICS.find((t) => t.id === r.round!.topic)!;
+    const crew = members.find((m) => m.id !== r.round!.impostor)!;
+    expect(viewWords(r, crew.id).you!.word).toEqual(topic.words[r.round!.word]);
+    expect(viewWords(r, crew.id).round!.topicName).toEqual(topic.name);
+    const imp = r.round!.impostor;
+    toVote(r, run);
+    for (const id of r.round!.order) run(id, { type: 'vote', target: id === imp ? r.round!.order.find((o) => o !== imp)! : imp });
+    expect(r.round!.stage).toBe('guess');
+    const choices = viewWords(r, imp).you!.choices;
+    for (const c of choices) expect({ en: c.en, bn: c.bn }).toEqual(topic.words[c.id]);
+    const wrong = choices.find((c) => c.id !== r.round!.word)!;
+    // The guess still names an index, checked against the choices offered.
+    expect(run(imp, { type: 'guess', word: 999 })).toBe('Pick one of the words');
+    expect(run(imp, { type: 'guess', word: wrong.id })).toBeNull();
+    const result = viewWords(r, 'tv').round!.result!;
+    expect(result.word).toEqual(topic.words[r.round!.word]);
+    expect(result.guess).toEqual({ en: wrong.en, bn: wrong.bn });
+    expect(result.guessedRight).toBe(false);
+  });
+
+  it('freezes the round when the host ends the game', () => {
+    const { r, run, host } = room(4, 26);
+    toVote(r, run);
+    expect(run(host, { type: 'admin', action: { kind: 'end' } })).toBeNull();
+    expect(r.phase).toBe('over');
+    const scores = JSON.stringify(r.scores);
+    const round = JSON.stringify(r.round);
+    for (const id of r.round!.order) run(id, { type: 'vote', target: r.round!.order.find((o) => o !== id)! });
+    run(host, { type: 'admin', action: { kind: 'skip', stage: 'vote' } });
+    run(r.round!.impostor, { type: 'guess', word: r.round!.word });
+    expect(run(host, { type: 'admin', action: { kind: 'nextRound' } })).toBe('Finish this round first');
+    expect(JSON.stringify(r.scores)).toBe(scores);
+    expect(JSON.stringify(r.round)).toBe(round);
+  });
+
+  it('finds a new host when the host leaves while everyone else is briefly disconnected', () => {
+    const { r, run, host, members, env } = room(4, 27);
+    const others = members.filter((m) => m.id !== host);
+    for (const m of others) setWordsConnected(r, m.id, false, env().now);
+    run(host, { type: 'leave' });
+    expect(r.hostId).toBeNull();
+    setWordsConnected(r, others[1]!.id, true, env().now);
+    expect(r.hostId).toBe(others[1]!.id);
+    // Or, if someone was already connected when the host went missing, the next tick hands it over.
+    r.hostId = null;
+    tickWords(r, env());
+    expect(r.hostId).toBe(others[1]!.id);
+  });
+
+  it('drops repeated and unknown topics, and caps the list', () => {
+    const { r, run, host } = room(3, 28);
+    while (r.round!.stage !== 'result') run(host, skip(r));
+    const ids = TOPICS.map((t) => t.id);
+    expect(run(host, { type: 'configure', settings: { topics: [ids[0]!, ids[0]!, 'nope', ...ids, ...ids] } })).toBeNull();
+    expect(r.settings.topics).toEqual(ids);
+    expect(run(host, { type: 'configure', settings: { topics: [ids[1]!, ids[1]!] } })).toBeNull();
+    expect(r.settings.topics).toEqual([ids[1]]);
   });
 });
 
@@ -176,7 +316,14 @@ describe('fuzz: word game rooms', () => {
         const someone = pick(members);
         if (roll < 0.02) setWordsConnected(r, someone.id, false, env().now);
         else if (roll < 0.05) setWordsConnected(r, someone.id, true, env().now);
-        else if (roll < 0.06) run(r.hostId ?? host, { type: 'admin', action: { kind: 'skip' } });
+        else if (roll < 0.06) run(r.hostId ?? host, skip(r));
+        // A stale skip or Done (for a stage or turn that has passed) must never move the round on.
+        else if (roll < 0.07) {
+          const before = JSON.stringify(r.round);
+          run(r.hostId ?? host, { type: 'admin', action: { kind: 'skip', stage: r.round!.stage === 'vote' ? 'clues' : 'vote', turn: r.round!.turn } });
+          run(r.round!.order[Math.max(0, r.round!.turn - 1)]!, { type: 'clueDone', turn: r.round!.turn - 1 });
+          expect(JSON.stringify(r.round)).toBe(before);
+        }
         if (!r.hostId) r.hostId = members[0]!.id;
         const round = r.round!;
         // The TV and players other than the impostor never learn who it is before the result.
@@ -189,9 +336,9 @@ describe('fuzz: word game rooms', () => {
           if (m.absent || !m.connected) continue;
           const v = viewWords(r, m.id);
           if (round.stage === 'reveal' && v.you!.inRound && !v.you!.seen) run(m.id, { type: 'seen' });
-          else if (round.stage === 'clues' && v.round!.turn === m.id) run(m.id, { type: 'clueDone' });
+          else if (round.stage === 'clues' && v.round!.turn === m.id) run(m.id, { type: 'clueDone', turn: v.round!.turnIndex });
           else if (round.stage === 'vote' && v.you!.inRound && !v.you!.myVote) run(m.id, { type: 'vote', target: pick(round.order.filter((id) => id !== m.id)) });
-          else if (round.stage === 'guess' && v.you!.choices.length) run(m.id, { type: 'guess', word: pick(v.you!.choices) });
+          else if (round.stage === 'guess' && v.you!.choices.length) run(m.id, { type: 'guess', word: pick(v.you!.choices).id });
         }
         if (r.round!.stage === 'result') {
           rounds += 1;

@@ -2,7 +2,7 @@
 // topic; the impostor only knows the topic. Each player says one clue word out loud, then everyone votes in secret
 // for the impostor. A caught impostor gets one guess at the word to escape. Points carry across rounds.
 import { peopleOf, type Env, type Member, type RoomPeople } from '../mafia/online';
-import { TOPICS, topicById, type WordLang } from './topics';
+import { TOPICS, topicById, type Word, type WordLang } from './topics';
 
 type PlayerId = string;
 
@@ -63,6 +63,8 @@ export interface WordsRoom {
   cue: { seq: number; id: string } | null;
   rejoinCodes: Record<string, PlayerId>;
   tvConnected: boolean;
+  /** Players the host removed mid-game. They stay away until the host gives them a rejoin code. */
+  kicked?: PlayerId[];
   /** Identifies one game (a run of rounds) in this room for stats. */
   gameId?: string;
   startedAt?: number;
@@ -75,7 +77,8 @@ export type WordsCommand =
   | { type: 'configure'; settings: Partial<WordsSettings> }
   | { type: 'start' }
   | { type: 'seen' }
-  | { type: 'clueDone' }
+  /** `turn` is the clue turn it was sent for, so a double tap or a late message can't end the next speaker's turn. */
+  | { type: 'clueDone'; turn: number }
   | { type: 'vote'; target: PlayerId }
   | { type: 'guess'; word: number }
   | { type: 'admin'; action: WordsAdmin };
@@ -84,7 +87,8 @@ export type WordsAdmin =
   | { kind: 'kick'; player: PlayerId }
   | { kind: 'rejoinCode'; player: PlayerId }
   | { kind: 'transferHost'; player: PlayerId }
-  | { kind: 'skip' }
+  /** Says which stage (and, for clues, which turn) it was sent for; a skip that arrives after that has passed does nothing. */
+  | { kind: 'skip'; stage: WordsStage; turn?: number }
   | { kind: 'nextRound' }
   | { kind: 'end' }
   | { kind: 'newGame' };
@@ -157,23 +161,37 @@ export function useWordsRejoinCode(room: WordsRoom, code: string, env: Env): Mem
   member.token = env.id();
   member.absent = false;
   member.connected = true;
+  room.kicked = room.kicked?.filter((id) => id !== member.id);
+  room.hostId ??= member.id;
   return member;
 }
 
 export function setWordsConnected(room: WordsRoom, playerId: PlayerId, connected: boolean, now: number) {
   const member = room.members.find((m) => m.id === playerId);
   if (!member) return;
+  // A removed player only comes back through a rejoin code; an old socket or token mustn't bring them back.
+  if (room.kicked?.includes(playerId)) {
+    member.connected = false;
+    return;
+  }
   member.connected = connected;
   member.lastSeen = now;
   if (connected) member.absent = false;
   if (playerId === room.hostId) room.hostLostAt = connected ? null : now;
+  // The host left while everyone else was away for a moment: whoever comes back first takes over.
+  if (connected && room.hostId === null) {
+    room.hostId = playerId;
+    room.hostLostAt = null;
+  }
 }
 
 /* ---------- rounds ---------- */
 
 function startRound(room: WordsRoom, env: Env): string | null {
-  const players = present(room).map((m) => m.id);
-  if (players.length < MIN_WORDS_PLAYERS) return `Needs at least ${MIN_WORDS_PLAYERS} players`;
+  // Only phones that are here now: one that went to sleep a while ago would be marked away moments later, holding
+  // up the reveal or, as the impostor, leaving the group a round it can't win.
+  const players = room.members.filter((m) => m.connected && !m.absent).map((m) => m.id);
+  if (players.length < MIN_WORDS_PLAYERS) return `Needs at least ${MIN_WORDS_PLAYERS} players connected`;
   const pool = room.settings.topics.length ? TOPICS.filter((t) => room.settings.topics.includes(t.id)) : TOPICS;
   const topic = pool[Math.floor(env.random() * pool.length)] ?? TOPICS[0]!;
   const word = Math.floor(env.random() * topic.words.length);
@@ -267,9 +285,12 @@ function finishRound(room: WordsRoom) {
 export function applyWords(room: WordsRoom, playerId: PlayerId, cmd: WordsCommand, env: Env): string | null {
   const member = room.members.find((m) => m.id === playerId);
   if (!member) return 'Unknown player';
+  // Someone who left or was removed comes back by reconnecting (or with a rejoin code), never by sending commands.
+  if (member.absent) return "You're not in this game";
   member.lastSeen = env.now;
   const isHost = room.hostId === playerId;
-  const r = room.round;
+  // Round commands only count while a round is being played; once the host ends the game, the round is frozen.
+  const r = room.phase === 'round' ? room.round : null;
 
   switch (cmd.type) {
     case 'join':
@@ -295,7 +316,10 @@ export function applyWords(room: WordsRoom, playerId: PlayerId, cmd: WordsComman
       if (room.phase === 'round' && r?.stage !== 'result') return 'Finish this round first';
       const s = cmd.settings;
       if (s.lang === 'en' || s.lang === 'bn') room.settings.lang = s.lang;
-      if (Array.isArray(s.topics)) room.settings.topics = s.topics.filter((id) => typeof id === 'string' && !!topicById(id));
+      if (Array.isArray(s.topics)) {
+        const valid = s.topics.filter((id) => typeof id === 'string' && !!topicById(id));
+        room.settings.topics = [...new Set(valid)].slice(0, TOPICS.length);
+      }
       if (typeof s.discussionSeconds === 'number') room.settings.discussionSeconds = Math.max(0, Math.min(600, Math.round(s.discussionSeconds)));
       return null;
     }
@@ -319,6 +343,8 @@ export function applyWords(room: WordsRoom, playerId: PlayerId, cmd: WordsComman
 
     case 'clueDone': {
       if (!r || r.stage !== 'clues') return 'Not now';
+      // Sent for a turn that has already ended (a double tap, or the host skipped it): nothing to do.
+      if (cmd.turn !== r.turn) return null;
       if (r.order[r.turn] !== playerId && !isHost) return "It's not your turn";
       r.turn += 1;
       settleClues(room, env);
@@ -351,7 +377,7 @@ export function applyWords(room: WordsRoom, playerId: PlayerId, cmd: WordsComman
 }
 
 function admin(room: WordsRoom, action: WordsAdmin, env: Env): string | null {
-  const r = room.round;
+  const r = room.phase === 'round' ? room.round : null;
   switch (action.kind) {
     case 'kick': {
       if (action.player === room.hostId) return null;
@@ -361,6 +387,10 @@ function admin(room: WordsRoom, action: WordsAdmin, env: Env): string | null {
         if (m) {
           m.absent = true;
           m.connected = false;
+          // Their saved token stops working, so reconnecting can't undo this, and the server closes their sockets.
+          // The host can still let them back in with a rejoin code.
+          m.token = env.id();
+          if (!room.kicked?.includes(m.id)) room.kicked = [...(room.kicked ?? []), m.id];
         }
       }
       afterPresenceChange(room, env);
@@ -380,7 +410,9 @@ function admin(room: WordsRoom, action: WordsAdmin, env: Env): string | null {
       return null;
     }
     case 'skip':
-      if (!r) return null;
+      // A skip meant for a stage or clue turn that has already passed (e.g. it crossed with the speaker's own Done)
+      // must not skip the next one too.
+      if (!r || action.stage !== r.stage || (r.stage === 'clues' && action.turn !== r.turn)) return null;
       if (r.stage === 'reveal') startClues(room, env);
       else if (r.stage === 'clues') {
         r.turn += 1;
@@ -393,7 +425,7 @@ function admin(room: WordsRoom, action: WordsAdmin, env: Env): string | null {
       if (room.phase !== 'round' || r?.stage !== 'result') return 'Finish this round first';
       return startRound(room, env);
     case 'end':
-      if (room.phase === 'lobby') return null;
+      if (room.phase !== 'round') return null;
       room.phase = 'over';
       room.deadline = null;
       cue(room, 'over');
@@ -405,6 +437,7 @@ function admin(room: WordsRoom, action: WordsAdmin, env: Env): string | null {
       room.scores = {};
       room.deadline = null;
       room.members = room.members.filter((m) => !m.absent);
+      room.kicked = [];
       return null;
   }
 }
@@ -434,6 +467,11 @@ export function wordsNextAlarm(room: WordsRoom): number | null {
 }
 
 export function tickWords(room: WordsRoom, env: Env) {
+  if (room.hostId === null) {
+    // Nobody was around to take over when the host left; the first person here now does.
+    const next = room.members.find((m) => m.connected && !m.absent);
+    if (next) room.hostId = next.id;
+  }
   if (room.hostId && room.hostLostAt !== null && env.now >= room.hostLostAt + HOST_GRACE_MS) {
     const start = room.members.findIndex((m) => m.id === room.hostId);
     const next = [...room.members.slice(start + 1), ...room.members.slice(0, start)].find((m) => m.connected && !m.absent);
@@ -460,6 +498,10 @@ export function tickWords(room: WordsRoom, env: Env) {
 
 /* ---------- views ---------- */
 
+export interface WordChoice extends Word {
+  id: number;
+}
+
 export interface WordsRoomView {
   kind: 'words';
   code: string;
@@ -474,28 +516,37 @@ export interface WordsRoomView {
     inRound: boolean;
     /** Only the impostor's own phone ever learns this. */
     impostor: boolean;
-    /** The secret word's index, for everyone in the round but the impostor. */
-    word: number | null;
+    /** The secret word, for everyone in the round but the impostor. */
+    word: Word | null;
     seen: boolean;
     myVote?: PlayerId;
-    /** Word indexes to guess from, only for a caught impostor. */
-    choices: number[];
+    /** Words to guess from, only for a caught impostor. `id` is what the guess command sends back. */
+    choices: WordChoice[];
   } | null;
   round: {
     number: number;
     topic: string;
+    /**
+     * Words travel as text, not as indexes into each phone's own copy of the topics, so phones on different app
+     * versions still agree on what the word is.
+     */
+    topicName: Word;
     stage: WordsStage;
     order: PlayerId[];
     turn: PlayerId | null;
+    /** Which clue turn it is; `clueDone` and a clue-turn skip send it back. */
+    turnIndex: number;
     seenCount: number;
     votesIn: number;
     voters: number;
     /** Shown once the round is over. */
     result: {
       impostor: PlayerId;
-      word: number;
+      word: Word;
       caught: boolean;
-      guess: number | null;
+      guess: Word | null;
+      /** Whether a caught impostor named the word. */
+      guessedRight: boolean;
       votes: { voter: string; target: string }[];
       points: Record<PlayerId, number>;
     } | null;
@@ -505,6 +556,12 @@ export interface WordsRoomView {
   cue: WordsRoom['cue'];
   rejoinCodes: { code: string; name: string }[] | null;
   tvConnected: boolean;
+}
+
+/** A word as text in both languages, so every phone shows the same thing whatever topics list it was built with. */
+function wordAt(topic: string, index: number): Word {
+  const word = topicById(topic)?.words[index];
+  return word ? { en: word.en, bn: word.bn } : { en: '?', bn: '?' };
 }
 
 export function viewWords(room: WordsRoom, viewer: PlayerId | 'tv'): WordsRoomView {
@@ -526,28 +583,31 @@ export function viewWords(room: WordsRoom, viewer: PlayerId | 'tv'): WordsRoomVi
           isHost: me.id === room.hostId,
           inRound,
           impostor: inRound && r!.impostor === me.id,
-          word: inRound && r!.impostor !== me.id ? r!.word : null,
+          word: inRound && r!.impostor !== me.id ? wordAt(r!.topic, r!.word) : null,
           seen: !!r?.seen.includes(me.id),
           myVote: r?.votes[me.id],
-          choices: r?.stage === 'guess' && r.impostor === me.id ? r.choices : [],
+          choices: r?.stage === 'guess' && r.impostor === me.id ? r.choices.map((id) => ({ id, ...wordAt(r.topic, id) })) : [],
         }
       : null,
     round: r
       ? {
           number: r.number,
           topic: r.topic,
+          topicName: { ...(topicById(r.topic)?.name ?? { en: r.topic, bn: r.topic }) },
           stage: r.stage,
           order: r.order,
           turn: r.stage === 'clues' ? r.order[r.turn] ?? null : null,
+          turnIndex: r.turn,
           seenCount: r.seen.length,
           votesIn: Object.keys(r.votes).length,
           voters: present(room).filter((m) => r.order.includes(m.id)).length,
           result: over
             ? {
                 impostor: r.impostor,
-                word: r.word,
+                word: wordAt(r.topic, r.word),
                 caught: !!r.caught,
-                guess: r.guess,
+                guess: r.guess === null ? null : wordAt(r.topic, r.guess),
+                guessedRight: !!r.caught && r.guess === r.word,
                 votes: Object.entries(r.votes).map(([voter, target]) => ({ voter: nameOf(room, voter), target: nameOf(room, target) })),
                 points: r.points,
               }

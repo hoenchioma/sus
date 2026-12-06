@@ -68,6 +68,8 @@ interface Env extends StatsEnv {
 interface Attachment {
   playerId: string | null;
   tv: boolean;
+  /** The token the player joined or reconnected with; once the game changes it (a kick, a rejoin code), the socket is closed. */
+  token?: string;
 }
 
 type ClientMessage =
@@ -174,10 +176,33 @@ export class RoomObject extends DurableObject<Env> {
     return this.sockets().length === 0;
   }
 
+  /**
+   * A player's socket that no longer speaks for them: they were removed from the room, or their token was
+   * replaced (kicked mid-game, or let back in on another phone with a rejoin code). Same for every game.
+   */
+  private isStale(att: Attachment) {
+    if (!att.playerId || !this.room) return false;
+    const member = this.room.members.find((m) => m.id === att.playerId);
+    return !member || (att.token !== undefined && member.token !== att.token);
+  }
+
+  /** Closes stale sockets; the phone reconnects with its old token and is asked to join again. */
+  private closeStale() {
+    for (const { ws, att } of this.sockets()) {
+      if (!this.isStale(att)) continue;
+      try {
+        ws.close(4004, 'removed');
+      } catch {
+        // Already closing.
+      }
+    }
+  }
+
   private broadcast() {
     if (!this.room) return;
+    this.closeStale();
     for (const { ws, att } of this.sockets()) {
-      if (!att.playerId && !att.tv) continue;
+      if ((!att.playerId && !att.tv) || this.isStale(att)) continue;
       try {
         ws.send(JSON.stringify(this.viewMessage(att)));
       } catch (error) {
@@ -246,7 +271,7 @@ export class RoomObject extends DurableObject<Env> {
     const [client, server] = [pair[0], pair[1]];
     const token = url.searchParams.get('token');
     const member = token ? room.members.find((m) => m.token === token) : undefined;
-    const att: Attachment = { playerId: member?.id ?? null, tv: url.searchParams.get('tv') === '1' };
+    const att: Attachment = { playerId: member?.id ?? null, tv: url.searchParams.get('tv') === '1', token: member?.token };
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment(att);
 
@@ -285,6 +310,11 @@ export class RoomObject extends DurableObject<Env> {
     }
     const att = (ws.deserializeAttachment() ?? { playerId: null, tv: false }) as Attachment;
     const env = this.gameEnv();
+    // A removed player's phone may send a message or two before its socket closes; none of them count.
+    if (this.isStale(att)) {
+      ws.close(4004, 'removed');
+      return;
+    }
     if (msg.type === 'ping') {
       // Pings double as a safety net for missed alarms: catch up on overdue timers and tell everyone if anything moved.
       const before = JSON.stringify(room);
@@ -303,7 +333,7 @@ export class RoomObject extends DurableObject<Env> {
       // A random ID from the phone, so the same phone can be recognised across games in the stats.
       if (statsReady(this.env) && isDeviceId(msg.device)) result.device = msg.device;
       if (msg.test === true) result.test = true;
-      ws.serializeAttachment({ playerId: result.id, tv: false } satisfies Attachment);
+      ws.serializeAttachment({ playerId: result.id, tv: false, token: result.token } satisfies Attachment);
       ws.send(JSON.stringify({ type: 'joined', token: result.token }));
       return this.commit();
     }
@@ -344,7 +374,7 @@ export class RoomObject extends DurableObject<Env> {
     });
     if (!room) return;
     const att = (ws.deserializeAttachment() ?? { playerId: null, tv: false }) as Attachment;
-    const stillOpen = this.sockets().some((s) => s.ws !== ws && s.att.playerId && s.att.playerId === att.playerId);
+    const stillOpen = this.sockets().some((s) => s.ws !== ws && s.att.playerId && s.att.playerId === att.playerId && !this.isStale(s.att));
     if (att.playerId && !stillOpen) games.connected(room, att.playerId, false, Date.now());
     await this.commit();
   }

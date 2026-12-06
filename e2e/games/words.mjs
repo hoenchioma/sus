@@ -10,7 +10,8 @@ const TOPICS = ['Fruit', 'Animals'];
 const re = {
   hold: /Hold to see your word|আপনার শব্দ দেখতে চেপে ধরুন/,
   gotIt: /^(Got it|বুঝেছি)$/,
-  impostor: /You're the impostor|আপনিই ছদ্মবেশী/,
+  // The impostor's card shows one word, in the room's word language, like everyone else's card.
+  impostor: /^(Impostor|ছদ্মবেশী)$/,
   clueDone: /Done, I said my clue|বলেছি, পরের জন/,
   vote: /Who is the impostor\?|ছদ্মবেশী কে\?/,
   guess: /Pick the secret word to escape|পালাতে গোপন শব্দটা বেছে নিন/,
@@ -66,7 +67,7 @@ export async function play(browser, base, artifacts) {
     const label = (await face.locator('.uppercase').first().textContent({ timeout: 2000 }).catch(() => '')) ?? '';
     await page.mouse.up();
     if (big === null) return false;
-    seen.set(p.name, { impostor: re.impostor.test(big), word: big.trim(), topic: label.split(':').pop().trim() });
+    seen.set(p.name, { impostor: re.impostor.test(big.trim()), word: big.trim(), topic: label.split(':').pop().trim() });
     return tap(page.getByRole('button', { name: re.gotIt }));
   };
 
