@@ -6,8 +6,9 @@ import lighthouseBirthday from './lighthouse-birthday';
 import holudNight from './holud-night';
 import nightExpress from './night-express';
 import premiereNight from './premiere-night';
+import riverLaunch from './river-launch';
 import seanceGala from './seance-gala';
 import theOffsite from './the-offsite';
 import zamindarWill from './zamindar-will';
 
-export const STORIES: Story[] = [grauhornChalet, theOffsite, nightExpress, lighthouseBirthday, holudNight, premiereNight, hollowHall, zamindarWill, seanceGala];
+export const STORIES: Story[] = [grauhornChalet, theOffsite, nightExpress, riverLaunch, lighthouseBirthday, holudNight, premiereNight, hollowHall, zamindarWill, seanceGala];

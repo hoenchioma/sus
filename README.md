@@ -97,6 +97,21 @@ A murder mystery party for an evening (about 90 minutes), played on everyone's p
 | Each secret kept | its worth (1–3) |
 | The killer, if fewer than half of the others accused them | +5 |
 
+**Stories.** Each one went through rounds of independent critique (is it solvable but not obvious too early, is suspicion spread at every player count, does it slip into cheese); the critiques are in [`docs/mystery-critiques/`](docs/mystery-critiques/).
+
+| Story | Tone | Players | Setting |
+|---|---|---|---|
+| What the Ice Gives Back | spooky | 6–10 | A chalet below a Swiss glacier in a blizzard, present day |
+| Still Counting | spooky | 6–10 | A sleeping car stranded in the Carpathian snow, 1937 |
+| The Night Call | spooky | 6–10 | An overnight river launch stranded in fog on the Meghna, Bangladesh, present day |
+| The Corrach Light | spooky | 6–9 | A lighthouse holiday let off the west coast of Scotland in a storm, present day |
+| Out of Office | comedic | 6–10 | A start-up's leadership offsite on a rented private island, present day |
+| Half a Marigold | comedic | 8–14 | A gaye holud on a Dhaka rooftop the night before a society wedding, present day |
+| Under Embargo | comedic | 8–14 | A villa above a Riviera film festival the night before a premiere, present day |
+| Live from Skelmer Hall | spooky and comic | 6–10 | A live overnight TV ghost hunt in a Northumberland manor, present day |
+| Hilsa for the Ghost | spooky and comic | 6–10 | A zamindar's mansion in eastern Bengal on a flood night, 1945 |
+| The Late Lady Greywether | spooky and comic | 6–12 | A séance at a charity gala in a Wiltshire country house, 1926 |
+
 **Narration.** *The TV reads* (the default): the TV reads each passage aloud in its voice (tap 🔊 on the TV in a browser; the Android TV app speaks without a tap), shows the text and the evidence board, and can read a passage again. Without a TV in the room, the host's phone reads aloud instead (its 🔊 button). *The host reads*: the host's phone shows a script (the passage to read, the new evidence to read out and the story's stage notes) and the host can play a character too (the default) or only narrate. Either way, the host's phone has the Next button and a Script tab, and the host can switch between the two mid-story from the menu.
 
 **People.** A phone that drops or reloads keeps its character, and anything handed out meanwhile is waiting in its inbox. A player the host removes loses their character to nobody: it goes unplayed, and from then on its clues and directions go to their fallbacks (a key clue with nowhere to go goes on the public board). A rejoin code from the host brings them back as the same character. The host can hand over as in the other games.
