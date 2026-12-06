@@ -110,7 +110,8 @@ export function Scoreboard({
 /**
  * The round's words as a grid, in the order the server dealt them, so every phone and the TV show the same thing,
  * 3 across and 4 down. `secret` lights up the word's cell and `guess` marks the impostor's
- * guess; with `onPick`, each cell is a button that picks that cell.
+ * guess; with `onPick`, each cell is a button that picks that cell. `subtle` marks the secret with only a faint
+ * outline, for a player checking their word mid-round: a bright cell would show a neighbour which word it is.
  */
 export function WordGrid({
   grid,
@@ -119,6 +120,7 @@ export function WordGrid({
   guess = null,
   onPick,
   big = false,
+  subtle = false,
 }: {
   grid: words.WordChoice[];
   lang: Lang;
@@ -126,13 +128,18 @@ export function WordGrid({
   guess?: number | null;
   onPick?: (cell: number) => void;
   big?: boolean;
+  subtle?: boolean;
 }) {
   return (
     <ol lang={lang} className={`grid grid-cols-3 ${big ? 'gap-[0.7vw]' : 'gap-1.5'} ${lang === 'bn' ? 'font-bangla' : ''}`}>
       {grid.map((word, i) => {
         const isWord = i === secret;
         const isGuess = i === guess;
-        const tone = isWord ? 'bg-sun text-night-950 ring-sun' : isGuess ? 'bg-mafia/15 text-ink ring-mafia' : 'bg-night-800 text-ink ring-white/5';
+        const tone = isWord
+          ? subtle
+            ? 'bg-night-800 text-ink ring-sun/45'
+            : 'bg-sun text-night-950 ring-sun'
+          : isGuess ? 'bg-mafia/15 text-ink ring-mafia' : 'bg-night-800 text-ink ring-white/5';
         const mark = isGuess ? (isWord ? '\u00a0✓' : '\u00a0✗') : '';
         const cell = `flex h-full w-full items-center justify-center text-center font-extrabold leading-tight ring-2 break-words hyphens-auto transition ${
           big ? 'min-h-[4.2vw] rounded-[1vw] px-[0.6vw] py-[0.3vw] text-[1.7vw]' : 'min-h-[3.25rem] rounded-xl px-1 py-1 text-[0.8125rem]'

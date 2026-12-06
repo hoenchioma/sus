@@ -474,7 +474,7 @@ function GridHold({ view, text }: { view: View; text: WordsText }) {
         </span>
         <span aria-hidden>👁</span>
       </div>
-      <WordGrid grid={r.grid} lang={lang} secret={held ? view.you!.wordCell : null} />
+      <WordGrid grid={r.grid} lang={lang} secret={held ? view.you!.wordCell : null} subtle />
       <div className={`mt-2 truncate px-1 text-center text-sm font-bold ${held ? 'text-ink' : 'text-mist'}`}>
         {held ? <span className={scriptClass(cardWord(view))}>{cardWord(view)}</span> : text.t.holdGrid}
       </div>
