@@ -208,7 +208,7 @@ export async function play(browser, base, artifacts) {
       const count = (text) => (text.match(new RegExp(`(^|\\W)${secret.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|\\W)`, 'g')) ?? []).length;
       const problem = ({ shown, grid, cells, lit }) => {
         if (/The word/.test(shown)) return null;
-        if (count(shown) > count(grid)) return `the TV showed the word "${secret}" outside the grid before the result`;
+        if (count(shown) > count(grid)) return `the TV showed the word "${secret}" outside the grid before the result. TV text: ${JSON.stringify(shown.slice(0, 600))}; grid: ${JSON.stringify(grid)}`;
         if (lit) return 'the TV lit up a word on the grid before the result';
         if (gridWords && cells.length && cells.join('|') !== gridWords.join('|')) return `the TV's grid differs: ${cells.join(', ')}`;
         return null;
