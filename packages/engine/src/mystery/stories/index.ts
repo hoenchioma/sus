@@ -2,6 +2,7 @@
 import type { Story } from '../story';
 import grauhornChalet from './grauhorn-chalet';
 import hollowHall from './hollow-hall';
+import lighthouseBirthday from './lighthouse-birthday';
 import holudNight from './holud-night';
 import nightExpress from './night-express';
 import premiereNight from './premiere-night';
@@ -9,4 +10,4 @@ import seanceGala from './seance-gala';
 import theOffsite from './the-offsite';
 import zamindarWill from './zamindar-will';
 
-export const STORIES: Story[] = [grauhornChalet, theOffsite, nightExpress, holudNight, premiereNight, hollowHall, zamindarWill, seanceGala];
+export const STORIES: Story[] = [grauhornChalet, theOffsite, nightExpress, lighthouseBirthday, holudNight, premiereNight, hollowHall, zamindarWill, seanceGala];
