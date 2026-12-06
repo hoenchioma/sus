@@ -85,14 +85,6 @@ export const TOPICS: Topic[] = [
     ],
   },
   {
-    id: 'places',
-    name: w('Places in town', 'শহরের জায়গা'),
-    words: [
-      w('Hospital', 'হাসপাতাল'), w('School', 'স্কুল'), w('Mosque', 'মসজিদ'), w('Market', 'বাজার'), w('Bank', 'ব্যাংক'), w('Cinema', 'সিনেমা হল'),
-      w('Restaurant', 'রেস্তোরাঁ'), w('Park', 'পার্ক'), w('Airport', 'বিমানবন্দর'), w('Railway station', 'রেলস্টেশন'), w('Police station', 'থানা'), w('Library', 'লাইব্রেরি'),
-    ],
-  },
-  {
     id: 'jobs',
     name: w('Jobs', 'পেশা'),
     words: [
