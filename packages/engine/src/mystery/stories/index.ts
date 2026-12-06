@@ -4,7 +4,8 @@ import grauhornChalet from './grauhorn-chalet';
 import hollowHall from './hollow-hall';
 import holudNight from './holud-night';
 import nightExpress from './night-express';
+import seanceGala from './seance-gala';
 import theOffsite from './the-offsite';
 import zamindarWill from './zamindar-will';
 
-export const STORIES: Story[] = [grauhornChalet, theOffsite, nightExpress, holudNight, hollowHall, zamindarWill];
+export const STORIES: Story[] = [grauhornChalet, theOffsite, nightExpress, holudNight, hollowHall, zamindarWill, seanceGala];
