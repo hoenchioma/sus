@@ -184,6 +184,12 @@ export function setQuestConnected(room: QuestRoom, playerId: PlayerId, connected
   member.lastSeen = now;
   if (connected) member.absent = false;
   if (playerId === room.hostId) room.hostLostAt = connected ? null : now;
+  // The host left while everyone else was away for a moment: whoever comes back first takes over.
+  if (connected && room.hostId === null) {
+    room.hostId = playerId;
+    room.hostLostAt = null;
+    announce(room, { kind: 'host', hostEvent: 'newHost', name: member.name });
+  }
 }
 
 /* ---------- steps ---------- */
@@ -484,7 +490,15 @@ export function questNextAlarm(room: QuestRoom): number | null {
 }
 
 export function tickQuest(room: QuestRoom, env: Env) {
-  if (room.hostId && room.hostLostAt !== null && env.now >= room.hostLostAt + HOST_GRACE_MS) {
+  if (room.hostId === null) {
+    // Nobody was around to take over when the host left; the first person here now does.
+    const next = room.members.find((m) => m.connected && !m.absent);
+    if (next) {
+      room.hostId = next.id;
+      announce(room, { kind: 'host', hostEvent: 'newHost', name: next.name });
+    }
+  }
+  if (room.hostId &&room.hostLostAt !== null && env.now >= room.hostLostAt + HOST_GRACE_MS) {
     const start = room.members.findIndex((m) => m.id === room.hostId);
     const next = [...room.members.slice(start + 1), ...room.members.slice(0, start)].find((m) => m.connected && !m.absent);
     if (next) {

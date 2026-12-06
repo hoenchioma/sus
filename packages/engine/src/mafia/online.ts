@@ -273,6 +273,12 @@ export function setConnected(room: Room, playerId: PlayerId, connected: boolean,
   member.lastSeen = now;
   if (connected) member.absent = false;
   if (playerId === room.hostId) room.hostLostAt = connected ? null : now;
+  // The host left while everyone else was away for a moment: whoever comes back first takes over.
+  if (connected && room.hostId === null) {
+    room.hostId = playerId;
+    room.hostLostAt = null;
+    announce(room, 'host', `${member.name} is now the host`);
+  }
 }
 
 /** Who is in a room, independent of the game being played there. */
@@ -968,7 +974,15 @@ export function nextAlarm(room: Room): number | null {
 }
 
 export function tick(room: Room, env: Env) {
-  if (room.hostId && room.hostLostAt !== null && env.now >= room.hostLostAt + HOST_GRACE_MS) {
+  if (room.hostId === null) {
+    // Nobody was around to take over when the host left; the first person here now does.
+    const next = room.members.find((m) => m.connected && !m.absent);
+    if (next) {
+      room.hostId = next.id;
+      announce(room, 'host', `${next.name} is now the host`);
+    }
+  }
+  if (room.hostId &&room.hostLostAt !== null && env.now >= room.hostLostAt + HOST_GRACE_MS) {
     const order = room.members;
     const start = order.findIndex((m) => m.id === room.hostId);
     const next = [...order.slice(start + 1), ...order.slice(0, start)].find((m) => m.connected && !m.absent);

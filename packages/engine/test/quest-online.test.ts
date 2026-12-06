@@ -190,6 +190,22 @@ describe('fuzz: quest rooms', () => {
 });
 
 describe('quest room timers', () => {
+  it('finds a new host when the host leaves while everyone else is briefly disconnected', () => {
+    const { r, members, env } = room(5);
+    const host = r.hostId!;
+    for (const m of members) if (m.id !== host) setQuestConnected(r, m.id, false, 0);
+    applyQuest(r, host, { type: 'leave' }, env());
+    expect(r.hostId).toBeNull();
+    const back = members.find((m) => m.id !== host)!;
+    setQuestConnected(r, back.id, true, 1000);
+    expect(r.hostId).toBe(back.id);
+
+    // Or, if someone was already connected when the host went missing, the next tick hands it over.
+    r.hostId = null;
+    tickQuest(r, env());
+    expect(r.hostId).toBe(back.id);
+  });
+
   it('does not keep an overdue host-handover alarm when everyone has left', () => {
     const { r, members, env, advance } = room(5);
     for (const m of members) setQuestConnected(r, m.id, false, 0);
