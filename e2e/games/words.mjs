@@ -193,25 +193,33 @@ export async function play(browser, base, artifacts) {
     if (secret && !(await visible(players[2].page.getByRole('heading', { level: 1 })))) {
       // One snapshot of the TV, so the text, the grid and the lit cells all describe the same moment: read one at a
       // time, the round could end in between and the result screen's (deliberately) lit word would look like a leak.
-      const snap = await tv
-        .evaluate(() => {
-          const main = document.querySelector('main');
-          return {
-            shown: main?.innerText ?? '',
-            grid: main?.querySelector('ol[lang]')?.innerText ?? '',
-            lit: main?.querySelectorAll('[aria-current]').length ?? 0,
-          };
-        })
-        .catch(() => ({ shown: '', grid: '', lit: 0 }));
-      const { shown, grid: tvGrid, lit } = snap;
+      const snapshot = () =>
+        tv
+          .evaluate(() => {
+            const main = document.querySelector('main');
+            return {
+              shown: main?.innerText ?? '',
+              grid: main?.querySelector('ol[lang]')?.innerText ?? '',
+              cells: [...(main?.querySelectorAll('ol[lang] > li') ?? [])].map((li) => li.innerText.trim()),
+              lit: main?.querySelectorAll('[aria-current]').length ?? 0,
+            };
+          })
+          .catch(() => ({ shown: '', grid: '', cells: [], lit: 0 }));
       const count = (text) => (text.match(new RegExp(`(^|\\W)${secret.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|\\W)`, 'g')) ?? []).length;
-      if (!/The word/.test(shown)) {
-        if (count(shown) > count(tvGrid)) throw new Error(`the TV showed the word "${secret}" outside the grid before the result`);
-        if (lit) throw new Error('the TV lit up a word on the grid before the result');
-        const tvCells = await cellsOf(tv.locator('main')).catch(() => []);
-        if (gridWords && tvCells.length && tvCells.join('|') !== gridWords.join('|') && !/The word/.test(await tv.locator('main').innerText().catch(() => ''))) {
-          throw new Error(`the TV's grid differs: ${tvCells.join(', ')}`);
-        }
+      const problem = ({ shown, grid, cells, lit }) => {
+        if (/The word/.test(shown)) return null;
+        if (count(shown) > count(grid)) return `the TV showed the word "${secret}" outside the grid before the result`;
+        if (lit) return 'the TV lit up a word on the grid before the result';
+        if (gridWords && cells.length && cells.join('|') !== gridWords.join('|')) return `the TV's grid differs: ${cells.join(', ')}`;
+        return null;
+      };
+      // A leak stays on screen; a snapshot caught mid-render as the round changes doesn't. So a problem only counts if
+      // it is still there a moment later, in the same round.
+      if (problem(await snapshot())) {
+        const round = gridWords;
+        await sleep(800);
+        const again = problem(await snapshot());
+        if (again && gridWords === round) throw new Error(again);
       }
     }
 
