@@ -14,6 +14,16 @@ export const wordText = words.wordText;
 export const topicName = (round: NonNullable<WordsView['round']>, lang: Lang) => wordText(round.topicName, lang);
 
 /**
+ * The language the round's words are shown in, on every screen. In a Bangla room a topic is shown in Bangla only if
+ * all its words have Bangla; a mix would leave some cards in English script and others in Bengali, which shows from
+ * across the room whose card says "impostor".
+ */
+export const wordLangOf = (view: WordsView): Lang => {
+  const grid = view.round?.grid ?? [];
+  return view.settings.lang === 'bn' && grid.length > 0 && grid.every((w) => w.bn?.trim()) ? 'bn' : 'en';
+};
+
+/**
  * The big word on the impostor's card, in the room's word language. Kept to one short word so that, from across
  * the room, the impostor's card looks like everyone else's.
  */

@@ -10,7 +10,7 @@ import { GamePicker } from '../../components/GamePicker';
 import { FullscreenButton } from '../../components/FullscreenButton';
 import { familyLabel, type GameFamily } from '../../config/games';
 import { useWakeLock } from '../../lib/wakeLock';
-import { IMPOSTOR_WORD, LangToggle, outcomeOf, Scoreboard, SpeakingOrder, topicName, winnersOf, WordGrid, WordsArt, wordText, type WordsView } from './parts';
+import { IMPOSTOR_WORD, LangToggle, wordLangOf, outcomeOf, Scoreboard, SpeakingOrder, topicName, winnersOf, WordGrid, WordsArt, wordText, type WordsView } from './parts';
 import { useWordsText, type WordsText } from './text';
 
 type View = WordsView;
@@ -382,13 +382,10 @@ function Lobby({ view, text, send, switchGame }: { view: View; text: WordsText; 
 /** The big word on your card, in the room's word language: the secret word, or a single word for the impostor. */
 const cardWord = (view: View) => {
   if (view.you!.impostor) {
-    // Match the script the others' cards are in: with mostly English words (film titles, say), a Bangla "impostor"
-    // would be the only card in Bengali script, visible from across the room.
-    const grid = view.round?.grid ?? [];
-    const mostlyBangla = view.settings.lang === 'bn' && grid.filter((w) => w.bn?.trim()).length * 2 > grid.length;
-    return mostlyBangla ? IMPOSTOR_WORD.bn! : IMPOSTOR_WORD.en;
+    // Same language as everyone else's card (see wordLangOf), so the script can't give the impostor away.
+    return wordText(IMPOSTOR_WORD, wordLangOf(view));
   }
-  return view.you!.word ? wordText(view.you!.word, view.settings.lang) : '?';
+  return view.you!.word ? wordText(view.you!.word, wordLangOf(view)) : '?';
 };
 
 /** Bengali script needs the Bangla font; pick it from the text itself, since a Bangla room can show English words. */
@@ -474,8 +471,9 @@ function GridHold({ view, text }: { view: View; text: WordsText }) {
         </span>
         <span aria-hidden>👁</span>
       </div>
-      <WordGrid grid={r.grid} lang={lang} secret={held ? view.you!.wordCell : null} subtle />
-      <div className={`mt-2 truncate px-1 text-center text-sm font-bold ${held ? 'text-ink' : 'text-mist'}`}>
+      <WordGrid grid={r.grid} lang={wordLangOf(view)} secret={held ? view.you!.wordCell : null} subtle />
+      {/* Small and muted either way: readable in your hand, not from the next seat. */}
+      <div className="mt-2 truncate px-1 text-center text-xs font-semibold text-mist">
         {held ? <span className={scriptClass(cardWord(view))}>{cardWord(view)}</span> : text.t.holdGrid}
       </div>
     </HoldButton>
@@ -512,7 +510,7 @@ function Round({ view, text, send, clockOffset }: { view: View; text: WordsText;
         </Card>
         <Card className="text-center font-bold text-mist">{t.sitOut}</Card>
         <Card className="p-3">
-          <WordGrid grid={r.grid} lang={view.settings.lang} />
+          <WordGrid grid={r.grid} lang={wordLangOf(view)} />
         </Card>
         {r.stage === 'clues' && (
           <Card>
@@ -529,7 +527,7 @@ function Round({ view, text, send, clockOffset }: { view: View; text: WordsText;
   const guessing = r.stage === 'guess' && you.choices.length > 0;
   const pickGuess = (cell: number) => {
     const word = r.grid[cell];
-    if (word && confirm(`${wordText(word, view.settings.lang)}?`)) send({ type: 'guess', word: word.id });
+    if (word && confirm(`${wordText(word, wordLangOf(view))}?`)) send({ type: 'guess', word: word.id });
   };
   return (
     <>
@@ -610,7 +608,7 @@ function Round({ view, text, send, clockOffset }: { view: View; text: WordsText;
               {t.guessPrompt} ({t.topic}: <span className={view.settings.lang === 'bn' ? 'font-bangla' : ''}>{topic}</span>)
             </p>
             <div className="mt-3">
-              <WordGrid grid={r.grid} lang={view.settings.lang} onPick={pickGuess} />
+              <WordGrid grid={r.grid} lang={wordLangOf(view)} onPick={pickGuess} />
             </div>
           </Card>
         ) : (
@@ -637,7 +635,7 @@ function Result({ view, text, send }: { view: View; text: WordsText; send: Send 
   const r = view.round!;
   const res = r.result!;
   const { t } = text;
-  const lang = view.settings.lang;
+  const lang = wordLangOf(view);
   const nameOf = (id: string) => view.players.find((p) => p.id === id)?.name ?? '?';
   const outcome = outcomeOf(res, text);
   return (

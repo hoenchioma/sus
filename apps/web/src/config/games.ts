@@ -32,7 +32,7 @@ export function gameName(id: GameNameId, lang: NameLang = 'en'): string {
 export type GameFamily = 'mafia' | 'quest' | 'words';
 
 /**
- * The label for a family in the game pickers. Polashi and Bohurupi are Bangla games, so the pickers show their
+ * The label for a family in the game pickers. Polashi and the hidden-word game are played in Bangla too, so the pickers show their
  * Bangla names by default, the way the home screen always has; pass `lang` to get one language throughout.
  */
 export function familyLabel(family: GameFamily, lang?: NameLang): string {

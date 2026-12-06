@@ -6,7 +6,7 @@ import { inTvApp, unlockAudio, useQuestCues } from '../../lib/audio';
 import { formatClock, useRoom, useSecondsLeft } from '../../lib/room';
 import { useWakeLock } from '../../lib/wakeLock';
 import { FullscreenButton } from '../../components/FullscreenButton';
-import { outcomeOf, Scoreboard, SpeakingOrder, topicName, winnersOf, WordGrid, WordsArt, wordText, type WordsView } from './parts';
+import { wordLangOf, outcomeOf, Scoreboard, SpeakingOrder, topicName, winnersOf, WordGrid, WordsArt, wordText, type WordsView } from './parts';
 import { wordsTextIn, type WordsText } from './text';
 
 type View = WordsView;
@@ -145,7 +145,7 @@ function Stage({ view, text, clockOffset }: { view: View; text: WordsText; clock
       )}
       {showGrid && (
         <div className="w-full max-w-[44vw]">
-          <WordGrid grid={r.grid} lang={view.settings.lang} big />
+          <WordGrid grid={r.grid} lang={wordLangOf(view)} big />
         </div>
       )}
       {(r.stage === 'reveal' || r.stage === 'clues') && (
@@ -166,7 +166,7 @@ function Result({ view, text }: { view: View; text: WordsText }) {
   const r = view.round!;
   const res = r.result!;
   const { t } = text;
-  const lang = view.settings.lang;
+  const lang = wordLangOf(view);
   const nameOf = (id: string) => view.players.find((p) => p.id === id)?.name ?? '?';
   const outcome = outcomeOf(res, text);
   return (

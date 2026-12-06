@@ -70,6 +70,8 @@ interface Attachment {
   tv: boolean;
   /** The token the player joined or reconnected with; once the game changes it (a kick, a rejoin code), the socket is closed. */
   token?: string;
+  /** Wrong rejoin codes sent on this socket; past the limit it is closed. */
+  rejoinFails?: number;
 }
 
 type ClientMessage =
@@ -80,9 +82,12 @@ type ClientMessage =
   | { type: 'switchGame'; game: GameId };
 
 const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
-/** Wrong rejoin codes a room accepts per window, so codes can't be guessed by brute force. */
-const REJOIN_ATTEMPTS = 20;
-const REJOIN_WINDOW_MS = 10 * 60 * 1000;
+/**
+ * Wrong rejoin codes one connection may send before it is closed. Counted per connection, never per room: a
+ * room-wide limit would let anyone who knows the room code lock real players out. Codes have about a trillion
+ * possibilities, so this only stops a single connection from hammering the room.
+ */
+const REJOIN_ATTEMPTS = 5;
 
 /** On Cloudflare's free plan, every storage call throws this once the day's write allowance is used up. */
 const isQuotaError = (e: unknown) => e instanceof Error && /exceeded allowed .* durable objects free tier/i.test(e.message);
@@ -110,8 +115,6 @@ export class RoomObject extends DurableObject<Env> {
   private room: AnyRoom | null = null;
   /** Set while saves fail on the daily quota: the room keeps running from memory and players are warned. */
   private storageFull = false;
-  /** Recent wrong rejoin codes, in memory only: past the limit, codes can't be tried for a while. */
-  private rejoinFailures: number[] = [];
 
   private gameEnv(): GameEnv {
     return { now: Date.now(), random: Math.random, id: () => crypto.randomUUID() };
@@ -333,13 +336,17 @@ export class RoomObject extends DurableObject<Env> {
     const fail = (message: string) => ws.send(JSON.stringify({ type: 'error', message }));
 
     if (msg.type === 'join' || msg.type === 'rejoin') {
-      if (msg.type === 'rejoin') {
-        this.rejoinFailures = this.rejoinFailures.filter((t) => t > Date.now() - REJOIN_WINDOW_MS);
-        if (this.rejoinFailures.length >= REJOIN_ATTEMPTS) return fail('Too many wrong codes. Wait a few minutes, or ask the host for a new one.');
-      }
       const result = msg.type === 'join' ? games.join(room, msg.name, env) : games.rejoin(room, String(msg.code ?? ''), env) ?? 'That code is not valid';
       if (typeof result === 'string') {
-        if (msg.type === 'rejoin') this.rejoinFailures.push(Date.now());
+        if (msg.type === 'rejoin') {
+          const fails = (att.rejoinFails ?? 0) + 1;
+          ws.serializeAttachment({ ...att, rejoinFails: fails } satisfies Attachment);
+          if (fails >= REJOIN_ATTEMPTS) {
+            fail('Too many wrong codes. Check the code with the host and try again.');
+            ws.close(4008, 'too many wrong codes');
+            return;
+          }
+        }
         return fail(result);
       }
       // A random ID from the phone, so the same phone can be recognised across games in the stats.
