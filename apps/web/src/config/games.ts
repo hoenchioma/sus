@@ -17,7 +17,7 @@ export const GAME_NAMES = {
   werewolf: { en: 'Werewolf', bn: 'ওয়্যারউলফ' },
   polashi: { en: 'Polashi', bn: 'পলাশী' },
   avalon: { en: 'Avalon' },
-  words: { en: 'Bohurupi', bn: 'বহুরূপী' },
+  words: { en: 'Chameleon', bn: 'গিরগিটি' },
 } satisfies Record<string, GameName>;
 
 export type GameNameId = keyof typeof GAME_NAMES;
