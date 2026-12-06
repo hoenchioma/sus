@@ -103,7 +103,7 @@ export interface WordsUi {
 }
 
 /** "A, B & C" */
-const listOf = (names: string[], and: string) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} ${and} ${names.at(-1)}` : names[0] ?? '');
+const listOf = (names: string[], and: string) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} ${and} ${names[names.length - 1]}` : names[0] ?? '');
 
 const en: WordsUi = {
   game: gameName('words', 'en'),

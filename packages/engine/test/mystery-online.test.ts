@@ -501,6 +501,44 @@ describe('mystery people', () => {
     expect(g.view(b).you!.inbox.map((i) => i.text)).toContain('DIR-2-b');
   });
 
+  it('hands on the clues a removed character already had, so a key clue left with them is not lost', () => {
+    let g = started(6, 111);
+    let tries = 0;
+    while ((playerOf(g.r, 'b') === g.host || playerOf(g.r, 'f') === g.host) && tries++ < 20) g = started(6, 300 + tries);
+    toAct(g, 3);
+    const b = playerOf(g.r, 'b')!;
+    const f = playerOf(g.r, 'f')!;
+    const c = playerOf(g.r, 'c')!;
+    expect(g.view('tv').evidence.map((e) => e.text)).not.toContain('KEY-3-b');
+    // b walks out after act 3's clues arrived: away, not removed, so the host can still remove them.
+    expect(g.run(b, { type: 'leave' })).toBeNull();
+    expect(g.run(g.host, { type: 'admin', action: { kind: 'kick', player: b } })).toBeNull();
+    // b's key clue has no fallback, so it goes on the board; f's goes to its fallback, c.
+    expect(g.view('tv').evidence.map((e) => e.text)).toContain('KEY-3-b');
+    g.run(g.host, { type: 'admin', action: { kind: 'kick', player: f } });
+    const handed = g.view(c).you!.inbox.find((i) => i.text === 'KEY-3-f')!;
+    expect(handed.insteadOf).not.toBeNull();
+    // Removing someone twice hands nothing on twice.
+    const count = g.r.deliveries.length;
+    g.run(g.host, { type: 'admin', action: { kind: 'kick', player: f } });
+    expect(g.r.deliveries).toHaveLength(count);
+  });
+
+  it("doesn't mark locked phones away at the reveal, so another story keeps everyone", () => {
+    const g = started(5, 121);
+    toAct(g, 1);
+    for (let i = 0; i < 10 && g.r.phase !== 'reveal'; i++) next(g);
+    expect(g.r.phase).toBe('reveal');
+    for (const m of g.r.members) if (m.id !== g.host) setMysteryConnected(g.r, m.id, false, g.env().now);
+    expect(mysteryNextAlarm(g.r)).toBeNull();
+    g.advance(120_000);
+    g.tick();
+    expect(g.r.members.every((m) => !m.absent)).toBe(true);
+    while (g.r.phase !== 'scores') expect(next(g)).toBeNull();
+    expect(g.run(g.host, { type: 'admin', action: { kind: 'newGame' } })).toBeNull();
+    expect(g.r.members).toHaveLength(5);
+  });
+
   it('casts a latecomer as a detective', () => {
     const g = started(4, 111);
     toAct(g, 2);

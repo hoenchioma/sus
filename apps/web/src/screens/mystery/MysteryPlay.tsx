@@ -207,12 +207,16 @@ function Menu({ open, onClose, view, send }: { open: boolean; onClose: () => voi
                 <Button tone="ghost" className="min-h-9 px-3 text-sm" onClick={() => admin({ kind: 'rejoinCode', player: p.id })}>
                   Rejoin code
                 </Button>
-                {!p.absent && (
+                {/* Away players can be removed too: whatever their character was handed goes on to someone who's here. */}
+                {p.part !== null && (
                   <Button
                     tone="ghost"
                     aria-label={`Remove ${p.name}`}
                     className="min-h-9 px-3 text-sm text-mafia"
-                    onClick={() => confirm(`Remove ${p.name}? Their character goes unplayed.`) && admin({ kind: 'kick', player: p.id })}
+                    onClick={() =>
+                      confirm(`Remove ${p.name}? Their character goes unplayed, and its clues go to someone still here.`) &&
+                      admin({ kind: 'kick', player: p.id })
+                    }
                   >
                     ✕
                   </Button>
@@ -807,16 +811,23 @@ function CharacterSheet({ view }: { view: View }) {
   );
 }
 
+// Each item starts folded, like the sheet: a killer's directions say what they did, and phones get glanced at.
 function ItemCard({ item, fresh }: { item: MysteryItem; fresh: boolean }) {
+  const [open, setOpen] = useState(false);
   return (
-    <li className={`rounded-2xl p-3 ring-1 ${fresh ? 'bg-night-700 ring-sky/40' : 'bg-night-800/80 ring-white/5'}`}>
-      <div className="mb-1 flex items-center gap-2 text-[11px] font-black uppercase tracking-widest">
+    <li className={`rounded-2xl ring-1 ${fresh ? 'bg-night-700 ring-sky/40' : 'bg-night-800/80 ring-white/5'}`}>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 p-3 text-left text-[11px] font-black uppercase tracking-widest">
         {fresh && <span className="rounded-full bg-sky px-1.5 py-px text-night-950">New</span>}
         <span className={item.kind === 'direction' ? 'text-sun' : 'text-haze'}>{item.kind === 'direction' ? '🎬 Direction' : '🔎 Clue'}</span>
-        <span className="text-haze">· {actLabel(item.act)}</span>
-      </div>
-      <Prose text={item.text} className="text-[15px] leading-relaxed text-ink/90" />
-      {item.insteadOf && <p className="mt-1 text-xs italic text-mist">Meant for {item.insteadOf}, who isn't here tonight. It's yours now.</p>}
+        <span className="min-w-0 flex-1 text-haze">· {actLabel(item.act)}</span>
+        <span className={`text-base text-mist transition ${open ? 'rotate-180' : ''}`}>▾</span>
+      </button>
+      {open && (
+        <div className="px-3 pb-3">
+          <Prose text={item.text} className="text-[15px] leading-relaxed text-ink/90" />
+          {item.insteadOf && <p className="mt-1 text-xs italic text-mist">Meant for {item.insteadOf}, who isn't here tonight. It's yours now.</p>}
+        </div>
+      )}
     </li>
   );
 }

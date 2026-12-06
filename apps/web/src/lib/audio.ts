@@ -150,7 +150,8 @@ export function passageChunks(text: string, max = 220): string[] {
   const sentences = text.replace(/\s+/g, ' ').match(/[^.!?…]+(?:[.!?…]+["'”’)\]]*|$)\s*/g) ?? [text];
   const chunks: string[] = [];
   for (const s of sentences) {
-    const last = chunks.at(-1);
+    // Not chunks.at(-1): TV browsers can be older than Chrome 92, and the build doesn't polyfill it.
+    const last = chunks[chunks.length - 1];
     if (last !== undefined && last.length + s.length <= max) chunks[chunks.length - 1] = last + s;
     else chunks.push(s);
   }

@@ -218,7 +218,15 @@ export async function play(browser, base, artifacts) {
       if (!unread.length) return;
       await p.page.getByText(`📬 ${unread.length} new in your inbox`).waitFor({ timeout: 10_000 });
       await tabButton(p.page, 'Inbox').click();
-      for (const item of unread) await p.page.getByLabel('Inbox').getByText(item.text.slice(0, 30)).first().waitFor();
+      const inbox = p.page.getByLabel('Inbox');
+      await inbox.waitFor();
+      // Items start folded (a glance at the phone shows nothing); opening one shows its text.
+      for (const item of unread) {
+        if (await visible(inbox.getByText(item.text.slice(0, 30)).first())) throw new Error(`${p.name}'s inbox shows an item before it's unfolded`);
+      }
+      const folded = inbox.locator('button[aria-expanded="false"]');
+      while ((await folded.count()) > 0) await folded.first().click();
+      for (const item of unread) await inbox.getByText(item.text.slice(0, 30)).first().waitFor();
       const marked = await p.page.getByLabel('Inbox').getByText('New', { exact: true }).count();
       if (marked < unread.length) throw new Error(`${p.name} has ${unread.length} new items but ${marked} marked new`);
       if (SHOTS && !inboxShot && unread.length > 1) {

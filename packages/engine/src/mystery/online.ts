@@ -308,6 +308,23 @@ function handOut(room: MysteryRoom, story: Story, act: 0 | 1 | 2 | 3) {
   });
 }
 
+/**
+ * A removed player's character goes unplayed, so the clues it already had would never be read: each goes on to its
+ * fallback now, as if the act were starting, and a key clue with nowhere else to go goes on the public board.
+ */
+function handOnClues(room: MysteryRoom, story: Story, character: CharacterId) {
+  if (room.phase === 'reveal' || room.phase === 'scores') return;
+  const played = playedCharacters(room);
+  for (const d of [...room.deliveries]) {
+    if (d.kind !== 'clue' || d.to !== character) continue;
+    const clue = story.clues.find((c) => c.id === d.ref);
+    if (!clue) continue;
+    const to = deliver(clue.to, clue.fallback, played) ?? (clue.key ? 'public' : null);
+    if (to === null || room.deliveries.some((x) => x.ref === d.ref && x.to === to)) continue;
+    room.deliveries.push({ ref: d.ref, kind: 'clue', act: room.act, to, ...(to !== 'public' ? { insteadOf: character } : {}) });
+  }
+}
+
 function startStory(room: MysteryRoom, story: Story, env: Env) {
   room.phase = 'briefing';
   room.act = 0;
@@ -493,13 +510,15 @@ function admin(room: MysteryRoom, action: MysteryAdmin, env: Env, library: reado
         syncCasting(room, env.random, library);
       } else {
         const m = room.members.find((x) => x.id === action.player);
-        if (m) {
+        if (m && !isKicked(room, m.id)) {
           m.absent = true;
           m.connected = false;
           // Their saved token stops working, so reconnecting can't undo this; the server closes their sockets. Their
           // character goes unplayed (nobody else gets it): from now on its clues go to their fallbacks.
           m.token = env.id();
-          if (!room.kicked?.includes(m.id)) room.kicked = [...(room.kicked ?? []), m.id];
+          room.kicked = [...(room.kicked ?? []), m.id];
+          const part = room.casting[m.id];
+          if (story && part && part !== DETECTIVE) handOnClues(room, story, part);
         }
       }
       afterPresenceChange(room);
@@ -565,12 +584,18 @@ function admin(room: MysteryRoom, action: MysteryAdmin, env: Env, library: reado
 
 /* ---------- timers ---------- */
 
+/**
+ * Phones that drop are marked away only while the story is being played: not in the lobby, and not at the reveal and
+ * scores, where everyone is watching the TV with their phone locked (and "Play another story" keeps only those here).
+ */
+const tracksAbsence = (room: MysteryRoom) => room.phase !== 'lobby' && room.phase !== 'reveal' && room.phase !== 'scores';
+
 export function mysteryNextAlarm(room: MysteryRoom): number | null {
   const times: number[] = [];
   if (room.hostId && room.hostLostAt !== null && room.members.some((m) => m.connected && !m.absent && m.id !== room.hostId)) {
     times.push(room.hostLostAt + HOST_GRACE_MS);
   }
-  if (room.phase !== 'lobby') {
+  if (tracksAbsence(room)) {
     for (const m of room.members) if (!m.connected && !m.absent) times.push(m.lastSeen + ABSENT_AFTER_MS);
   }
   return times.length ? Math.min(...times) : null;
@@ -591,7 +616,7 @@ export function tickMystery(room: MysteryRoom, env: Env, library: readonly Story
     }
   }
   if (room.hostId !== hostBefore) syncCasting(room, env.random, library);
-  if (room.phase !== 'lobby') {
+  if (tracksAbsence(room)) {
     let changed = false;
     for (const m of room.members) {
       if (!m.connected && !m.absent && env.now >= m.lastSeen + ABSENT_AFTER_MS) {
