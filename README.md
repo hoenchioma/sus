@@ -1,6 +1,6 @@
 # Sus
 
-A helper app for in-person social deduction games: Mafia / Werewolf and Polashi / Avalon.
+A helper app for in-person social deduction games: Mafia / Werewolf, Polashi / Avalon and Bohurupi.
 
 - **Mode 1 — Host tracker:** one phone; the host runs the game out loud and the app tracks choices, deaths, votes, and lets you step back and forth.
 - **Mode 2 — Everyone on their phone:** the app runs the game, with an optional TV dashboard.
@@ -58,6 +58,23 @@ Optional rules:
 
 Presets: First game, Classic and Full.
 
+### Bohurupi
+
+A hidden-word bluffing game, played on everyone's phone (with an optional TV). For 3–12 players.
+
+1. Each round, the app picks a word from a topic. Everyone sees the word except one player, the impostor, who sees only the topic.
+2. In a random speaking order, each player says one clue word out loud: enough to show they know the word, not enough to give it away. The impostor has to bluff from the others' clues.
+3. After an optional discussion timer, everyone votes on their phone, in secret, for the impostor. The impostor is caught only if they get the most votes outright; a tie lets them escape.
+4. A caught impostor gets one last chance: pick the word from 8 choices on their phone.
+
+| Outcome | Points |
+|---|---|
+| The impostor escapes the vote | Impostor +2 |
+| The impostor is caught but picks the right word | Impostor +1 |
+| The impostor is caught and picks the wrong word | Everyone else +1 |
+
+Rounds repeat with a new word and a new impostor, and the scores carry over until the host ends the game. The host picks the topics, the discussion timer and the language of the words (English or Bangla); each phone can show the rest of the screen in either language. Players who arrive between rounds are dealt in from the next round.
+
 ## Development
 
 ```bash
@@ -67,7 +84,7 @@ npm run build        # typecheck + production build
 npm run dev          # web app on http://localhost:5173 (Mode 1 works on its own)
 npm run dev:server   # Mode 2: builds the web app and serves it + rooms on http://localhost:8787
 npm run typecheck    # tsc across engine, web and server
-npm run e2e          # simulated games (Mafia, Polashi, Avalon): starts the local Worker and plays full games with bot phones in Chromium
+npm run e2e          # simulated games (Mafia, Polashi, Avalon, Bohurupi): starts the local Worker and plays full games with bot phones in Chromium
 ```
 
 For Mode 2 with hot reload, run `npm run dev:server` and `npm run dev` side by side; Vite proxies `/api` to the local Worker.
@@ -170,8 +187,8 @@ A debug build can point at `wrangler dev`; from the Android emulator that's `SUS
 
 ## Layout
 
-- `packages/engine` — pure TypeScript game logic: `mafia/` (roles, night resolution, votes, win checks, house rules, balance meter) and `quest/` (Polashi/Avalon tables, rounds, knowledge, balance). A game is a setup plus a list of steps; state is always derived by replaying the steps, which is what makes back/forward editing safe.
-- `apps/web` — React + Vite + Tailwind PWA (Mafia, Werewolf, Polashi and Avalon skins in `src/skins/`, Polashi/Avalon screens in `src/screens/quest/`, SVG character art). Routes: `/` (home + Mode 1), `/play/CODE` (player phone), `/tv/CODE` (TV dashboard).
+- `packages/engine` — pure TypeScript game logic: `mafia/` (roles, night resolution, votes, win checks, house rules, balance meter), `quest/` (Polashi/Avalon tables, rounds, knowledge, balance) and `words/` (Bohurupi: topics and word lists in English and Bangla, rounds, votes, scores). A game is a setup plus a list of steps; state is always derived by replaying the steps, which is what makes back/forward editing safe.
+- `apps/web` — React + Vite + Tailwind PWA (Mafia, Werewolf, Polashi and Avalon skins in `src/skins/`, Polashi/Avalon screens in `src/screens/quest/`, Bohurupi screens in `src/screens/words/`, SVG character art). The display names of the games live in one file, [`apps/web/src/config/games.ts`](apps/web/src/config/games.ts): edit a name there and every screen picks it up. Routes: `/` (home + Mode 1), `/play/CODE` (player phone), `/tv/CODE` (TV dashboard).
 - `apps/androidtv` — the Android TV app: a small Android wrapper around `/tv` that adds the TV's voice and keeps the screen on.
-- `apps/server` — Cloudflare Worker + `RoomObject` Durable Object. The room logic itself lives in `packages/engine/src/mafia/online.ts` and `packages/engine/src/quest/online.ts`; the server only holds sockets, persists the room and sends each client its own view.
+- `apps/server` — Cloudflare Worker + `RoomObject` Durable Object. The room logic itself lives in `packages/engine/src/mafia/online.ts`, `packages/engine/src/quest/online.ts` and `packages/engine/src/words/online.ts`; the server only holds sockets, persists the room and sends each client its own view.
 - Narration clips go in `apps/web/public/audio/<skin>/<cue>.mp3` (e.g. `wake-mafia.mp3`, `sleep-doctor.mp3`, `night.mp3`, `dawn.mp3`); until they exist the browser's voice reads the lines.
