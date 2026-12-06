@@ -785,12 +785,17 @@ function itemText(story: Story, d: Delivery): string {
   return story.acts[Number(act) - 1]?.directions[Number(index)]?.text ?? '';
 }
 
-function items(story: Story, list: Delivery[]): MysteryItem[] {
+/**
+ * The deliveries that pass `keep`, newest first, as their receivers see them. Their ids are their places in the
+ * game's list of deliveries: stable for the game, and saying nothing about the story (a clue's own id might).
+ */
+function items(story: Story, deliveries: Delivery[], keep: (d: Delivery) => boolean): MysteryItem[] {
   const charName = (id: CharacterId | undefined) => (id ? story.characters.find((c) => c.id === id)?.name ?? null : null);
-  return list
+  return deliveries
     .map((d, i) => ({ d, i }))
-    .sort((a, b) => b.i - a.i)
-    .map(({ d }) => ({ id: `${d.act}:${d.ref}`, kind: d.kind, act: d.act, text: itemText(story, d), insteadOf: charName(d.insteadOf) }));
+    .filter(({ d }) => keep(d))
+    .reverse()
+    .map(({ d, i }) => ({ id: `d${i}`, kind: d.kind, act: d.act, text: itemText(story, d), insteadOf: charName(d.insteadOf) }));
 }
 
 /** The passage read aloud at this point of the game, if any. */
@@ -885,7 +890,7 @@ export function viewMystery(room: MysteryRoom, viewer: PlayerId | 'tv', library:
     actStartedAt: room.phase === 'act' ? room.actStartedAt : null,
     narration,
     chapters,
-    evidence: story && started ? items(story, room.deliveries.filter((d) => d.to === 'public')) : [],
+    evidence: story && started ? items(story, room.deliveries, (d) => d.to === 'public') : [],
     progress: {
       ready: participants.filter((id) => room.ready.includes(id)).length,
       accused: participants.filter((id) => room.accusations[id] !== undefined).length,
@@ -915,7 +920,7 @@ export function viewMystery(room: MysteryRoom, viewer: PlayerId | 'tv', library:
                 killerTruth: myCharacter.killer ? myCharacter.killerTruth ?? null : null,
               }
             : null,
-          inbox: story && myCharacter && !isKicked(room, me.id) ? items(story, room.deliveries.filter((d) => d.to === myCharacter.id)) : [],
+          inbox: story && myCharacter && !isKicked(room, me.id) ? items(story, room.deliveries, (d) => d.to === myCharacter.id) : [],
           ready: room.ready.includes(me.id),
           accused: room.accusations[me.id] ?? null,
           report: room.reports[me.id] ?? null,
@@ -926,7 +931,7 @@ export function viewMystery(room: MysteryRoom, viewer: PlayerId | 'tv', library:
                   notes: room.settings.narration === 'host' && room.phase === 'act' ? story.acts[room.act - 1]!.hostNotes ?? null : null,
                   clues:
                     room.phase === 'act' || room.phase === 'briefing' || room.phase === 'intro'
-                      ? items(story, room.deliveries.filter((d) => d.to === 'public' && d.act === room.act)).reverse().map((i) => i.text)
+                      ? items(story, room.deliveries, (d) => d.to === 'public' && d.act === room.act).reverse().map((i) => i.text)
                       : [],
                   next: nextLabel(room, story),
                 }

@@ -258,6 +258,8 @@ describe('mystery evening', () => {
     const items = g.view(playerOf(g.r, 'c')!).you!.inbox;
     expect(items.map((i) => i.act)).toEqual([3, 2, 1, 1]);
     expect(new Set(items.map((i) => i.id)).size).toBe(items.length);
+    // Ids say nothing about the story (a clue's own id, like "k2", might hint that it's a key clue).
+    for (const i of [...items, ...g.view('tv').evidence]) expect(i.id).toMatch(/^d\d+$/);
   });
 
   it('with six players, every character gets their own material and no fallbacks fire', () => {
