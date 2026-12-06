@@ -58,7 +58,7 @@ Optional rules:
 
 Presets: First game, Classic and Full.
 
-### Bohurupi
+### Chameleon
 
 A hidden-word bluffing game, played on everyone's phone (with an optional TV). For 3–12 players.
 
