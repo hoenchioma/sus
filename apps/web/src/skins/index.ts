@@ -1,4 +1,5 @@
 import type { PromptKey, RoleId, Team, Winner } from '@sus/engine';
+import { gameName } from '../config/games';
 
 export type SkinId = 'mafia' | 'werewolf';
 
@@ -18,7 +19,7 @@ export interface Skin {
 
 const mafia: Skin = {
   id: 'mafia',
-  label: 'Mafia',
+  label: gameName('mafia'),
   roles: {
     villager: { name: 'Civilian', blurb: 'No powers. Just your wits and your vote.' },
     mafia: { name: 'Mafia', blurb: 'Choose someone to eliminate with your team each night.' },
@@ -55,7 +56,7 @@ const mafia: Skin = {
 
 const werewolf: Skin = {
   id: 'werewolf',
-  label: 'Werewolf',
+  label: gameName('werewolf'),
   roles: {
     villager: { name: 'Villager', blurb: 'No powers. Just your wits and your vote.' },
     mafia: { name: 'Werewolf', blurb: 'Hunt one villager with your pack each night.' },

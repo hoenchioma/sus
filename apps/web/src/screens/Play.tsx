@@ -10,6 +10,7 @@ import { formatClock, formatTime, useRoom, useSecondsLeft } from '../lib/room';
 import { QuotaNotice, StorageBanner } from '../components/Quota';
 import { CONNECT_TV_EN, ConnectTv } from '../components/ConnectTv';
 import { GamePicker } from '../components/GamePicker';
+import { familyLabel, type GameFamily } from '../config/games';
 import { useWakeLock } from '../lib/wakeLock';
 import { SKINS, type Skin, type SkinId } from '../skins';
 import { Roles, RulesStep } from './Setup';
@@ -29,7 +30,7 @@ function guideFor(view: RoomView, skin: Skin) {
 }
 
 const teammateNames = (view: RoomView, skin: Skin) => view.you!.teammates.map((t) => `${t.name} (${skin.roles[t.role].name})`);
-type SwitchGame = (game: 'mafia' | 'quest') => void;
+type SwitchGame = (game: GameFamily) => void;
 
 export function Play({ code }: { code: string }) {
   const room = useRoom(code, 'player');
@@ -884,9 +885,11 @@ function Over({ view, skin, send, switchGame }: { view: RoomView; skin: Skin; se
           <Button className="h-14 text-lg" onClick={() => send({ type: 'admin', action: { kind: 'rematch' } })}>
             Play again with this room
           </Button>
-          <Button tone="ghost" onClick={() => switchGame('quest')}>
-            Play পলাশী · Avalon next
-          </Button>
+          {(['quest', 'words'] as const).map((family) => (
+            <Button key={family} tone="ghost" onClick={() => switchGame(family)}>
+              Play {familyLabel(family)} next
+            </Button>
+          ))}
         </>
       ) : (
         <p className="text-center text-mist">Waiting for the host…</p>

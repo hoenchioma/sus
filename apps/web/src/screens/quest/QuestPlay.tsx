@@ -13,10 +13,11 @@ import { useWakeLock } from '../../lib/wakeLock';
 import { cardName } from '../../skins/quest';
 import { ChapterTrack, CharacterReveal, LangToggle, QuestSettingsPanel, RejectionTrack, SeatList, useQuestText, type QuestText } from './parts';
 import { FullscreenButton } from '../../components/FullscreenButton';
+import { familyLabel, type GameFamily } from '../../config/games';
 
 type View = quest.QuestRoomView;
 type Send = (cmd: quest.QuestCommand) => void;
-type SwitchGame = (game: 'mafia' | 'quest') => void;
+type SwitchGame = (game: GameFamily) => void;
 
 export function QuestPlay({ code }: { code: string }) {
   const room = useRoom<View, quest.QuestCommand>(code, 'player');
@@ -585,9 +586,11 @@ function Over({ view, text, send, switchGame }: { view: View; text: QuestText; s
           <Button className="h-14 text-lg" onClick={() => send({ type: 'admin', action: { kind: 'rematch' } })}>
             {t.playAgain}
           </Button>
-          <Button tone="ghost" onClick={() => switchGame('mafia')}>
-            {t.switchToMafia}
-          </Button>
+          {(['mafia', 'words'] as const).map((family) => (
+            <Button key={family} tone="ghost" onClick={() => switchGame(family)}>
+              {t.playNext(familyLabel(family, text.lang))}
+            </Button>
+          ))}
         </>
       )}
     </div>

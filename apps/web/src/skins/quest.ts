@@ -1,4 +1,5 @@
 import { CONNECT_TV_EN, type ConnectTvText } from '../components/ConnectTv';
+import { gameName } from '../config/games';
 import type { quest } from '@sus/engine';
 
 export type QuestSkinId = quest.QuestSkinId;
@@ -59,7 +60,7 @@ export interface QuestTerms {
 }
 
 const polashiEn: QuestTerms = {
-  game: 'Polashi',
+  game: gameName('polashi', 'en'),
   sides: { good: 'Nawab', evil: 'EIC' },
   commander: 'Commander',
   chapter: 'Chapter',
@@ -105,7 +106,7 @@ const polashiEn: QuestTerms = {
 };
 
 const polashiBn: QuestTerms = {
-  game: 'পলাশী',
+  game: gameName('polashi', 'bn'),
   sides: { good: 'নবাব', evil: 'EIC' },
   commander: 'সেনাপতি',
   chapter: 'অধ্যায়',
@@ -151,7 +152,7 @@ const polashiBn: QuestTerms = {
 };
 
 const avalonEn: QuestTerms = {
-  game: 'Avalon',
+  game: gameName('avalon', 'en'),
   sides: { good: 'Loyal Servants', evil: 'Minions of Mordred' },
   commander: 'Leader',
   chapter: 'Quest',
@@ -249,7 +250,8 @@ export interface UiText {
   endedByHost: string;
   playAgain: string;
   gameLabel: string;
-  switchToMafia: string;
+  /** The button that switches the room to another game, given that game's name. */
+  playNext: (game: string) => string;
   back: string;
   next: string;
   undo: string;
@@ -351,7 +353,7 @@ const en: UiText = {
   endedByHost: 'The host ended the game',
   playAgain: 'Play again with this room',
   gameLabel: 'Game',
-  switchToMafia: 'Play Mafia · Werewolf next',
+  playNext: (game) => `Play ${game} next`,
   back: 'Back',
   next: 'Next',
   undo: 'Undo last step',
@@ -482,7 +484,7 @@ const bn: UiText = {
   endedByHost: 'হোস্ট খেলা শেষ করেছেন',
   playAgain: 'এই রুমে আবার খেলুন',
   gameLabel: 'খেলা',
-  switchToMafia: 'এরপর মাফিয়া · ওয়্যারউলফ খেলুন',
+  playNext: (game) => `এরপর ${game} খেলুন`,
   back: 'পেছনে',
   next: 'পরের ধাপ',
   undo: 'শেষ ধাপ বাতিল',
