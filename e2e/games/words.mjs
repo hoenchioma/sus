@@ -191,9 +191,19 @@ export async function play(browser, base, artifacts) {
     // grid, with no cell lit, and the grid must be the phones' grid.
     const secret = [...seen.values()].find((s) => !s.impostor)?.word;
     if (secret && !(await visible(players[2].page.getByRole('heading', { level: 1 })))) {
-      const shown = await tv.locator('main').innerText().catch(() => '');
-      const tvGrid = await tv.locator('main ol[lang]').innerText().catch(() => '');
-      const lit = await tv.locator('main [aria-current]').count().catch(() => 0);
+      // One snapshot of the TV, so the text, the grid and the lit cells all describe the same moment: read one at a
+      // time, the round could end in between and the result screen's (deliberately) lit word would look like a leak.
+      const snap = await tv
+        .evaluate(() => {
+          const main = document.querySelector('main');
+          return {
+            shown: main?.innerText ?? '',
+            grid: main?.querySelector('ol[lang]')?.innerText ?? '',
+            lit: main?.querySelectorAll('[aria-current]').length ?? 0,
+          };
+        })
+        .catch(() => ({ shown: '', grid: '', lit: 0 }));
+      const { shown, grid: tvGrid, lit } = snap;
       const count = (text) => (text.match(new RegExp(`(^|\\W)${secret.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|\\W)`, 'g')) ?? []).length;
       if (!/The word/.test(shown)) {
         if (count(shown) > count(tvGrid)) throw new Error(`the TV showed the word "${secret}" outside the grid before the result`);
