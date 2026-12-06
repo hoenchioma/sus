@@ -202,12 +202,15 @@ export async function play(browser, base, artifacts) {
               grid: main?.querySelector('ol[lang]')?.innerText ?? '',
               cells: [...(main?.querySelectorAll('ol[lang] > li') ?? [])].map((li) => li.innerText.trim()),
               lit: main?.querySelectorAll('[aria-current]').length ?? 0,
+              // Only the result screen has a headline; it shows the word on purpose.
+              result: !!main?.querySelector('h1'),
             };
           })
-          .catch(() => ({ shown: '', grid: '', cells: [], lit: 0 }));
+          .catch(() => ({ shown: '', grid: '', cells: [], lit: 0, result: false }));
       const count = (text) => (text.match(new RegExp(`(^|\\W)${secret.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|\\W)`, 'g')) ?? []).length;
-      const problem = ({ shown, grid, cells, lit }) => {
-        if (/The word/.test(shown)) return null;
+      const problem = ({ shown, grid, cells, lit, result }) => {
+        // The label is in capitals on screen ("THE WORD"), and innerText follows the CSS.
+        if (result || /the word/i.test(shown)) return null;
         if (count(shown) > count(grid)) return `the TV showed the word "${secret}" outside the grid before the result. TV text: ${JSON.stringify(shown.slice(0, 600))}; grid: ${JSON.stringify(grid)}`;
         if (lit) return 'the TV lit up a word on the grid before the result';
         if (gridWords && cells.length && cells.join('|') !== gridWords.join('|')) return `the TV's grid differs: ${cells.join(', ')}`;
