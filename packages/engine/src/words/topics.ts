@@ -77,6 +77,14 @@ export const TOPICS: Topic[] = [
     ],
   },
   {
+    id: 'brands',
+    name: w('Brands', 'ব্র্যান্ড'),
+    words: [
+      w('Coca-Cola'), w('Pepsi'), w('Nike'), w('Adidas'), w('Apple'), w('Samsung'),
+      w('KFC'), w("McDonald's"), w('Pizza Hut'), w('Aarong', 'আড়ং'), w('Bata', 'বাটা'), w('Walton', 'ওয়ালটন'),
+    ],
+  },
+  {
     id: 'fruit',
     name: w('Fruit', 'ফল'),
     words: [
