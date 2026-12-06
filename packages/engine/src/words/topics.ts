@@ -26,6 +26,56 @@ export interface Topic {
 const w = (en: string, bn?: string): Word => (bn ? { en, bn } : { en });
 
 export const TOPICS: Topic[] = [
+  // Every word shares something with at least two others in its topic ("ocean", "father", "masks", "lake"…), so a
+  // vague clue fits several words. That overlap is what lets the impostor bluff and keeps clues hard to give.
+  {
+    id: 'movies',
+    name: w('Movies', 'সিনেমা'),
+    words: [
+      w('Titanic'), w('Avatar'), w('Inception'), w('Interstellar'), w('The Dark Knight'), w('Avengers: Endgame'),
+      w('Harry Potter'), w('The Lord of the Rings'), w('Jurassic Park'), w('Frozen'), w('The Lion King'), w('Finding Nemo'),
+    ],
+  },
+  {
+    id: 'tvShows',
+    name: w('TV shows', 'টিভি শো'),
+    words: [
+      w('Friends'), w('The Office'), w('The Big Bang Theory'), w('Mr. Bean'), w('Breaking Bad'), w('Narcos'),
+      w('Money Heist'), w('Squid Game'), w('Peaky Blinders'), w('Sherlock'), w('Game of Thrones'), w('Stranger Things'),
+    ],
+  },
+  {
+    id: 'cartoons',
+    name: w('Childhood cartoons', 'ছোটবেলার কার্টুন'),
+    words: [
+      w('Meena', 'মীনা'), w('Tom and Jerry'), w('Oggy and the Cockroaches'), w('Doraemon', 'ডোরেমন'), w('Shin-chan', 'শিনচ্যান'), w('Popeye'),
+      w('SpongeBob'), w('Ben 10'), w('Pokémon'), w('Scooby-Doo'), w('Powerpuff Girls'), w("Dexter's Laboratory"),
+    ],
+  },
+  {
+    id: 'heroes',
+    name: w('Superheroes and villains', 'সুপারহিরো ও ভিলেন'),
+    words: [
+      w('Batman'), w('Spider-Man'), w('Superman'), w('Iron Man'), w('Wonder Woman'), w('Hulk'),
+      w('Captain America'), w('Black Panther'), w('Deadpool'), w('Thanos'), w('Joker'), w('Loki'),
+    ],
+  },
+  {
+    id: 'dhaka',
+    name: w('Dhaka neighbourhoods', 'ঢাকার এলাকা'),
+    words: [
+      w('Gulshan', 'গুলশান'), w('Banani', 'বনানী'), w('Bashundhara', 'বসুন্ধরা'), w('Dhanmondi', 'ধানমন্ডি'), w('Uttara', 'উত্তরা'), w('Mirpur', 'মিরপুর'),
+      w('Mohammadpur', 'মোহাম্মদপুর'), w('Old Dhaka', 'পুরান ঢাকা'), w('Lalbagh', 'লালবাগ'), w('Motijheel', 'মতিঝিল'), w('Farmgate', 'ফার্মগেট'), w('Shahbagh', 'শাহবাগ'),
+    ],
+  },
+  {
+    id: 'streetFood',
+    name: w('Street food', 'রাস্তার খাবার'),
+    words: [
+      w('Fuchka', 'ফুচকা'), w('Chotpoti', 'চটপটি'), w('Velpuri', 'ভেলপুরি'), w('Jhalmuri', 'ঝালমুড়ি'), w('Piyaju', 'পিঁয়াজু'), w('Beguni', 'বেগুনি'),
+      w('Shingara', 'সিঙ্গারা'), w('Samosa', 'সমুচা'), w('Haleem', 'হালিম'), w('Bhapa pitha', 'ভাপা পিঠা'), w('Chitoi pitha', 'চিতই পিঠা'), w('Kulfi', 'কুলফি'),
+    ],
+  },
   {
     id: 'fruit',
     name: w('Fruit', 'ফল'),
