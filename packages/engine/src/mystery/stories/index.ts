@@ -2,5 +2,6 @@
 import type { Story } from '../story';
 import grauhornChalet from './grauhorn-chalet';
 import hollowHall from './hollow-hall';
+import theOffsite from './the-offsite';
 
-export const STORIES: Story[] = [grauhornChalet, hollowHall];
+export const STORIES: Story[] = [grauhornChalet, theOffsite, hollowHall];
