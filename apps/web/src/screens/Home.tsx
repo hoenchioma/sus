@@ -1,16 +1,25 @@
 import { useState } from 'react';
 import { RoleArt } from '../art/RoleArt';
 import { Button, Screen } from '../components/ui';
-import { createRoom, formatClock, QuotaError } from '../lib/room';
+import { createRoom, formatClock, QuotaError, roomOptions } from '../lib/room';
 import { useStored } from '../lib/storage';
 import { QuestArt } from '../art/QuestArt';
 import { FullscreenButton } from '../components/FullscreenButton';
+import { GAME_FAMILIES } from '../components/GamePicker';
+import { familyLabel, gameName, type GameFamily } from '../config/games';
+import { WordsArt } from './words/parts';
+
+const BLURBS: Record<GameFamily, string> = {
+  mafia: `Run ${gameName('mafia')} & ${gameName('werewolf')} nights without losing track of who did what.`,
+  quest: `${gameName('polashi')} and ${gameName('avalon')}: chapters, secret votes and one last guess.`,
+  words: `${gameName('words')}: everyone gets the secret word except one impostor. Give a clue, then vote out the bluffer.`,
+};
 
 export function Home({ canContinue, onContinue, onNew }: { canContinue: boolean; onContinue: () => void; onNew: () => void }) {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [game, setGame] = useStored<'mafia' | 'quest'>('sus.homeGame', 'mafia');
+  const [game, setGame] = useStored<GameFamily>('sus.homeGame', 'mafia');
   const [questSaved] = useStored<unknown>('sus.quest.game', null);
 
   // Room codes are letters; the 4 digits a TV shows (at /tv) are a pairing code, so Host can send the new room there.
@@ -22,7 +31,7 @@ export function Home({ canContinue, onContinue, onNew }: { canContinue: boolean;
     setBusy(true);
     setError(null);
     try {
-      location.assign(`/play/${await createRoom(game === 'quest' ? { game: 'quest', skin: 'polashi' } : {})}`);
+      location.assign(`/play/${await createRoom(roomOptions(game))}`);
     } catch (e) {
       setError(
         e instanceof QuotaError
@@ -45,6 +54,8 @@ export function Home({ canContinue, onContinue, onNew }: { canContinue: boolean;
             <RoleArt role="mafia" className="relative z-10 h-32 w-32 animate-float" />
             <RoleArt role="detective" className="h-24 w-24 translate-y-3 animate-float [animation-delay:-4s]" />
           </div>
+        ) : game === 'words' ? (
+          <WordsArt className="mb-2" />
         ) : (
           <div className="relative mb-2 flex -space-x-6">
             <QuestArt card="siraj" className="h-24 w-24 translate-y-3 animate-float [animation-delay:-2s]" />
@@ -56,21 +67,17 @@ export function Home({ canContinue, onContinue, onNew }: { canContinue: boolean;
           Sus<span className="text-mafia">.</span>
         </h1>
         <p className="mt-3 max-w-xs text-mist">
-          {game === 'mafia' ? 'Run Mafia & Werewolf nights without losing track of who did what.' : 'Polashi and Avalon: chapters, secret votes and one last guess.'}
+          {BLURBS[game]}
         </p>
-        <div className="mt-5 flex gap-1 rounded-full bg-night-800 p-1">
-          {(
-            [
-              ['mafia', 'Mafia · Werewolf'],
-              ['quest', 'পলাশী · Avalon'],
-            ] as const
-          ).map(([id, label]) => (
+        <div className="mt-5 flex flex-wrap justify-center gap-1 rounded-3xl bg-night-800 p-1">
+          {GAME_FAMILIES.map((id) => (
             <button
               key={id}
               onClick={() => setGame(id)}
-              className={`rounded-full px-4 py-2 text-sm font-extrabold transition ${game === id ? 'bg-sky text-night-950' : 'text-mist'}`}
+              aria-pressed={game === id}
+              className={`rounded-full px-3 py-2 text-sm font-extrabold transition ${game === id ? 'bg-sky text-night-950' : 'text-mist'}`}
             >
-              {label}
+              {familyLabel(id)}
             </button>
           ))}
         </div>
@@ -109,43 +116,47 @@ export function Home({ canContinue, onContinue, onNew }: { canContinue: boolean;
           {error && <p className="mt-2 text-sm font-bold text-mafia">{error}</p>}
         </div>
 
-        <div className="rounded-card bg-night-800/70 p-4 ring-1 ring-white/5">
-          <div className="mb-3 text-xs font-black uppercase tracking-widest text-haze">One phone · the host runs the night</div>
-          {game === 'mafia' ? (
-            <div className="flex gap-2">
-              {canContinue && (
-                <Button tone="ghost" className="flex-1" onClick={onContinue}>
-                  Continue
+        {game === 'words' ? (
+          <p className="px-4 text-center text-sm text-mist">{gameName('words')} is played on everyone's phone, with an optional TV.</p>
+        ) : (
+          <div className="rounded-card bg-night-800/70 p-4 ring-1 ring-white/5">
+            <div className="mb-3 text-xs font-black uppercase tracking-widest text-haze">One phone · the host runs the night</div>
+            {game === 'mafia' ? (
+              <div className="flex gap-2">
+                {canContinue && (
+                  <Button tone="ghost" className="flex-1" onClick={onContinue}>
+                    Continue
+                  </Button>
+                )}
+                <Button tone={canContinue ? 'ghost' : 'primary'} className="flex-1" onClick={onNew}>
+                  New tracker game
                 </Button>
-              )}
-              <Button tone={canContinue ? 'ghost' : 'primary'} className="flex-1" onClick={onNew}>
-                New tracker game
-              </Button>
-            </div>
-          ) : (
-            <div className="flex gap-2">
-              {questSaved !== null && (
-                <Button tone="ghost" className="flex-1" onClick={() => location.assign('/quest')}>
-                  Continue
+              </div>
+            ) : (
+              <div className="flex gap-2">
+                {questSaved !== null && (
+                  <Button tone="ghost" className="flex-1" onClick={() => location.assign('/quest')}>
+                    Continue
+                  </Button>
+                )}
+                <Button
+                  tone={questSaved !== null ? 'ghost' : 'primary'}
+                  className="flex-1"
+                  onClick={() => {
+                    try {
+                      localStorage.removeItem('sus.quest.game');
+                    } catch {
+                      // Starting fresh works without storage too.
+                    }
+                    location.assign('/quest');
+                  }}
+                >
+                  New game
                 </Button>
-              )}
-              <Button
-                tone={questSaved !== null ? 'ghost' : 'primary'}
-                className="flex-1"
-                onClick={() => {
-                  try {
-                    localStorage.removeItem('sus.quest.game');
-                  } catch {
-                    // Starting fresh works without storage too.
-                  }
-                  location.assign('/quest');
-                }}
-              >
-                New game
-              </Button>
-            </div>
-          )}
-        </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </Screen>
   );

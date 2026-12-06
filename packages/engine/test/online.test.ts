@@ -210,6 +210,21 @@ describe('online room: hosts and absent players', () => {
     expect(nextAlarm(room)).toBeNull();
   });
 
+  it('finds a new host when the host leaves while everyone else is briefly disconnected', () => {
+    const { room, members } = started({ ali: 'mafia', bo: 'villager', cy: 'villager', di: 'villager', ed: 'villager' });
+    for (const m of members.slice(1)) setConnected(room, m.id, false, 0);
+    apply(room, members[0]!.id, { type: 'leave' }, env());
+    expect(room.hostId).toBeNull();
+    // The next phone to come back takes over.
+    setConnected(room, members[2]!.id, true, 1000);
+    expect(room.hostId).toBe(members[2]!.id);
+
+    // Or, if someone was already connected when the host went missing, the next tick hands it over.
+    room.hostId = null;
+    tick(room, env(2000));
+    expect(room.hostId).toBe(members[2]!.id);
+  });
+
   it('lets a leaving host pick a successor', () => {
     const { room, members } = lobby(['ali', 'bo', 'cy', 'di', 'ed']);
     apply(room, members[0]!.id, { type: 'leave', successor: members[3]!.id }, env());

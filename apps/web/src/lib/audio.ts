@@ -98,6 +98,10 @@ const QUEST_SOUNDS: Record<string, keyof typeof SOUNDS> = {
   lastChance: 'night',
   goodWins: 'win',
   evilWins: 'win',
+  // The word game's cues.
+  guess: 'night',
+  impostorWins: 'win',
+  groupWins: 'win',
 };
 
 function speakIn(text: string, lang: 'en' | 'bn') {

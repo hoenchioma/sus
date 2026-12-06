@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Command, RoomView } from '@sus/engine';
 import { deviceForJoin, isTestPhone } from './stats';
+import type { GameFamily } from '../config/games';
 
 type Status = 'connecting' | 'needJoin' | 'live' | 'missing' | 'quota';
 
@@ -16,6 +17,10 @@ async function quotaFrom(res: Response): Promise<QuotaError | null> {
   const body = (await res.json().catch(() => ({}))) as { error?: string; resetAt?: number };
   return body.error === 'quota' ? new QuotaError(body.resetAt ?? Date.now()) : null;
 }
+
+/** What to send when creating a room for each game family. */
+export const roomOptions = (game: GameFamily): { game?: GameFamily; skin?: string } =>
+  game === 'quest' ? { game: 'quest', skin: 'polashi' } : game === 'words' ? { game: 'words' } : {};
 
 /** A clock time in the viewer's own timezone, with Bangla digits for Bangla. */
 export const formatClock = (at: number, lang: 'en' | 'bn' = 'en') =>
@@ -39,7 +44,7 @@ function saveToken(code: string, token: string) {
   }
 }
 
-export async function createRoom(options: { game?: 'mafia' | 'quest'; skin?: string } = {}): Promise<string> {
+export async function createRoom(options: { game?: GameFamily; skin?: string } = {}): Promise<string> {
   const res = await fetch('/api/rooms', { method: 'POST', body: JSON.stringify(options) });
   const quota = await quotaFrom(res);
   if (quota) throw quota;
@@ -155,7 +160,7 @@ export function useRoom<V = RoomView, C = Command>(code: string, as: 'player' | 
       (rejoinCode: string) => sendRaw({ type: 'rejoin', code: rejoinCode, device: deviceForJoin(), test: isTestPhone() || undefined }),
       [sendRaw],
     ),
-    switchGame: useCallback((game: 'mafia' | 'quest') => sendRaw({ type: 'switchGame', game }), [sendRaw]),
+    switchGame: useCallback((game: GameFamily) => sendRaw({ type: 'switchGame', game }), [sendRaw]),
   };
 }
 
@@ -173,10 +178,10 @@ export function useSecondsLeft(deadline: number | null, clockOffset: number) {
 
 export const formatTime = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
-export async function roomGame(code: string): Promise<'mafia' | 'quest' | null> {
+export async function roomGame(code: string): Promise<GameFamily | null> {
   const res = await fetch(`/api/rooms/${code}`);
   const quota = await quotaFrom(res);
   if (quota) throw quota;
   if (!res.ok) return null;
-  return ((await res.json()) as { game?: 'mafia' | 'quest' }).game ?? 'mafia';
+  return ((await res.json()) as { game?: GameFamily }).game ?? 'mafia';
 }

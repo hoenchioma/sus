@@ -13,6 +13,9 @@ import { Tv } from './screens/Tv';
 import { QuestPlay } from './screens/quest/QuestPlay';
 import { QuestTv } from './screens/quest/QuestTv';
 import { QuestLocal } from './screens/quest/QuestLocal';
+import { WordsPlay } from './screens/words/WordsPlay';
+import { WordsTv } from './screens/words/WordsTv';
+import type { GameFamily } from './config/games';
 import { formatClock, QuotaError, roomGame } from './lib/room';
 import { QuotaNotice } from './components/Quota';
 import { TvPair } from './screens/TvPair';
@@ -93,7 +96,7 @@ export function App() {
 
 /** Asks the server which game a room is before loading that game's screens. */
 function RoomGate({ code, tv }: { code: string; tv: boolean }) {
-  const [game, setGame] = useState<'mafia' | 'quest' | null | undefined>(undefined);
+  const [game, setGame] = useState<GameFamily | null | undefined>(undefined);
   const [quotaResetAt, setQuotaResetAt] = useState<number | null>(null);
   useEffect(() => {
     roomGame(code)
@@ -117,6 +120,7 @@ function RoomGate({ code, tv }: { code: string; tv: boolean }) {
   }
   if (game === undefined) return null;
   if (game === 'quest') return tv ? <QuestTv code={code} /> : <QuestPlay code={code} />;
+  if (game === 'words') return tv ? <WordsTv code={code} /> : <WordsPlay code={code} />;
   return tv ? <Tv code={code} /> : <Play code={code} />;
 }
 

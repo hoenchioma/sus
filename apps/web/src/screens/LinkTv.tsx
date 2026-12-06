@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button, Screen } from '../components/ui';
-import { createRoom, formatClock, QuotaError } from '../lib/room';
+import { createRoom, formatClock, QuotaError, roomOptions } from '../lib/room';
+import type { GameFamily } from '../config/games';
 import { useStored } from '../lib/storage';
 
 /**
@@ -8,7 +9,7 @@ import { useStored } from '../lib/storage';
  * room, this joins it; otherwise it starts a room on that TV, and the first to join it hosts.
  */
 export function LinkTv({ code }: { code: string }) {
-  const [game] = useStored<'mafia' | 'quest'>('sus.homeGame', 'mafia');
+  const [game] = useStored<GameFamily>('sus.homeGame', 'mafia');
   const [problem, setProblem] = useState<{ en: string; bn: string } | null>(null);
 
   useEffect(() => {
@@ -24,7 +25,7 @@ export function LinkTv({ code }: { code: string }) {
         const { room } = (await current.json()) as { room: string | null };
         if (room) return go(room);
 
-        const mine = await createRoom(game === 'quest' ? { game: 'quest', skin: 'polashi' } : {});
+        const mine = await createRoom(roomOptions(game));
         const claim = await fetch(`/api/pair/${code}`, { method: 'POST', body: JSON.stringify({ room: mine }) });
         if (claim.status === 404) return noTv();
         // If someone scanned at the same moment and got there first, this lands in their room instead.

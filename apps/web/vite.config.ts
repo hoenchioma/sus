@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import postcss, { type Plugin as PostcssPlugin } from 'postcss';
 import cascadeLayers from '@csstools/postcss-cascade-layers';
+import { GAME_NAMES } from './src/config/games';
 
 /** `100dvh` with a `100vh` line in front, for browsers that don't know dynamic viewport units. */
 const dvhFallback: PostcssPlugin = {
@@ -49,7 +50,11 @@ export default defineConfig({
       manifest: {
         name: 'Sus',
         short_name: 'Sus',
-        description: 'A helper for Mafia, Werewolf and other social deduction games.',
+        // Built from the names in src/config/games.ts, so renaming a game there renames it here too.
+        description: `A helper for in-person party games: ${Object.values(GAME_NAMES)
+          .map((g) => g.en)
+          .join(', ')
+          .replace(/, ([^,]*)$/, ' and $1')}.`,
         theme_color: '#0b1026',
         background_color: '#0b1026',
         display: 'standalone',

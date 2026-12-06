@@ -183,6 +183,27 @@ export interface Env {
 }
 
 export const HOST_GRACE_MS = 60_000;
+
+/** Letters and digits that can't be mistaken for each other (no I/1, O/0). */
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+/**
+ * A fresh rejoin code: 8 characters from a 32-character alphabet (about a trillion possibilities), from the
+ * platform's secure random source, so nobody can guess one and take over a player.
+ */
+export function newRejoinCode(existing: Record<string, string>): string {
+  for (;;) {
+    const bytes = crypto.getRandomValues(new Uint8Array(8));
+    const code = [...bytes].map((b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
+    if (!existing[code]) return code;
+  }
+}
+
+/** Who takes over when the host leaves on purpose; if their phone is off, start the hand-over timer for them. */
+export function handOverHost(room: RoomPeople, next: Member | undefined, now: number) {
+  room.hostId = next?.id ?? null;
+  room.hostLostAt = next && !next.connected ? now : null;
+}
 export const ABSENT_AFTER_MS = 45_000;
 const RESULT_MS = 10_000;
 
@@ -273,6 +294,12 @@ export function setConnected(room: Room, playerId: PlayerId, connected: boolean,
   member.lastSeen = now;
   if (connected) member.absent = false;
   if (playerId === room.hostId) room.hostLostAt = connected ? null : now;
+  // The host left while everyone else was away for a moment: whoever comes back first takes over.
+  if (connected && room.hostId === null) {
+    room.hostId = playerId;
+    room.hostLostAt = null;
+    announce(room, 'host', `${member.name} is now the host`);
+  }
 }
 
 /** Who is in a room, independent of the game being played there. */
@@ -672,8 +699,7 @@ export function apply(room: Room, playerId: PlayerId, cmd: Command, env: Env): s
       }
       if (isHost) {
         const next = room.members.find((m) => m.id === cmd.successor && !m.absent) ?? room.members.find((m) => m.connected && !m.absent && m.id !== playerId);
-        room.hostId = next?.id ?? null;
-        room.hostLostAt = null;
+        handOverHost(room, next, env.now);
         if (next) announce(room, 'host', `${next.name} is now the host`);
       }
       syncCounts(room);
@@ -853,14 +879,14 @@ function admin(room: Room, action: AdminAction, env: Env): string | null {
       return null;
 
     case 'rejoinCode': {
-      const code = env.id().replace(/[^A-Z0-9]/gi, '').slice(0, 5).toUpperCase();
+      const code = newRejoinCode(room.rejoinCodes);
       for (const [existing, id] of Object.entries(room.rejoinCodes)) if (id === action.player) delete room.rejoinCodes[existing];
       room.rejoinCodes[code] = action.player;
       return null;
     }
 
     case 'transferHost': {
-      const next = room.members.find((m) => m.id === action.player);
+      const next = room.members.find((m) => m.id === action.player && !m.absent);
       if (!next) return null;
       room.hostId = next.id;
       room.hostLostAt = next.connected ? null : env.now;
@@ -968,7 +994,15 @@ export function nextAlarm(room: Room): number | null {
 }
 
 export function tick(room: Room, env: Env) {
-  if (room.hostId && room.hostLostAt !== null && env.now >= room.hostLostAt + HOST_GRACE_MS) {
+  if (room.hostId === null) {
+    // Nobody was around to take over when the host left; the first person here now does.
+    const next = room.members.find((m) => m.connected && !m.absent);
+    if (next) {
+      room.hostId = next.id;
+      announce(room, 'host', `${next.name} is now the host`);
+    }
+  }
+  if (room.hostId &&room.hostLostAt !== null && env.now >= room.hostLostAt + HOST_GRACE_MS) {
     const order = room.members;
     const start = order.findIndex((m) => m.id === room.hostId);
     const next = [...order.slice(start + 1), ...order.slice(0, start)].find((m) => m.connected && !m.absent);
