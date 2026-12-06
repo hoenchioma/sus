@@ -1,5 +1,7 @@
-// Topics for the hidden-word game, in English and Bangla. Each word is one pair so either language can be played.
-// Every topic has 12 words (`GRID_WORDS`): they fill the 3×4 grid everyone sees, and a caught impostor guesses from it.
+// Topics for the hidden-word game. Every word and topic name has English; Bangla is optional, per word: leave it out
+// and a room playing in Bangla shows the English instead (see `wordText`).
+// Every topic has exactly 12 words (`GRID_WORDS`): they fill the 3×4 grid everyone sees, and a caught impostor guesses
+// from it. The grid shows all of a topic's words, so a topic with more or fewer would not fit it.
 
 export type WordLang = 'en' | 'bn';
 
@@ -8,8 +10,12 @@ export const GRID_WORDS = 12;
 
 export interface Word {
   en: string;
-  bn: string;
+  /** Optional: without it, the English is shown in Bangla too. */
+  bn?: string;
 }
+
+/** A word (or topic name) in the given language, falling back to the English when it has no Bangla. */
+export const wordText = (word: Word, lang: WordLang): string => (lang === 'bn' && word.bn?.trim() ? word.bn : word.en);
 
 export interface Topic {
   id: string;
@@ -17,7 +23,7 @@ export interface Topic {
   words: Word[];
 }
 
-const w = (en: string, bn: string): Word => ({ en, bn });
+const w = (en: string, bn?: string): Word => (bn ? { en, bn } : { en });
 
 export const TOPICS: Topic[] = [
   {

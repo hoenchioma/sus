@@ -2,7 +2,8 @@
 // mid-round, and a sixth phone joins between rounds. Checks that exactly one phone is the impostor each round,
 // that every phone and the TV show the same grid of words, that holding the grid lights up the word on every phone
 // but the impostor's, that the TV never singles out the word before the result, and that the final scores follow
-// the scoring rules. A caught impostor guesses by tapping a word on the grid.
+// the scoring rules. Clue turns aren't tracked: the host ends the clues once every phone's grid has been checked,
+// and nobody else gets that button. A caught impostor guesses by tapping a word on the grid.
 import { phone, saveScreens, sleep, tap, visible } from '../lib.mjs';
 
 const NAMES = ['John Doe', 'Jane Alexandra Doe', 'Richard Roe', 'John Q. Public', 'জন ডো', 'Mary Major-Minor'];
@@ -14,7 +15,9 @@ const re = {
   gotIt: /^(Got it|বুঝেছি)$/,
   // The impostor's card shows one word, in the room's word language, like everyone else's card.
   impostor: /^(Impostor|ছদ্মবেশী)$/,
-  clueDone: /Done, I said my clue|বলেছি, পরের জন/,
+  cluesDone: /^Clues done → (vote|discussion)$|^সূত্র শেষ → (ভোট|আলোচনা)$/,
+  hostMovesOn: /The host moves on when everyone has spoken|সবার বলা হলে হোস্ট এগিয়ে নেবেন/,
+  goRound: /Go round (twice |\d+ times )?in this order|এই ক্রমে/,
   vote: /Who is the impostor\?|ছদ্মবেশী কে\?/,
   guess: /Tap the secret word on the grid to escape|পালাতে ছক থেকে গোপন শব্দটা বেছে নিন/,
   holdGrid: /Hold the grid to see your word|নিজের শব্দ দেখতে ছকটা চেপে ধরুন/,
@@ -60,6 +63,7 @@ export async function play(browser, base, artifacts) {
   let reloaded = false;
   let lateJoiner = false;
   let skippedTimer = false;
+  let cluesEnded = 0;
 
   const reveal = async (p) => {
     const page = p.page;
@@ -119,8 +123,17 @@ export async function play(browser, base, artifacts) {
     const page = p.page;
     if (await visible(page.getByRole('button', { name: re.gotIt }))) return reveal(p);
     if (await checkGrid(p)) return true;
-    const clueDone = page.getByRole('button', { name: re.clueDone });
-    if (await visible(clueDone)) return tap(clueDone);
+    const cluesDone = page.getByRole('button', { name: re.cluesDone });
+    if (await visible(cluesDone)) {
+      if (p !== players[0]) throw new Error(`${p.name} is not the host but can end the clues`);
+      // The clues are said out loud; the host moves on once everyone has had a go (here: once every grid is checked).
+      if ([...seen.keys()].some((n) => !gridChecked.has(n))) return false;
+      if (!(await visible(page.getByText(re.goRound)))) throw new Error('the clues screen has no "go round" line');
+      if (!(await visible(players[2].page.getByText(re.hostMovesOn)))) throw new Error(`${players[2].name} doesn't see that the host moves on`);
+      const tapped = await tap(cluesDone);
+      if (tapped) cluesEnded += 1;
+      return tapped;
+    }
 
     const voteHeading = page.getByText(re.vote);
     if (await visible(voteHeading)) {
@@ -192,7 +205,7 @@ export async function play(browser, base, artifacts) {
       }
     }
 
-    if (!reloaded && (await visible(players[3].page.getByText(/is giving a clue/)))) {
+    if (!reloaded && (await visible(players[3].page.getByText(re.hostMovesOn)))) {
       // Simulate a phone locking: reopen the page and expect the saved token to rejoin it.
       reloaded = true;
       await players[3].page.close();
@@ -236,6 +249,7 @@ export async function play(browser, base, artifacts) {
     if (await visible(final)) {
       if (!reloaded) throw new Error('game ended before the reload check ran');
       if (!skippedTimer) throw new Error('the host never cut a discussion short');
+      if (cluesEnded < ROUNDS) throw new Error(`the host ended the clues ${cluesEnded} times in ${ROUNDS} rounds`);
       if (gridChecks < ROUNDS * 5) throw new Error(`only ${gridChecks} grids were checked`);
       if (rounds.length !== ROUNDS) throw new Error(`played ${rounds.length} rounds`);
       if (!rounds.slice(1).every((r) => r.players.includes(NAMES[5]))) throw new Error('the late joiner was not dealt in');

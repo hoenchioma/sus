@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { words, type Env, type Member } from '../src';
 
-const { applyWords, createWordsRoom, joinWords, setWordsConnected, tickWords, useWordsRejoinCode, viewWords, wordsNextAlarm, TOPICS, GRID_WORDS, gridOf } = words;
+const { applyWords, createWordsRoom, joinWords, setWordsConnected, tickWords, useWordsRejoinCode, viewWords, wordsNextAlarm, wordText, TOPICS, GRID_WORDS, gridOf } = words;
 type WordsRoom = words.WordsRoom;
 
 function rng(seed: number) {
@@ -28,54 +28,132 @@ function room(players: number, seed = 1, discussionSeconds = 0) {
   return { r, members, host, run, env, advance: (ms: number) => (now += ms) };
 }
 
-/** "Done, I said my clue", for the turn the room is on now. */
-const done = (r: WordsRoom): words.WordsCommand => ({ type: 'clueDone', turn: r.round!.turn });
-/** The host's skip, for the stage (and clue turn) the room is on now. */
-const skip = (r: WordsRoom): words.WordsCommand => ({ type: 'admin', action: { kind: 'skip', stage: r.round!.stage, turn: r.round!.turn } });
+/** The host's skip, for the stage the room is on now. During the clues, it's the host's "Clues done" button. */
+const skip = (r: WordsRoom): words.WordsCommand => ({ type: 'admin', action: { kind: 'skip', stage: r.round!.stage } });
+/** The host's "Clues done" button, as sent while the clues are on. */
+const cluesDone: words.WordsCommand = { type: 'admin', action: { kind: 'skip', stage: 'clues' } };
 
-/** Everyone looks at their word and says a clue, in order. */
+/** Everyone looks at their word, the clues are said out loud, and the host ends them. */
 function toVote(r: WordsRoom, run: (id: string, c: words.WordsCommand) => string | null) {
   for (const id of r.round!.order) run(id, { type: 'seen' });
   expect(r.round!.stage).toBe('clues');
-  for (const id of [...r.round!.order]) expect(run(id, done(r))).toBeNull();
+  expect(run(r.hostId!, cluesDone)).toBeNull();
   expect(r.round!.stage).toBe('vote');
 }
 
 describe('word game', () => {
-  it('goes round the table again for each clue round, skipping players who have left', () => {
-    const random = rng(4);
-    let n = 0;
-    const env = (): Env => ({ now: 0, random, id: () => `cr-${++n}` });
-    const r = createWordsRoom('WORD', 0);
-    const members = Array.from({ length: 3 }, (_, i) => joinWords(r, `P${i}`, env()) as Member);
-    const run = (id: string, cmd: words.WordsCommand) => applyWords(r, id, cmd, env());
-    run(members[0]!.id, { type: 'configure', settings: { discussionSeconds: 0, clueRounds: 9 } });
+  it('keeps the clue rounds only as an instruction: the clues last until the host ends them', () => {
+    const { r, run, host, members, env, advance } = room(4, 4);
+    expect(run(host, { type: 'configure', settings: { clueRounds: 9 } })).toBe('Finish this round first');
+    while (r.round!.stage !== 'result') run(host, skip(r));
+    run(host, { type: 'configure', settings: { clueRounds: 9 } });
     expect(r.settings.clueRounds).toBe(3);
-    run(members[0]!.id, { type: 'configure', settings: { clueRounds: 2 } });
-    run(members[0]!.id, { type: 'start' });
+    run(host, { type: 'configure', settings: { clueRounds: 2 } });
+    run(host, { type: 'admin', action: { kind: 'nextRound' } });
     for (const id of r.round!.order) run(id, { type: 'seen' });
-    const order = [...r.round!.order];
-    const speakers: string[] = [];
-    for (let i = 0; i < 6 && r.round!.stage === 'clues'; i++) {
-      const v = viewWords(r, 'tv').round!;
-      expect(v.clueRound).toBe(Math.floor(i / 3) + 1);
-      expect(v.clueRounds).toBe(2);
-      speakers.push(v.turn!);
-      // A stale "done" for the previous turn changes nothing.
-      if (i > 0) expect(run(v.turn!, { type: 'clueDone', turn: i - 1 })).toBeNull();
-      expect(run(v.turn!, { type: 'clueDone', turn: i })).toBeNull();
-    }
-    expect(speakers).toEqual([...order, ...order]);
+    expect(r.round!.stage).toBe('clues');
+    const v = viewWords(r, 'tv').round!;
+    expect(v.clueRounds).toBe(2);
+    expect(v.order).toEqual(r.round!.order);
+    // Nothing about turns goes out: no speaker, no turn count.
+    expect(JSON.stringify(viewWords(r, members[1]!.id))).not.toMatch(/"turn/);
+    // However long it takes, and whoever drops out, the clues wait for the host.
+    for (const m of members.filter((x) => x.id !== host)) setWordsConnected(r, m.id, false, env().now);
+    advance(10 * 60_000);
+    tickWords(r, env());
+    expect(members.filter((m) => m.absent)).toHaveLength(3);
+    expect(r.round!.stage).toBe('clues');
+    expect(wordsNextAlarm(r)).toBeNull();
+    expect(run(host, cluesDone)).toBeNull();
     expect(r.round!.stage).toBe('vote');
   });
 
-  it('has enough words in every topic, in both languages', () => {
+  it('lets only the host end the clues, and a double tap or a late tap does nothing more', () => {
+    // With a discussion timer, the clues lead to the discussion.
+    const { r, run, host, members, env } = room(5, 41, 60);
+    for (const id of r.round!.order) run(id, { type: 'seen' });
+    expect(r.round!.stage).toBe('clues');
+    const other = members.find((m) => m.id !== host)!.id;
+    expect(run(other, cluesDone)).toBe('Only the host can do that');
+    expect(run(other, { type: 'clueDone' } as unknown as words.WordsCommand)).toBe('Not now');
+    expect(r.round!.stage).toBe('clues');
+    expect(run(host, cluesDone)).toBeNull();
+    expect(r.round!.stage).toBe('discuss');
+    const deadline = r.deadline;
+    expect(deadline).toBe(env().now + 60_000);
+    // A double tap: the second message still says "clues".
+    expect(run(host, cluesDone)).toBeNull();
+    expect(r.round!.stage).toBe('discuss');
+    expect(r.deadline).toBe(deadline);
+    // Without a timer, the clues lead straight to the vote, and a late tap must not close it.
+    const quick = room(4, 42, 0);
+    for (const id of quick.r.round!.order) quick.run(id, { type: 'seen' });
+    expect(quick.run(quick.host, cluesDone)).toBeNull();
+    expect(quick.r.round!.stage).toBe('vote');
+    const voter = quick.r.round!.order.find((id) => id !== quick.host)!;
+    quick.run(voter, { type: 'vote', target: quick.host });
+    const before = JSON.stringify(quick.r.round);
+    expect(quick.run(quick.host, cluesDone)).toBeNull();
+    expect(JSON.stringify(quick.r.round)).toBe(before);
+    expect(quick.r.round!.stage).toBe('vote');
+    expect(quick.r.round!.votes).toEqual({ [voter]: quick.host });
+    // And a skip that does say "vote" still closes it.
+    expect(quick.run(quick.host, skip(quick.r))).toBeNull();
+    expect(quick.r.round!.stage).not.toBe('vote');
+  });
+
+  it('has 12 words in every topic, in English, with Bangla where given', () => {
     expect(new Set(TOPICS.map((t) => t.id)).size).toBe(TOPICS.length);
     for (const t of TOPICS) {
+      // The grid shows every one of the topic's words, 3 across and 4 down.
       expect(t.words.length).toBe(GRID_WORDS);
-      expect(t.words.every((w) => w.en.trim() && w.bn.trim())).toBe(true);
-      expect(new Set(t.words.map((w) => w.en)).size).toBe(t.words.length);
-      expect(new Set(t.words.map((w) => w.bn)).size).toBe(t.words.length);
+      expect(t.name.en.trim()).toBeTruthy();
+      if (t.name.bn !== undefined) expect(t.name.bn.trim()).toBeTruthy();
+      expect(t.words.every((w) => typeof w.en === 'string' && w.en.trim())).toBe(true);
+      expect(new Set(t.words.map((w) => w.en.trim().toLowerCase())).size).toBe(t.words.length);
+      const bangla = t.words.flatMap((w) => (w.bn === undefined ? [] : [w.bn]));
+      expect(bangla.every((bn) => bn.trim())).toBe(true);
+      expect(new Set(bangla.map((bn) => bn.trim())).size).toBe(bangla.length);
+    }
+  });
+
+  it('shows the English for a word or topic with no Bangla, and never "undefined"', () => {
+    expect(wordText({ en: 'Mango', bn: 'আম' }, 'bn')).toBe('আম');
+    expect(wordText({ en: 'Mango', bn: 'আম' }, 'en')).toBe('Mango');
+    expect(wordText({ en: 'Mango' }, 'bn')).toBe('Mango');
+    expect(wordText({ en: 'Mango', bn: ' ' }, 'bn')).toBe('Mango');
+    const { r, run, members } = room(4, 43);
+    r.settings.lang = 'bn';
+    const topic = TOPICS.find((t) => t.id === r.round!.topic)!;
+    const word = topic.words[r.round!.word]!;
+    const saved = { name: topic.name.bn, word: word.bn };
+    // This topic's name and the secret word have no Bangla, as if they had been added in English only.
+    delete topic.name.bn;
+    delete word.bn;
+    try {
+      const imp = r.round!.impostor;
+      const crew = members.find((m) => m.id !== imp)!;
+      const v = viewWords(r, crew.id);
+      expect(v.you!.word).toEqual({ en: word.en });
+      expect(wordText(v.you!.word!, 'bn')).toBe(word.en);
+      expect(v.round!.topicName).toEqual({ en: topic.name.en });
+      expect(wordText(v.round!.topicName, 'bn')).toBe(topic.name.en);
+      const cell = v.round!.grid[v.you!.wordCell!]!;
+      expect(cell).toEqual({ id: r.round!.word, en: word.en });
+      expect(wordText(cell, 'bn')).toBe(word.en);
+      // The rest of the grid keeps its Bangla.
+      for (const c of v.round!.grid) if (c.id !== r.round!.word) expect(wordText(c, 'bn')).toBe(topic.words[c.id]!.bn);
+      for (const viewer of [...members.map((m) => m.id), 'tv' as const]) expect(JSON.stringify(viewWords(r, viewer))).not.toContain('undefined');
+      toVote(r, run);
+      for (const id of r.round!.order) run(id, { type: 'vote', target: id === imp ? r.round!.order.find((o) => o !== imp)! : imp });
+      run(imp, { type: 'guess', word: r.round!.word });
+      const result = viewWords(r, 'tv').round!.result!;
+      expect(result.word).toEqual({ en: word.en });
+      expect(result.guess).toEqual({ en: word.en });
+      expect(wordText(result.word, 'bn')).toBe(word.en);
+    } finally {
+      topic.name.bn = saved.name;
+      word.bn = saved.word;
     }
   });
 
@@ -137,12 +215,9 @@ describe('word game', () => {
     expect(r.scores[imp]).toBe(2);
   });
 
-  it("refuses votes for yourself and clues out of turn, and carries scores into the next round", () => {
+  it('refuses votes for yourself, and carries scores into the next round', () => {
     const { r, run, host } = room(4, 3);
-    for (const id of r.round!.order) run(id, { type: 'seen' });
-    const notFirst = r.round!.order.find((id, i) => i > 0 && id !== host)!;
-    expect(run(notFirst, done(r))).toBe("It's not your turn");
-    for (const id of [...r.round!.order]) run(id, done(r));
+    toVote(r, run);
     const me = r.round!.order[0]!;
     expect(run(me, { type: 'vote', target: me })).toBe("You can't vote for yourself");
     expect(run(host, skip(r))).toBeNull();
@@ -155,24 +230,25 @@ describe('word game', () => {
     expect(r.history).toHaveLength(1);
   });
 
-  it('skips the clue turns and votes of players who leave', () => {
+  it('closes the vote without players who have left', () => {
     const { r, run, members, env, advance } = room(5, 11);
     for (const id of r.round!.order) run(id, { type: 'seen' });
-    const gone = r.round!.order[1]!;
+    const gone = r.round!.order.find((id) => id !== r.hostId)!;
     setWordsConnected(r, gone, false, env().now);
     advance(60_000);
     tickWords(r, env());
     expect(members.find((m) => m.id === gone)!.absent).toBe(true);
-    for (const id of r.round!.order) if (id !== gone && r.round!.stage === 'clues') run(id, done(r));
+    expect(r.round!.stage).toBe('clues');
+    run(r.hostId!, cluesDone);
     expect(r.round!.stage).toBe('vote');
     for (const id of r.round!.order) if (id !== gone) run(id, { type: 'vote', target: r.round!.order.find((o) => o !== id && o !== gone)! });
     expect(['guess', 'result']).toContain(r.round!.stage);
   });
 
   it('moves from discussion to the vote when the timer runs out', () => {
-    const { r, run, env, advance } = room(3, 5, 30);
+    const { r, run, host, env, advance } = room(3, 5, 30);
     for (const id of r.round!.order) run(id, { type: 'seen' });
-    for (const id of [...r.round!.order]) run(id, done(r));
+    run(host, cluesDone);
     expect(r.round!.stage).toBe('discuss');
     expect(wordsNextAlarm(r)).toBe(env().now + 30_000);
     advance(30_000);
@@ -194,40 +270,6 @@ describe('word game', () => {
 });
 
 describe('word game: review fixes', () => {
-  it('ignores a repeated Done, or a skip that crosses with Done, instead of ending the next turn too', () => {
-    const { r, run, host } = room(5, 21);
-    for (const id of r.round!.order) run(id, { type: 'seen' });
-    const [first, second] = r.round!.order as [string, string];
-    const tap = done(r);
-    expect(run(first, tap)).toBeNull();
-    // A double tap: the second message still says turn 0.
-    expect(run(first, tap)).toBeNull();
-    expect(r.round!.turn).toBe(1);
-    // The speaker's Done and the host's skip for the same turn arrive together.
-    const late = skip(r);
-    expect(run(second, done(r))).toBeNull();
-    expect(run(host, late)).toBeNull();
-    expect(r.round!.turn).toBe(2);
-    expect(r.round!.order[r.round!.turn]).not.toBe(second);
-  });
-
-  it("doesn't close the vote with a stale skip after the host speaks last", () => {
-    const { r, run, host } = room(4, 22);
-    for (const id of r.round!.order) run(id, { type: 'seen' });
-    // Put the host last in the speaking order.
-    r.round!.order = [...r.round!.order.filter((id) => id !== host), host];
-    for (const id of r.round!.order.slice(0, -1)) run(id, done(r));
-    const stale = skip(r);
-    expect(run(host, done(r))).toBeNull();
-    expect(r.round!.stage).toBe('vote');
-    expect(run(host, stale)).toBeNull();
-    expect(r.round!.stage).toBe('vote');
-    expect(r.round!.votes).toEqual({});
-    // A skip that does say "vote" still works.
-    expect(run(host, skip(r))).toBeNull();
-    expect(r.round!.stage).not.toBe('vote');
-  });
-
   it('keeps a player kicked mid-round out: no votes, and reconnecting does not bring them back', () => {
     const { r, run, host, members, env } = room(5, 23);
     toVote(r, run);
@@ -466,11 +508,11 @@ describe('fuzz: word game rooms', () => {
         if (roll < 0.02) setWordsConnected(r, someone.id, false, env().now);
         else if (roll < 0.05) setWordsConnected(r, someone.id, true, env().now);
         else if (roll < 0.06) run(r.hostId ?? host, skip(r));
-        // A stale skip or Done (for a stage or turn that has passed) must never move the round on.
+        // A stale skip (for a stage that has passed, e.g. a double-tapped "Clues done") must never move the round on.
         else if (roll < 0.07) {
           const before = JSON.stringify(r.round);
-          run(r.hostId ?? host, { type: 'admin', action: { kind: 'skip', stage: r.round!.stage === 'vote' ? 'clues' : 'vote', turn: r.round!.turn } });
-          run(r.round!.order[Math.max(0, r.round!.turn - 1)]!, { type: 'clueDone', turn: r.round!.turn - 1 });
+          const stale = (['reveal', 'clues', 'discuss', 'vote', 'guess'] as const).filter((s) => s !== r.round!.stage);
+          run(r.hostId ?? host, { type: 'admin', action: { kind: 'skip', stage: pick(stale) } });
           expect(JSON.stringify(r.round)).toBe(before);
         }
         if (!r.hostId) r.hostId = members[0]!.id;
@@ -486,13 +528,12 @@ describe('fuzz: word game rooms', () => {
         // Every viewer sees the same grid.
         const grid = JSON.stringify(viewWords(r, 'tv').round!.grid);
         for (const m of members) expect(JSON.stringify(viewWords(r, m.id).round!.grid)).toBe(grid);
-        if (round.stage !== 'result') {
-        }
         for (const m of members) {
           if (m.absent || !m.connected) continue;
           const v = viewWords(r, m.id);
           if (round.stage === 'reveal' && v.you!.inRound && !v.you!.seen) run(m.id, { type: 'seen' });
-          else if (round.stage === 'clues' && v.round!.turn === m.id) run(m.id, { type: 'clueDone', turn: v.round!.turnIndex });
+          // The host ends the clues when everyone has spoken: here, at some random point.
+          else if (round.stage === 'clues' && v.you!.isHost && random() < 0.3) run(m.id, cluesDone);
           else if (round.stage === 'vote' && v.you!.inRound && !v.you!.myVote) run(m.id, { type: 'vote', target: pick(round.order.filter((id) => id !== m.id)) });
           else if (round.stage === 'guess' && v.you!.choices.length) run(m.id, { type: 'guess', word: pick(v.you!.choices).id });
         }

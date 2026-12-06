@@ -4,8 +4,14 @@ import type { WordsText } from './text';
 
 export type WordsView = words.WordsRoomView;
 
+/**
+ * A word or topic name in the given language. Bangla is optional per word: without it, this is the English. Use it
+ * wherever a word is shown, never `word[lang]` or `word.bn`.
+ */
+export const wordText = words.wordText;
+
 /** The round's topic in the room's word language, as the server named it (not this phone's copy of the topics). */
-export const topicName = (round: NonNullable<WordsView['round']>, lang: Lang) => round.topicName[lang];
+export const topicName = (round: NonNullable<WordsView['round']>, lang: Lang) => wordText(round.topicName, lang);
 
 /**
  * The big word on the impostor's card, in the room's word language. Kept to one short word so that, from across
@@ -136,11 +142,11 @@ export function WordGrid({
           <li key={word.id} aria-current={isWord || undefined} data-guess={isGuess || undefined} className="min-w-0">
             {onPick ? (
               <button type="button" className={`${cell} active:scale-95`} onClick={() => onPick(i)}>
-                {word[lang]}
+                {wordText(word, lang)}
               </button>
             ) : (
               <div className={cell}>
-                {word[lang]}
+                {wordText(word, lang)}
                 {mark}
               </div>
             )}
@@ -151,27 +157,26 @@ export function WordGrid({
   );
 }
 
-/** The speaking order, with whoever's turn it is lit up and those who have spoken ticked. */
+/**
+ * The speaking order, shuffled when the round was dealt, as a plain numbered list. Nobody's turn is tracked: the
+ * players go round out loud, and the host ends the clues.
+ */
 export function SpeakingOrder({ view, text, big = false }: { view: WordsView; text: WordsText; big?: boolean }) {
   const r = view.round!;
   const nameOf = (id: string) => view.players.find((p) => p.id === id);
-  const current = r.turn ? r.order.indexOf(r.turn) : r.stage === 'clues' ? -1 : r.order.length;
   return (
-    <ol className={`flex flex-wrap ${big ? 'justify-center gap-[1vw]' : 'gap-1.5'}`}>
+    <ol className={`flex flex-wrap ${big ? 'justify-center gap-[0.8vw]' : 'gap-1.5'}`}>
       {r.order.map((id, i) => {
         const p = nameOf(id);
-        const done = r.stage !== 'reveal' && i < current;
-        const now = r.turn === id;
         return (
           <li
             key={id}
-            className={`flex items-center rounded-full font-extrabold ring-2 transition ${big ? 'gap-[0.6vw] px-[1.6vw] py-[0.7vw] text-[2vw]' : 'gap-1 px-3 py-1.5 text-sm'} ${
-              now ? 'bg-sky text-night-950 ring-sky animate-pulse' : done ? 'bg-night-700 text-mist ring-transparent' : 'bg-night-800 ring-white/5'
-            } ${p?.absent ? 'line-through opacity-40' : ''}`}
+            className={`flex items-center rounded-full bg-night-800 font-extrabold ring-2 ring-white/5 ${big ? 'gap-[0.6vw] px-[1.3vw] py-[0.5vw] text-[1.8vw]' : 'gap-1.5 px-3 py-1.5 text-sm'} ${
+              p?.absent ? 'line-through opacity-40' : ''
+            }`}
           >
-            <span className={big ? 'text-[1.4vw] opacity-70' : 'text-xs opacity-70'}>{text.num(i + 1)}</span>
+            <span className={`tabular-nums text-sky ${big ? 'text-[1.4vw]' : 'text-xs'}`}>{text.num(i + 1)}</span>
             {p?.name ?? '?'}
-            {done && ' ✓'}
           </li>
         );
       })}

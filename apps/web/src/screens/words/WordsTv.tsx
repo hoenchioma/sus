@@ -6,7 +6,7 @@ import { inTvApp, unlockAudio, useQuestCues } from '../../lib/audio';
 import { formatClock, useRoom, useSecondsLeft } from '../../lib/room';
 import { useWakeLock } from '../../lib/wakeLock';
 import { FullscreenButton } from '../../components/FullscreenButton';
-import { outcomeOf, Scoreboard, SpeakingOrder, topicName, winnersOf, WordGrid, WordsArt, type WordsView } from './parts';
+import { outcomeOf, Scoreboard, SpeakingOrder, topicName, winnersOf, WordGrid, WordsArt, wordText, type WordsView } from './parts';
 import { wordsTextIn, type WordsText } from './text';
 
 type View = WordsView;
@@ -111,7 +111,6 @@ function Stage({ view, text, clockOffset }: { view: View; text: WordsText; clock
   const r = view.round!;
   const { t } = text;
   const left = useSecondsLeft(view.deadline, clockOffset);
-  const nameOf = (id: string | null) => view.players.find((p) => p.id === id)?.name ?? '?';
   // The grid takes the room from the clues to the guess; the topic gets smaller to make space for it.
   const showGrid = r.stage !== 'reveal';
   return (
@@ -126,10 +125,6 @@ function Stage({ view, text, clockOffset }: { view: View; text: WordsText; clock
           <p className="text-[2vw] text-mist">{t.seen(r.seenCount, r.order.length)}</p>
         </>
       )}
-      {r.stage === 'clues' && r.clueRounds > 1 && (
-        <p className="text-[1.8vw] font-black uppercase tracking-widest text-haze">{t.clueRoundOf(text.num(r.clueRound), text.num(r.clueRounds))}</p>
-      )}
-      {r.stage === 'clues' && <p className="text-[3.4vw] font-black text-sky">🎤 {t.turnOf(nameOf(r.turn))}</p>}
       {r.stage === 'discuss' && (
         <>
           <p className="text-[3vw] font-black">💬 {t.discuss}</p>
@@ -153,9 +148,13 @@ function Stage({ view, text, clockOffset }: { view: View; text: WordsText; clock
           <WordGrid grid={r.grid} lang={view.settings.lang} big />
         </div>
       )}
-      {(r.stage === 'clues' || r.stage === 'reveal' || r.stage === 'discuss') && (
-        <div className="max-w-[60vw]">
-          <div className="mb-[1vw] text-[1.3vw] font-black uppercase tracking-widest text-haze">{t.order}</div>
+      {(r.stage === 'reveal' || r.stage === 'clues') && (
+        <div className="max-w-[62vw]">
+          {r.stage === 'clues' ? (
+            <p className="mb-[1vw] text-[2.6vw] font-black leading-tight text-sky">🎤 {t.goRound(r.clueRounds)}</p>
+          ) : (
+            <div className="mb-[1vw] text-[1.3vw] font-black uppercase tracking-widest text-haze">{t.order}</div>
+          )}
           <SpeakingOrder view={view} text={text} big />
         </div>
       )}
@@ -181,11 +180,11 @@ function Result({ view, text }: { view: View; text: WordsText }) {
           </div>
           <div>
             <div className="text-[1.6vw] font-black uppercase tracking-widest text-haze">{t.wordWas}</div>
-            <div className="text-[4vw] font-black leading-tight text-sun">{res.word[lang]}</div>
+            <div className="text-[4vw] font-black leading-tight text-sun">{wordText(res.word, lang)}</div>
           </div>
           {res.guess !== null && (
             <p className="text-[2vw] font-bold text-mist">
-              {t.theirGuess}: {res.guess[lang]} {res.guessedRight ? '✓' : '✗'}
+              {t.theirGuess}: {wordText(res.guess, lang)} {res.guessedRight ? '✓' : '✗'}
             </p>
           )}
         </div>

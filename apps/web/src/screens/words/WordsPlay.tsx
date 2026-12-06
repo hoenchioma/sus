@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
 import { words } from '@sus/engine';
 import { Button, Card, Chip, HoldButton, Screen, Sheet } from '../../components/ui';
@@ -10,7 +10,7 @@ import { GamePicker } from '../../components/GamePicker';
 import { FullscreenButton } from '../../components/FullscreenButton';
 import { familyLabel, type GameFamily } from '../../config/games';
 import { useWakeLock } from '../../lib/wakeLock';
-import { IMPOSTOR_WORD, LangToggle, outcomeOf, Scoreboard, SpeakingOrder, topicName, winnersOf, WordGrid, WordsArt, type WordsView } from './parts';
+import { IMPOSTOR_WORD, LangToggle, outcomeOf, Scoreboard, SpeakingOrder, topicName, winnersOf, WordGrid, WordsArt, wordText, type WordsView } from './parts';
 import { useWordsText, type WordsText } from './text';
 
 type View = WordsView;
@@ -159,7 +159,7 @@ function Menu({ open, onClose, view, text, send }: { open: boolean; onClose: () 
     <Sheet open={open} onClose={onClose} title={you.isHost ? t.host : '☰'}>
       <div className={`flex flex-col gap-2 ${text.font}`}>
         {you.isHost && inRound && skipStage && (
-          <Button tone="ghost" onClick={() => confirm(`${t.skip[skipStage]}?`) && admin({ kind: 'skip', stage: skipStage, turn: r.turnIndex })}>
+          <Button tone="ghost" onClick={() => confirm(`${t.skip[skipStage]}?`) && admin({ kind: 'skip', stage: skipStage })}>
             ⏭ {t.skip[skipStage]}
           </Button>
         )}
@@ -344,7 +344,7 @@ function Lobby({ view, text, send, switchGame }: { view: View; text: WordsText; 
             </Chip>
             {words.TOPICS.map((topic) => (
               <Chip key={topic.id} active={chosen.includes(topic.id)} onClick={() => toggleTopic(topic.id)}>
-                {topic.name[text.lang]}
+                {wordText(topic.name, text.lang)}
               </Chip>
             ))}
           </Setting>
@@ -380,7 +380,10 @@ function Lobby({ view, text, send, switchGame }: { view: View; text: WordsText; 
 }
 
 /** The big word on your card, in the room's word language: the secret word, or a single word for the impostor. */
-const cardWord = (view: View) => (view.you!.impostor ? IMPOSTOR_WORD : view.you!.word)?.[view.settings.lang] ?? '?';
+const cardWord = (view: View) => {
+  const word = view.you!.impostor ? IMPOSTOR_WORD : view.you!.word;
+  return word ? wordText(word, view.settings.lang) : '?';
+};
 
 /**
  * What your word card says. The impostor's card has exactly the same shape (a small label, one short word in the
@@ -470,15 +473,25 @@ function GridHold({ view, text }: { view: View; text: WordsText }) {
   );
 }
 
+/** How long after the round moves to a new stage the host's skip buttons wait before they work. */
+const SKIP_SETTLE_MS = 700;
+
 function Round({ view, text, send, clockOffset }: { view: View; text: WordsText; send: Send; clockOffset: number }) {
   const you = view.you!;
   const r = view.round!;
   const { t } = text;
   const left = useSecondsLeft(view.deadline, clockOffset);
-  const nameOf = (id: string | null) => view.players.find((p) => p.id === id)?.name ?? '?';
+  // When the round last moved to a new stage. The host's buttons sit in about the same place from one stage to the
+  // next ("Clues done" and then "Start the vote now"), so a double tap's second half could land on the next one.
+  const stageStart = useRef({ stage: r.stage, at: Date.now() });
+  if (stageStart.current.stage !== r.stage) stageStart.current = { stage: r.stage, at: Date.now() };
   const topic = topicName(r, view.settings.lang);
-  // Every skip says which stage (and clue turn) it's for, so one that arrives late does nothing.
-  const skip = (stage: words.WordsStage) => send({ type: 'admin', action: { kind: 'skip', stage, turn: r.turnIndex } });
+  // Every skip says which stage it's for, so a double tap, or one that arrives late, does nothing on the server; and a
+  // tap in the first moment of a stage is taken as the end of a double tap on the last stage's button, and ignored.
+  const skip = (stage: words.WordsStage) => {
+    if (Date.now() - stageStart.current.at < SKIP_SETTLE_MS) return;
+    send({ type: 'admin', action: { kind: 'skip', stage } });
+  };
 
   if (r.stage === 'result') return <Result view={view} text={text} send={send} />;
   if (!you.inRound) {
@@ -494,6 +507,7 @@ function Round({ view, text, send, clockOffset }: { view: View; text: WordsText;
         </Card>
         {r.stage === 'clues' && (
           <Card>
+            <div className="mb-2 font-black">🎤 {t.goRound(r.clueRounds)}</div>
             <SpeakingOrder view={view} text={text} />
           </Card>
         )}
@@ -502,12 +516,11 @@ function Round({ view, text, send, clockOffset }: { view: View; text: WordsText;
   }
   if (r.stage === 'reveal') return <Reveal view={view} text={text} send={send} />;
 
-  const myTurn = r.turn === you.id;
   // A caught impostor picks their guess straight off the grid; everyone else keeps the hold-to-check grid.
   const guessing = r.stage === 'guess' && you.choices.length > 0;
   const pickGuess = (cell: number) => {
     const word = r.grid[cell];
-    if (word && confirm(`${word[view.settings.lang]}?`)) send({ type: 'guess', word: word.id });
+    if (word && confirm(`${wordText(word, view.settings.lang)}?`)) send({ type: 'guess', word: word.id });
   };
   return (
     <>
@@ -515,27 +528,20 @@ function Round({ view, text, send, clockOffset }: { view: View; text: WordsText;
 
       {r.stage === 'clues' && (
         <Card>
-          <div className="text-xs font-black uppercase tracking-widest text-haze">
-            {r.clueRounds > 1 ? t.clueRoundOf(text.num(r.clueRound), text.num(r.clueRounds)) : t.clues}
-          </div>
-          <div className={`mt-2 text-2xl font-black ${myTurn ? 'text-sky' : ''}`}>{myTurn ? `🎤 ${t.yourTurn}` : `🎤 ${t.turnOf(nameOf(r.turn))}`}</div>
-          <p className="mt-1 text-sm text-mist">{myTurn ? t.yourTurnHint : t.order}</p>
+          <div className="text-xs font-black uppercase tracking-widest text-haze">{t.clues}</div>
+          <div className="mt-1 text-xl font-black leading-tight">🎤 {t.goRound(r.clueRounds)}</div>
           <div className="mt-3">
             <SpeakingOrder view={view} text={text} />
           </div>
-          {myTurn && (
-            <Button className="mt-4 h-14 w-full text-lg" onClick={() => send({ type: 'clueDone', turn: r.turnIndex })}>
-              ✓ {t.clueDone}
+          {you.isHost ? (
+            // Sends the stage it's for: a double tap, or a tap that lands after the round has moved on, does nothing.
+            <Button className="mt-4 h-14 w-full text-lg" onClick={() => skip('clues')}>
+              {t.cluesDone(view.settings.discussionSeconds > 0)}
             </Button>
+          ) : (
+            <p className="mt-3 text-sm text-mist">{t.hostMovesOn}</p>
           )}
         </Card>
-      )}
-
-      {r.stage === 'clues' && you.isHost && !myTurn && (
-        // Below the card, not where "Done" was: a host's double tap on their own Done mustn't skip the next speaker.
-        <Button tone="ghost" className="w-full" onClick={() => confirm(`${t.skip.clues}?`) && skip('clues')}>
-          ⏭ {t.skip.clues}
-        </Button>
       )}
 
       {r.stage === 'discuss' && (
@@ -637,11 +643,11 @@ function Result({ view, text, send }: { view: View; text: WordsText; send: Send 
         </div>
         <div>
           <div className="text-xs font-black uppercase tracking-widest text-haze">{t.wordWas}</div>
-          <div className={`mt-1 break-words text-2xl font-black text-sun ${lang === 'bn' ? 'font-bangla' : ''}`}>{res.word[lang]}</div>
+          <div className={`mt-1 break-words text-2xl font-black text-sun ${lang === 'bn' ? 'font-bangla' : ''}`}>{wordText(res.word, lang)}</div>
         </div>
         {res.guess !== null && (
           <div className="col-span-2 text-sm font-bold text-mist">
-            {t.theirGuess}: <span className={lang === 'bn' ? 'font-bangla' : ''}>{res.guess[lang]}</span> {res.guessedRight ? '✓' : '✗'}
+            {t.theirGuess}: <span className={lang === 'bn' ? 'font-bangla' : ''}>{wordText(res.guess, lang)}</span> {res.guessedRight ? '✓' : '✗'}
           </div>
         )}
       </Card>

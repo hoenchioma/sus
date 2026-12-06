@@ -1,5 +1,6 @@
 // The hidden-word game, played on phones. Everyone but one player (the impostor) is shown a secret word from a
-// topic; the impostor only knows the topic. Each player says one clue word out loud, then everyone votes in secret
+// topic; the impostor only knows the topic. Players go round the table saying one clue word each, out loud: the app
+// shows the order but tracks no turns, and the host moves on when everyone has spoken. Then everyone votes in secret
 // for the impostor. A caught impostor gets one guess at the word to escape. Points carry across rounds.
 import { peopleOf, type Env, type Member, type RoomPeople } from '../mafia/online';
 import { TOPICS, topicById, type Word, type WordLang } from './topics';
@@ -19,7 +20,10 @@ export interface WordsSettings {
   topics: string[];
   /** Seconds to talk it over after the clues, or 0 to go straight to the vote. */
   discussionSeconds: number;
-  /** How many times everyone gives a clue before the vote (1–3). Older rooms may not have it: treat as 1. */
+  /**
+   * How many times round the table the players go before the vote (1–3). It's only shown as an instruction; nothing
+   * counts turns. Older rooms may not have it: treat as 1.
+   */
   clueRounds?: number;
 }
 
@@ -33,13 +37,8 @@ export interface WordsRound {
   /** Index into the topic's words. */
   word: number;
   impostor: PlayerId;
-  /** Speaking order for clues. */
+  /** Speaking order for clues, shuffled when the round is dealt. Shown as a list; nobody's turn is tracked. */
   order: PlayerId[];
-  /**
-   * Clue turns taken so far, across all clue rounds: the speaker is `order[turn % order.length]`, and clue round
-   * `floor(turn / order.length) + 1`. It only ever grows, so a command sent for an earlier turn can't match again.
-   */
-  turn: number;
   /** Times round the table, fixed when the round is dealt. */
   clueRounds?: number;
   stage: WordsStage;
@@ -90,8 +89,6 @@ export type WordsCommand =
   | { type: 'configure'; settings: Partial<WordsSettings> }
   | { type: 'start' }
   | { type: 'seen' }
-  /** `turn` is the clue turn it was sent for, so a double tap or a late message can't end the next speaker's turn. */
-  | { type: 'clueDone'; turn: number }
   | { type: 'vote'; target: PlayerId }
   | { type: 'guess'; word: number }
   | { type: 'admin'; action: WordsAdmin };
@@ -100,8 +97,11 @@ export type WordsAdmin =
   | { kind: 'kick'; player: PlayerId }
   | { kind: 'rejoinCode'; player: PlayerId }
   | { kind: 'transferHost'; player: PlayerId }
-  /** Says which stage (and, for clues, which turn) it was sent for; a skip that arrives after that has passed does nothing. */
-  | { kind: 'skip'; stage: WordsStage; turn?: number }
+  /**
+   * Moves the round on from `stage`: also how the host ends the clues. It says which stage it was sent for, so a
+   * double tap, or one that arrives after the round has moved on, does nothing.
+   */
+  | { kind: 'skip'; stage: WordsStage }
   | { kind: 'nextRound' }
   | { kind: 'end' }
   | { kind: 'newGame' };
@@ -214,7 +214,6 @@ function startRound(room: WordsRoom, env: Env): string | null {
     word,
     impostor: players[Math.floor(env.random() * players.length)]!,
     order: shuffle(players, env.random),
-    turn: 0,
     clueRounds: clueRoundsOf(room.settings),
     stage: 'reveal',
     seen: [],
@@ -242,21 +241,11 @@ export function gridOf(r: WordsRound): number[] {
 }
 
 const clueRoundsOf = (settings: WordsSettings) => Math.max(1, Math.min(MAX_CLUE_ROUNDS, Math.round(settings.clueRounds ?? 1)));
-const totalTurns = (r: WordsRound) => r.order.length * (r.clueRounds ?? 1);
-/** Whose clue turn it is, or undefined once every clue round is done. */
-const speakerOf = (r: WordsRound) => (r.turn < totalTurns(r) ? r.order[r.turn % r.order.length] : undefined);
 
-/** Moves past clue turns that belong to players who have left. */
-function settleClues(room: WordsRoom, env: Env) {
-  const r = room.round!;
-  while (r.turn < totalTurns(r) && !isPresent(room, speakerOf(r)!)) r.turn += 1;
-  if (r.turn >= totalTurns(r)) startDiscussion(room, env);
-}
-
-function startClues(room: WordsRoom, env: Env) {
+/** The clues are said out loud, with no turns tracked: the stage lasts until the host ends it. */
+function startClues(room: WordsRoom) {
   room.round!.stage = 'clues';
   cue(room, 'clues');
-  settleClues(room, env);
 }
 
 function startDiscussion(room: WordsRoom, env: Env) {
@@ -336,7 +325,7 @@ export function applyWords(room: WordsRoom, playerId: PlayerId, cmd: WordsComman
         room.hostId = next?.id ?? null;
         room.hostLostAt = null;
       }
-      afterPresenceChange(room, env);
+      afterPresenceChange(room);
       return null;
     }
 
@@ -367,17 +356,7 @@ export function applyWords(room: WordsRoom, playerId: PlayerId, cmd: WordsComman
     case 'seen': {
       if (!r || r.stage !== 'reveal') return null;
       if (!r.seen.includes(playerId)) r.seen.push(playerId);
-      afterPresenceChange(room, env);
-      return null;
-    }
-
-    case 'clueDone': {
-      if (!r || r.stage !== 'clues') return 'Not now';
-      // Sent for a turn that has already ended (a double tap, or the host skipped it): nothing to do.
-      if (cmd.turn !== r.turn) return null;
-      if (speakerOf(r) !== playerId && !isHost) return "It's not your turn";
-      r.turn += 1;
-      settleClues(room, env);
+      afterPresenceChange(room);
       return null;
     }
 
@@ -403,6 +382,10 @@ export function applyWords(room: WordsRoom, playerId: PlayerId, cmd: WordsComman
     case 'admin':
       if (!isHost) return 'Only the host can do that';
       return admin(room, cmd.action, env);
+
+    default:
+      // E.g. a phone still running an older version of the app.
+      return 'Not now';
   }
 }
 
@@ -423,7 +406,7 @@ function admin(room: WordsRoom, action: WordsAdmin, env: Env): string | null {
           if (!room.kicked?.includes(m.id)) room.kicked = [...(room.kicked ?? []), m.id];
         }
       }
-      afterPresenceChange(room, env);
+      afterPresenceChange(room);
       return null;
     }
     case 'rejoinCode': {
@@ -440,14 +423,12 @@ function admin(room: WordsRoom, action: WordsAdmin, env: Env): string | null {
       return null;
     }
     case 'skip':
-      // A skip meant for a stage or clue turn that has already passed (e.g. it crossed with the speaker's own Done)
-      // must not skip the next one too.
-      if (!r || action.stage !== r.stage || (r.stage === 'clues' && action.turn !== r.turn)) return null;
-      if (r.stage === 'reveal') startClues(room, env);
-      else if (r.stage === 'clues') {
-        r.turn += 1;
-        settleClues(room, env);
-      } else if (r.stage === 'discuss') startVote(room);
+      // A skip meant for a stage that has already passed (a double tap, or one sent just as the round moved on) must
+      // not skip the next stage too.
+      if (!r || action.stage !== r.stage) return null;
+      if (r.stage === 'reveal') startClues(room);
+      else if (r.stage === 'clues') startDiscussion(room, env);
+      else if (r.stage === 'discuss') startVote(room);
       else if (r.stage === 'vote') tryCloseVote(room, true);
       else if (r.stage === 'guess') finishRound(room);
       return null;
@@ -472,11 +453,10 @@ function admin(room: WordsRoom, action: WordsAdmin, env: Env): string | null {
   }
 }
 
-function afterPresenceChange(room: WordsRoom, env: Env) {
+function afterPresenceChange(room: WordsRoom) {
   const r = room.round;
   if (room.phase !== 'round' || !r) return;
-  if (r.stage === 'reveal' && present(room).every((m) => !r.order.includes(m.id) || r.seen.includes(m.id))) startClues(room, env);
-  else if (r.stage === 'clues') settleClues(room, env);
+  if (r.stage === 'reveal' && present(room).every((m) => !r.order.includes(m.id) || r.seen.includes(m.id))) startClues(room);
   else if (r.stage === 'vote') tryCloseVote(room);
   else if (r.stage === 'guess' && !isPresent(room, r.impostor)) finishRound(room);
 }
@@ -518,7 +498,7 @@ export function tickWords(room: WordsRoom, env: Env) {
         changed = true;
       }
     }
-    if (changed) afterPresenceChange(room, env);
+    if (changed) afterPresenceChange(room);
   }
   if (room.deadline !== null && env.now >= room.deadline) {
     room.deadline = null;
@@ -572,12 +552,9 @@ export interface WordsRoomView {
     /** All of the topic's words, in this round's grid order: the same for every phone and the TV. */
     grid: WordChoice[];
     stage: WordsStage;
+    /** The speaking order: shown as a plain numbered list, with no current speaker. */
     order: PlayerId[];
-    turn: PlayerId | null;
-    /** Which clue turn it is; `clueDone` and a clue-turn skip send it back. */
-    turnIndex: number;
-    /** Which time round the table this is (from 1), and how many there are. */
-    clueRound: number;
+    /** How many times round the table the clues go, as an instruction to the players. */
     clueRounds: number;
     seenCount: number;
     votesIn: number;
@@ -604,10 +581,15 @@ export interface WordsRoomView {
   tvConnected: boolean;
 }
 
-/** A word as text in both languages, so every phone shows the same thing whatever topics list it was built with. */
+/**
+ * A word as text, so every phone shows the same thing whatever topics list it was built with. Its Bangla is sent only
+ * if it has some; phones show the English in its place (see `wordText`).
+ */
+const asText = (word: Word): Word => (word.bn?.trim() ? { en: word.en, bn: word.bn } : { en: word.en });
+
 function wordAt(topic: string, index: number): Word {
   const word = topicById(topic)?.words[index];
-  return word ? { en: word.en, bn: word.bn } : { en: '?', bn: '?' };
+  return word ? asText(word) : { en: '?' };
 }
 
 export function viewWords(room: WordsRoom, viewer: PlayerId | 'tv'): WordsRoomView {
@@ -644,13 +626,10 @@ export function viewWords(room: WordsRoom, viewer: PlayerId | 'tv'): WordsRoomVi
       ? {
           number: r.number,
           topic: r.topic,
-          topicName: { ...(topicById(r.topic)?.name ?? { en: r.topic, bn: r.topic }) },
+          topicName: asText(topicById(r.topic)?.name ?? { en: r.topic }),
           grid: gridWords,
           stage: r.stage,
           order: r.order,
-          turn: r.stage === 'clues' ? speakerOf(r) ?? null : null,
-          turnIndex: r.turn,
-          clueRound: Math.min(Math.floor(r.turn / r.order.length), (r.clueRounds ?? 1) - 1) + 1,
           clueRounds: r.clueRounds ?? 1,
           seenCount: r.seen.length,
           votesIn: Object.keys(r.votes).length,

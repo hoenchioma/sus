@@ -35,7 +35,6 @@ export interface WordsUi {
   timer: string;
   clueRounds: string;
   clueRoundsHint: string;
-  clueRoundOf: (n: string, of: string) => string;
   off: string;
   secs: (n: number) => string;
   mins: (n: number) => string;
@@ -58,10 +57,12 @@ export interface WordsUi {
   sitOut: string;
 
   clues: string;
-  yourTurn: string;
-  yourTurnHint: string;
-  turnOf: (name: string) => string;
-  clueDone: string;
+  /** Above the speaking order: go round once, or twice, or 3 times. */
+  goRound: (times: number) => string;
+  /** The host's button that ends the clues, and where it goes next. */
+  cluesDone: (toDiscussion: boolean) => string;
+  /** What everyone but the host sees instead of that button. */
+  hostMovesOn: string;
   order: string;
 
   discuss: string;
@@ -133,15 +134,14 @@ const en: WordsUi = {
   allTopics: 'All topics',
   timer: 'Discussion timer',
   clueRounds: 'Clue rounds',
-  clueRoundsHint: 'How many times everyone gives a clue before the vote. More rounds help small groups.',
-  clueRoundOf: (n, of) => `Clue round ${n} of ${of}`,
+  clueRoundsHint: 'How many times round the table before the vote. More rounds help small groups.',
   off: 'Off',
   secs: (n) => `${n}s`,
   mins: (n) => `${n} min`,
   howToPlay: 'How to play',
   rules: [
     "Everyone sees the same secret word, except one impostor who only sees the topic. All of the topic's words are on a grid on every phone.",
-    'In turn, each player says one clue word out loud. Prove you know the word without giving it away.',
+    'Going round in the order shown, each player says one clue word out loud. Prove you know the word without giving it away.',
     'Talk it over, then vote in secret for the impostor. A tie lets the impostor escape.',
     'A caught impostor gets one guess at the word, from the grid, to escape.',
   ],
@@ -160,10 +160,9 @@ const en: WordsUi = {
   sitOut: "You joined mid-round. You'll be dealt in next round.",
 
   clues: 'Clues',
-  yourTurn: 'Your turn',
-  yourTurnHint: 'Say one clue word out loud.',
-  turnOf: (name) => `${name} is giving a clue`,
-  clueDone: 'Done, I said my clue',
+  goRound: (times) => (times === 1 ? 'Go round in this order' : times === 2 ? 'Go round twice in this order' : `Go round ${times} times in this order`),
+  cluesDone: (toDiscussion) => `Clues done → ${toDiscussion ? 'discussion' : 'vote'}`,
+  hostMovesOn: 'One clue word each, out loud. The host moves on when everyone has spoken.',
   order: 'Speaking order',
 
   discuss: 'Talk it over',
@@ -197,7 +196,7 @@ const en: WordsUi = {
 
   skip: {
     reveal: 'Stop waiting and start the clues',
-    clues: 'Skip this turn',
+    clues: 'End the clues now',
     discuss: 'Start the vote now',
     vote: 'Close the vote now',
     guess: 'Skip the guess',
@@ -250,15 +249,14 @@ const bn: WordsUi = {
   allTopics: 'সব বিষয়',
   timer: 'আলোচনার সময়',
   clueRounds: 'সূত্রের পালা',
-  clueRoundsHint: 'ভোটের আগে প্রত্যেকে কতবার সূত্র দেবে। ছোট দলে বেশি পালা ভালো।',
-  clueRoundOf: (n, of) => `সূত্রের পালা ${n}/${of}`,
+  clueRoundsHint: 'ভোটের আগে কতবার ঘুরে সূত্র বলা হবে। ছোট দলে বেশি পালা ভালো।',
   off: 'বন্ধ',
   secs: (n) => `${bd(n)} সেকেন্ড`,
   mins: (n) => `${bd(n)} মিনিট`,
   howToPlay: 'কীভাবে খেলবেন',
   rules: [
     'সবাই একই গোপন শব্দ দেখবেন, শুধু একজন ছদ্মবেশী দেখবেন কেবল বিষয়টা। বিষয়ের সব শব্দ সবার ফোনে একটা ছকে থাকে।',
-    'পালা করে প্রত্যেকে জোরে একটা সূত্র-শব্দ বলবেন। শব্দটা যে জানেন তা বোঝান, কিন্তু ফাঁস করবেন না।',
+    'দেখানো ক্রমে পালা করে প্রত্যেকে জোরে একটা সূত্র-শব্দ বলবেন। শব্দটা যে জানেন তা বোঝান, কিন্তু ফাঁস করবেন না।',
     'আলোচনার পর গোপনে ছদ্মবেশীকে ভোট দিন। ভোট সমান হলে ছদ্মবেশী পালিয়ে যায়।',
     'ধরা পড়া ছদ্মবেশী ছক থেকে শব্দটা একবার আন্দাজ করে পালানোর সুযোগ পায়।',
   ],
@@ -277,10 +275,9 @@ const bn: WordsUi = {
   sitOut: 'আপনি রাউন্ডের মাঝে এসেছেন। পরের রাউন্ড থেকে খেলবেন।',
 
   clues: 'সূত্র',
-  yourTurn: 'আপনার পালা',
-  yourTurnHint: 'জোরে একটা সূত্র-শব্দ বলুন।',
-  turnOf: (name) => `${name} সূত্র বলছেন`,
-  clueDone: 'বলেছি, পরের জন',
+  goRound: (times) => (times === 1 ? 'এই ক্রমে পালা করে বলুন' : times === 2 ? 'এই ক্রমে দুবার ঘুরে বলুন' : `এই ক্রমে ${bd(times)} বার ঘুরে বলুন`),
+  cluesDone: (toDiscussion) => `সূত্র শেষ → ${toDiscussion ? 'আলোচনা' : 'ভোট'}`,
+  hostMovesOn: 'একেকজন জোরে একটা করে সূত্র-শব্দ। সবার বলা হলে হোস্ট এগিয়ে নেবেন।',
   order: 'বলার ক্রম',
 
   discuss: 'আলোচনা করুন',
@@ -314,7 +311,7 @@ const bn: WordsUi = {
 
   skip: {
     reveal: 'অপেক্ষা বাদ দিয়ে সূত্র শুরু',
-    clues: 'এই পালা বাদ দিন',
+    clues: 'এখনই সূত্র শেষ',
     discuss: 'এখনই ভোট শুরু',
     vote: 'এখনই ভোট বন্ধ',
     guess: 'আন্দাজ বাদ দিন',

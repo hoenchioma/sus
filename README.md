@@ -63,7 +63,7 @@ Presets: First game, Classic and Full.
 A hidden-word bluffing game, played on everyone's phone (with an optional TV). For 3–12 players.
 
 1. Each round, the app picks a word from a topic. Everyone sees the word except one player, the impostor, who sees only the topic. All 12 of the topic's words are laid out on a grid that every phone shows the same way (and the TV, larger), so the game works without a TV. Holding the grid on your phone lights up your word; the impostor's phone shows the same held grid with nothing lit, so a glance across the room gives nobody away.
-2. In a random speaking order, each player says one clue word out loud: enough to show they know the word, not enough to give it away. The impostor has to bluff from the others' clues.
+2. Going round in a random speaking order, shown on every phone and the TV, each player says one clue word out loud: enough to show they know the word, not enough to give it away. The impostor has to bluff from the others' clues. The host can have the table go round once, twice or 3 times. The app doesn't track turns: when everyone has spoken, the host taps **Clues done** to move on to the discussion or the vote.
 3. After an optional discussion timer, everyone votes on their phone, in secret, for the impostor. The impostor is caught only if they get the most votes outright; a tie lets them escape.
 4. A caught impostor gets one last chance: tap the word on the grid. The result marks the word, and their guess, on the grid.
 
@@ -73,7 +73,9 @@ A hidden-word bluffing game, played on everyone's phone (with an optional TV). F
 | The impostor is caught but picks the right word | Impostor +1 |
 | The impostor is caught and picks the wrong word | Everyone else +1 |
 
-Rounds repeat with a new word and a new impostor, and the scores carry over until the host ends the game. The host picks the topics, the discussion timer and the language of the words (English or Bangla); each phone can show the rest of the screen in either language. Players who arrive between rounds are dealt in from the next round; a phone that isn't connected when a round starts sits that round out.
+Rounds repeat with a new word and a new impostor, and the scores carry over until the host ends the game. The host picks the topics, how many times round the clues go, the discussion timer and the language of the words (English or Bangla); each phone can show the rest of the screen in either language. Players who arrive between rounds are dealt in from the next round; a phone that isn't connected when a round starts sits that round out.
+
+The topics and their words are in [`packages/engine/src/words/topics.ts`](packages/engine/src/words/topics.ts). Each topic has exactly 12 words, to fill the 3×4 grid. Every word and topic name needs English; Bangla is optional per word, and where a word has none, a game played in Bangla shows the English instead.
 
 ## Development
 
@@ -187,7 +189,7 @@ A debug build can point at `wrangler dev`; from the Android emulator that's `SUS
 
 ## Layout
 
-- `packages/engine` — pure TypeScript game logic: `mafia/` (roles, night resolution, votes, win checks, house rules, balance meter), `quest/` (Polashi/Avalon tables, rounds, knowledge, balance) and `words/` (Bohurupi: topics and word lists in English and Bangla, rounds, votes, scores). A game is a setup plus a list of steps; state is always derived by replaying the steps, which is what makes back/forward editing safe.
+- `packages/engine` — pure TypeScript game logic: `mafia/` (roles, night resolution, votes, win checks, house rules, balance meter), `quest/` (Polashi/Avalon tables, rounds, knowledge, balance) and `words/` (Bohurupi: topics and word lists in English, with optional Bangla, rounds, votes, scores). A game is a setup plus a list of steps; state is always derived by replaying the steps, which is what makes back/forward editing safe.
 - `apps/web` — React + Vite + Tailwind PWA (Mafia, Werewolf, Polashi and Avalon skins in `src/skins/`, Polashi/Avalon screens in `src/screens/quest/`, Bohurupi screens in `src/screens/words/`, SVG character art). The display names of the games live in one file, [`apps/web/src/config/games.ts`](apps/web/src/config/games.ts): edit a name there and every screen picks it up. Routes: `/` (home + Mode 1), `/play/CODE` (player phone), `/tv/CODE` (TV dashboard).
 - `apps/androidtv` — the Android TV app: a small Android wrapper around `/tv` that adds the TV's voice and keeps the screen on.
 - `apps/server` — Cloudflare Worker + `RoomObject` Durable Object. The room logic itself lives in `packages/engine/src/mafia/online.ts`, `packages/engine/src/quest/online.ts` and `packages/engine/src/words/online.ts`; the server only holds sockets, persists the room and sends each client its own view.
