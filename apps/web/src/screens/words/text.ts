@@ -33,6 +33,9 @@ export interface WordsUi {
   topics: string;
   allTopics: string;
   timer: string;
+  clueRounds: string;
+  clueRoundsHint: string;
+  clueRoundOf: (n: string, of: string) => string;
   off: string;
   secs: (n: number) => string;
   mins: (n: number) => string;
@@ -128,6 +131,9 @@ const en: WordsUi = {
   topics: 'Topics',
   allTopics: 'All topics',
   timer: 'Discussion timer',
+  clueRounds: 'Clue rounds',
+  clueRoundsHint: 'How many times everyone gives a clue before the vote. More rounds help small groups.',
+  clueRoundOf: (n, of) => `Clue round ${n} of ${of}`,
   off: 'Off',
   secs: (n) => `${n}s`,
   mins: (n) => `${n} min`,
@@ -242,6 +248,9 @@ const bn: WordsUi = {
   topics: 'বিষয়',
   allTopics: 'সব বিষয়',
   timer: 'আলোচনার সময়',
+  clueRounds: 'সূত্রের পালা',
+  clueRoundsHint: 'ভোটের আগে প্রত্যেকে কতবার সূত্র দেবে। ছোট দলে বেশি পালা ভালো।',
+  clueRoundOf: (n, of) => `সূত্রের পালা ${n}/${of}`,
   off: 'বন্ধ',
   secs: (n) => `${bd(n)} সেকেন্ড`,
   mins: (n) => `${bd(n)} মিনিট`,

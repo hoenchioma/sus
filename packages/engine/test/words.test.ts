@@ -42,6 +42,33 @@ function toVote(r: WordsRoom, run: (id: string, c: words.WordsCommand) => string
 }
 
 describe('word game', () => {
+  it('goes round the table again for each clue round, skipping players who have left', () => {
+    const random = rng(4);
+    let n = 0;
+    const env = (): Env => ({ now: 0, random, id: () => `cr-${++n}` });
+    const r = createWordsRoom('WORD', 0);
+    const members = Array.from({ length: 3 }, (_, i) => joinWords(r, `P${i}`, env()) as Member);
+    const run = (id: string, cmd: words.WordsCommand) => applyWords(r, id, cmd, env());
+    run(members[0]!.id, { type: 'configure', settings: { discussionSeconds: 0, clueRounds: 9 } });
+    expect(r.settings.clueRounds).toBe(3);
+    run(members[0]!.id, { type: 'configure', settings: { clueRounds: 2 } });
+    run(members[0]!.id, { type: 'start' });
+    for (const id of r.round!.order) run(id, { type: 'seen' });
+    const order = [...r.round!.order];
+    const speakers: string[] = [];
+    for (let i = 0; i < 6 && r.round!.stage === 'clues'; i++) {
+      const v = viewWords(r, 'tv').round!;
+      expect(v.clueRound).toBe(Math.floor(i / 3) + 1);
+      expect(v.clueRounds).toBe(2);
+      speakers.push(v.turn!);
+      // A stale "done" for the previous turn changes nothing.
+      if (i > 0) expect(run(v.turn!, { type: 'clueDone', turn: i - 1 })).toBeNull();
+      expect(run(v.turn!, { type: 'clueDone', turn: i })).toBeNull();
+    }
+    expect(speakers).toEqual([...order, ...order]);
+    expect(r.round!.stage).toBe('vote');
+  });
+
   it('has enough words in every topic, in both languages', () => {
     expect(new Set(TOPICS.map((t) => t.id)).size).toBe(TOPICS.length);
     for (const t of TOPICS) {

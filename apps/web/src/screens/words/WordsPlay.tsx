@@ -248,10 +248,11 @@ function Menu({ open, onClose, view, text, send }: { open: boolean; onClose: () 
   );
 }
 
-function Setting({ label, children }: { label: string; children: ReactNode }) {
+function Setting({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <div className="rounded-2xl bg-night-800/70 p-4">
-      <div className="mb-2 font-extrabold">{label}</div>
+      <div className={`font-extrabold ${hint ? '' : 'mb-2'}`}>{label}</div>
+      {hint && <p className="mb-2 text-xs text-mist">{hint}</p>}
       <div className="flex flex-wrap gap-2">{children}</div>
     </div>
   );
@@ -344,6 +345,13 @@ function Lobby({ view, text, send, switchGame }: { view: View; text: WordsText; 
             {words.TOPICS.map((topic) => (
               <Chip key={topic.id} active={chosen.includes(topic.id)} onClick={() => toggleTopic(topic.id)}>
                 {topic.name[text.lang]}
+              </Chip>
+            ))}
+          </Setting>
+          <Setting label={t.clueRounds} hint={t.clueRoundsHint}>
+            {Array.from({ length: words.MAX_CLUE_ROUNDS }, (_, i) => i + 1).map((n) => (
+              <Chip key={n} active={(view.settings.clueRounds ?? 1) === n} onClick={() => configure({ clueRounds: n })}>
+                {text.num(n)}
               </Chip>
             ))}
           </Setting>
@@ -488,7 +496,7 @@ function Round({ view, text, send, clockOffset }: { view: View; text: WordsText;
       {r.stage === 'clues' && (
         <Card>
           <div className="text-xs font-black uppercase tracking-widest text-haze">
-            {t.clues} · {t.topic}: {topic}
+            {r.clueRounds > 1 ? t.clueRoundOf(text.num(r.clueRound), text.num(r.clueRounds)) : t.clues} · {t.topic}: {topic}
           </div>
           <div className={`mt-2 text-2xl font-black ${myTurn ? 'text-sky' : ''}`}>{myTurn ? `🎤 ${t.yourTurn}` : `🎤 ${t.turnOf(nameOf(r.turn))}`}</div>
           <p className="mt-1 text-sm text-mist">{myTurn ? t.yourTurnHint : t.order}</p>

@@ -21,7 +21,11 @@ export interface WordsSettings {
   topics: string[];
   /** Seconds to talk it over after the clues, or 0 to go straight to the vote. */
   discussionSeconds: number;
+  /** How many times everyone gives a clue before the vote (1–3). Older rooms may not have it: treat as 1. */
+  clueRounds?: number;
 }
+
+export const MAX_CLUE_ROUNDS = 3;
 
 export type WordsStage = 'reveal' | 'clues' | 'discuss' | 'vote' | 'guess' | 'result';
 
@@ -33,7 +37,13 @@ export interface WordsRound {
   impostor: PlayerId;
   /** Speaking order for clues. */
   order: PlayerId[];
+  /**
+   * Clue turns taken so far, across all clue rounds: the speaker is `order[turn % order.length]`, and clue round
+   * `floor(turn / order.length) + 1`. It only ever grows, so a command sent for an earlier turn can't match again.
+   */
   turn: number;
+  /** Times round the table, fixed when the round is dealt. */
+  clueRounds?: number;
   stage: WordsStage;
   seen: PlayerId[];
   votes: Record<PlayerId, PlayerId>;
@@ -101,7 +111,7 @@ export function createWordsRoom(code: string, now: number): WordsRoom {
     members: [],
     hostId: null,
     hostLostAt: null,
-    settings: { lang: 'en', topics: [], discussionSeconds: 60 },
+    settings: { lang: 'en', topics: [], discussionSeconds: 60, clueRounds: 1 },
     phase: 'lobby',
     round: null,
     history: [],
@@ -203,6 +213,7 @@ function startRound(room: WordsRoom, env: Env): string | null {
     impostor: players[Math.floor(env.random() * players.length)]!,
     order: shuffle(players, env.random),
     turn: 0,
+    clueRounds: clueRoundsOf(room.settings),
     stage: 'reveal',
     seen: [],
     votes: {},
@@ -217,11 +228,16 @@ function startRound(room: WordsRoom, env: Env): string | null {
   return null;
 }
 
+const clueRoundsOf = (settings: WordsSettings) => Math.max(1, Math.min(MAX_CLUE_ROUNDS, Math.round(settings.clueRounds ?? 1)));
+const totalTurns = (r: WordsRound) => r.order.length * (r.clueRounds ?? 1);
+/** Whose clue turn it is, or undefined once every clue round is done. */
+const speakerOf = (r: WordsRound) => (r.turn < totalTurns(r) ? r.order[r.turn % r.order.length] : undefined);
+
 /** Moves past clue turns that belong to players who have left. */
 function settleClues(room: WordsRoom, env: Env) {
   const r = room.round!;
-  while (r.turn < r.order.length && !isPresent(room, r.order[r.turn]!)) r.turn += 1;
-  if (r.turn >= r.order.length) startDiscussion(room, env);
+  while (r.turn < totalTurns(r) && !isPresent(room, speakerOf(r)!)) r.turn += 1;
+  if (r.turn >= totalTurns(r)) startDiscussion(room, env);
 }
 
 function startClues(room: WordsRoom, env: Env) {
@@ -321,6 +337,7 @@ export function applyWords(room: WordsRoom, playerId: PlayerId, cmd: WordsComman
         room.settings.topics = [...new Set(valid)].slice(0, TOPICS.length);
       }
       if (typeof s.discussionSeconds === 'number') room.settings.discussionSeconds = Math.max(0, Math.min(600, Math.round(s.discussionSeconds)));
+      if (typeof s.clueRounds === 'number' && Number.isFinite(s.clueRounds)) room.settings.clueRounds = clueRoundsOf({ ...room.settings, clueRounds: s.clueRounds });
       return null;
     }
 
@@ -345,7 +362,7 @@ export function applyWords(room: WordsRoom, playerId: PlayerId, cmd: WordsComman
       if (!r || r.stage !== 'clues') return 'Not now';
       // Sent for a turn that has already ended (a double tap, or the host skipped it): nothing to do.
       if (cmd.turn !== r.turn) return null;
-      if (r.order[r.turn] !== playerId && !isHost) return "It's not your turn";
+      if (speakerOf(r) !== playerId && !isHost) return "It's not your turn";
       r.turn += 1;
       settleClues(room, env);
       return null;
@@ -536,6 +553,9 @@ export interface WordsRoomView {
     turn: PlayerId | null;
     /** Which clue turn it is; `clueDone` and a clue-turn skip send it back. */
     turnIndex: number;
+    /** Which time round the table this is (from 1), and how many there are. */
+    clueRound: number;
+    clueRounds: number;
     seenCount: number;
     votesIn: number;
     voters: number;
@@ -596,8 +616,10 @@ export function viewWords(room: WordsRoom, viewer: PlayerId | 'tv'): WordsRoomVi
           topicName: { ...(topicById(r.topic)?.name ?? { en: r.topic, bn: r.topic }) },
           stage: r.stage,
           order: r.order,
-          turn: r.stage === 'clues' ? r.order[r.turn] ?? null : null,
+          turn: r.stage === 'clues' ? speakerOf(r) ?? null : null,
           turnIndex: r.turn,
+          clueRound: Math.min(Math.floor(r.turn / r.order.length), (r.clueRounds ?? 1) - 1) + 1,
+          clueRounds: r.clueRounds ?? 1,
           seenCount: r.seen.length,
           votesIn: Object.keys(r.votes).length,
           voters: present(room).filter((m) => r.order.includes(m.id)).length,

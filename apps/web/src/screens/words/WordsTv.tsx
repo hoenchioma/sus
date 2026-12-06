@@ -124,6 +124,9 @@ function Stage({ view, text, clockOffset }: { view: View; text: WordsText; clock
           <p className="text-[2vw] text-mist">{t.seen(r.seenCount, r.order.length)}</p>
         </>
       )}
+      {r.stage === 'clues' && r.clueRounds > 1 && (
+        <p className="text-[1.8vw] font-black uppercase tracking-widest text-haze">{t.clueRoundOf(text.num(r.clueRound), text.num(r.clueRounds))}</p>
+      )}
       {r.stage === 'clues' && <p className="text-[3.4vw] font-black text-sky">🎤 {t.turnOf(nameOf(r.turn))}</p>}
       {r.stage === 'discuss' && (
         <>
