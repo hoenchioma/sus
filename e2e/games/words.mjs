@@ -8,7 +8,7 @@ import { phone, saveScreens, sleep, tap, visible } from '../lib.mjs';
 
 const NAMES = ['John Doe', 'Jane Alexandra Doe', 'Richard Roe', 'John Q. Public', 'জন ডো', 'Mary Major-Minor'];
 const ROUNDS = 3;
-const TOPICS = ['Fruit', 'Animals'];
+const TOPICS = ['Fruit', 'Jobs'];
 
 const re = {
   hold: /Hold to see your word|আপনার শব্দ দেখতে চেপে ধরুন/,

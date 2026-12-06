@@ -1,4 +1,4 @@
-import { peopleOf, type Env, type Member, type RoomPeople } from '../mafia/online';
+import { handOverHost, newRejoinCode, peopleOf, type Env, type Member, type RoomPeople } from '../mafia/online';
 import { questBalance, type QuestBalance } from './balance';
 import { cardFaces, type QuestSkinId } from './cards';
 import {
@@ -280,8 +280,7 @@ export function applyQuest(room: QuestRoom, playerId: PlayerId, cmd: QuestComman
       }
       if (isHost) {
         const next = room.members.find((m) => m.id === cmd.successor && !m.absent) ?? room.members.find((m) => m.connected && !m.absent && m.id !== playerId);
-        room.hostId = next?.id ?? null;
-        room.hostLostAt = null;
+        handOverHost(room, next, env.now);
         if (next) announce(room, { kind: 'host', hostEvent: 'newHost', name: next.name });
       }
       afterPresenceChange(room, env);
@@ -383,11 +382,11 @@ function admin(room: QuestRoom, action: QuestAdmin, env: Env): string | null {
       return null;
     case 'rejoinCode': {
       for (const [code, id] of Object.entries(room.rejoinCodes)) if (id === action.player) delete room.rejoinCodes[code];
-      room.rejoinCodes[env.id().replace(/[^A-Z0-9]/gi, '').slice(0, 5).toUpperCase()] = action.player;
+      room.rejoinCodes[newRejoinCode(room.rejoinCodes)] = action.player;
       return null;
     }
     case 'transferHost': {
-      const next = room.members.find((m) => m.id === action.player);
+      const next = room.members.find((m) => m.id === action.player && !m.absent);
       if (!next) return null;
       room.hostId = next.id;
       room.hostLostAt = next.connected ? null : env.now;

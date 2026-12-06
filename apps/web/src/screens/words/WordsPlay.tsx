@@ -381,9 +381,18 @@ function Lobby({ view, text, send, switchGame }: { view: View; text: WordsText; 
 
 /** The big word on your card, in the room's word language: the secret word, or a single word for the impostor. */
 const cardWord = (view: View) => {
-  const word = view.you!.impostor ? IMPOSTOR_WORD : view.you!.word;
-  return word ? wordText(word, view.settings.lang) : '?';
+  if (view.you!.impostor) {
+    // Match the script the others' cards are in: with mostly English words (film titles, say), a Bangla "impostor"
+    // would be the only card in Bengali script, visible from across the room.
+    const grid = view.round?.grid ?? [];
+    const mostlyBangla = view.settings.lang === 'bn' && grid.filter((w) => w.bn?.trim()).length * 2 > grid.length;
+    return mostlyBangla ? IMPOSTOR_WORD.bn! : IMPOSTOR_WORD.en;
+  }
+  return view.you!.word ? wordText(view.you!.word, view.settings.lang) : '?';
 };
+
+/** Bengali script needs the Bangla font; pick it from the text itself, since a Bangla room can show English words. */
+const scriptClass = (text: string) => (/[\u0980-\u09FF]/.test(text) ? 'font-bangla' : '');
 
 /**
  * What your word card says. The impostor's card has exactly the same shape (a small label, one short word in the
@@ -398,7 +407,7 @@ function WordFace({ view, text }: { view: View; text: WordsText }) {
       <div className="text-xs font-black uppercase tracking-widest text-mist">
         {text.t.topic}: <span className={lang === 'bn' ? 'font-bangla' : ''}>{topicName(r, lang)}</span>
       </div>
-      <div className={`break-words text-4xl font-black leading-tight text-ink ${lang === 'bn' ? 'font-bangla' : ''}`}>{cardWord(view)}</div>
+      <div className={`break-words text-4xl font-black leading-tight text-ink ${scriptClass(cardWord(view))}`}>{cardWord(view)}</div>
       <p className="text-sm font-bold text-mist">{you.impostor ? text.t.impostorHint : text.t.wordHint}</p>
     </div>
   );
@@ -467,7 +476,7 @@ function GridHold({ view, text }: { view: View; text: WordsText }) {
       </div>
       <WordGrid grid={r.grid} lang={lang} secret={held ? view.you!.wordCell : null} />
       <div className={`mt-2 truncate px-1 text-center text-sm font-bold ${held ? 'text-ink' : 'text-mist'}`}>
-        {held ? <span className={lang === 'bn' ? 'font-bangla' : ''}>{cardWord(view)}</span> : text.t.holdGrid}
+        {held ? <span className={scriptClass(cardWord(view))}>{cardWord(view)}</span> : text.t.holdGrid}
       </div>
     </HoldButton>
   );

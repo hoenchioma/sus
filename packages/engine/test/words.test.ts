@@ -551,3 +551,31 @@ describe('fuzz: word game rooms', () => {
     }
   }, 120_000);
 });
+
+describe('word game: host hand-over and rejoin codes', () => {
+  it("doesn't get stuck when the host leaves to someone whose phone is off", () => {
+    const { r, members, host, run, env, advance } = room(4, 21);
+    const sleeper = members.find((m) => m.id !== host)!;
+    setWordsConnected(r, sleeper.id, false, env().now);
+    expect(run(host, { type: 'leave', successor: sleeper.id })).toBeNull();
+    expect(r.hostId).toBe(sleeper.id);
+    expect(wordsNextAlarm(r)).not.toBeNull();
+    advance(120_000);
+    tickWords(r, env());
+    expect(r.hostId).not.toBe(sleeper.id);
+    expect(members.find((m) => m.id === r.hostId)!.connected).toBe(true);
+  });
+
+  it('makes long, unguessable rejoin codes and refuses an away player as host', () => {
+    const { r, members, host, run, env, advance } = room(4, 22);
+    const away = members.find((m) => m.id !== host)!;
+    run(host, { type: 'admin', action: { kind: 'rejoinCode', player: away.id } });
+    const [code] = Object.keys(r.rejoinCodes);
+    expect(code).toMatch(/^[A-HJ-NP-Z2-9]{8}$/);
+    setWordsConnected(r, away.id, false, env().now);
+    advance(60_000);
+    tickWords(r, env());
+    run(host, { type: 'admin', action: { kind: 'transferHost', player: away.id } });
+    expect(r.hostId).toBe(host);
+  });
+});

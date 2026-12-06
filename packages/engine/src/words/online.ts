@@ -2,7 +2,7 @@
 // topic; the impostor only knows the topic. Players go round the table saying one clue word each, out loud: the app
 // shows the order but tracks no turns, and the host moves on when everyone has spoken. Then everyone votes in secret
 // for the impostor. A caught impostor gets one guess at the word to escape. Points carry across rounds.
-import { peopleOf, type Env, type Member, type RoomPeople } from '../mafia/online';
+import { handOverHost, newRejoinCode, peopleOf, type Env, type Member, type RoomPeople } from '../mafia/online';
 import { TOPICS, topicById, type Word, type WordLang } from './topics';
 
 type PlayerId = string;
@@ -322,8 +322,7 @@ export function applyWords(room: WordsRoom, playerId: PlayerId, cmd: WordsComman
       }
       if (isHost) {
         const next = room.members.find((m) => m.id === cmd.successor && !m.absent) ?? room.members.find((m) => m.connected && !m.absent && m.id !== playerId);
-        room.hostId = next?.id ?? null;
-        room.hostLostAt = null;
+        handOverHost(room, next, env.now);
       }
       afterPresenceChange(room);
       return null;
@@ -410,13 +409,13 @@ function admin(room: WordsRoom, action: WordsAdmin, env: Env): string | null {
       return null;
     }
     case 'rejoinCode': {
-      const code = env.id().replace(/[^A-Z0-9]/gi, '').slice(0, 5).toUpperCase();
+      const code = newRejoinCode(room.rejoinCodes);
       for (const [existing, id] of Object.entries(room.rejoinCodes)) if (id === action.player) delete room.rejoinCodes[existing];
       room.rejoinCodes[code] = action.player;
       return null;
     }
     case 'transferHost': {
-      const next = room.members.find((m) => m.id === action.player);
+      const next = room.members.find((m) => m.id === action.player && !m.absent);
       if (!next) return null;
       room.hostId = next.id;
       room.hostLostAt = next.connected ? null : env.now;
