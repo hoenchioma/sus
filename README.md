@@ -1,6 +1,6 @@
 # Sus
 
-A helper app for in-person social deduction games: Mafia / Werewolf, Polashi / Avalon and Chameleon.
+A helper app for in-person social deduction games: Mafia / Werewolf, Polashi / Avalon, Chameleon and the Murder Mystery party.
 
 - **Mode 1 — Host tracker:** one phone; the host runs the game out loud and the app tracks choices, deaths, votes, and lets you step back and forth.
 - **Mode 2 — Everyone on their phone:** the app runs the game, with an optional TV dashboard.
@@ -77,6 +77,32 @@ Rounds repeat with a new word and a new impostor, and the scores carry over unti
 
 The topics and their words are in [`packages/engine/src/words/topics.ts`](packages/engine/src/words/topics.ts). Each topic has exactly 12 words, to fill the 3×4 grid. Every word and topic name needs English; Bangla is optional per word, and where a word has none, a game played in Bangla shows the English instead.
 
+### Murder Mystery
+
+A murder mystery party for an evening (about 90 minutes), played on everyone's phone with an optional TV. Everyone is a guest at the scene of a murder, and one of them did it. The stories are in English. The game's display name (English "Murder Mystery", Bangla "খুনের রহস্য") is set in the names config, [`apps/web/src/config/games.ts`](apps/web/src/config/games.ts).
+
+1. **Lobby.** The host picks a story. Each story shows its title, tagline, tone (spooky, comic or both) and player range, and whether it fits the people in the room. The host also picks who narrates and a suggested act length.
+2. **Casting.** Players are dealt the story's characters at random; the host can re-roll, or tap two players to swap their parts. A story has *core* characters (always played: the killer and everyone the solution needs) and optional ones that fill seats up to its maximum. Anyone beyond the maximum plays the story's **detective**: no secrets and no goals, they just solve it. Someone who arrives once the story has started joins as a detective too.
+3. **Briefing.** Each phone shows its own character sheet: who they are, their public bio and private backstory, their secrets (each worth 1–3), their goals (1–3 points each), what they know about the others, and a costume idea. Every sheet has the same *hold to read the truth* card: the killer's shows what they really did and what to lie about; everyone else's says they're innocent. Everyone taps Ready.
+4. **Intro and three acts.** Each act begins when the host taps Next; nothing moves on by itself, and the suggested act length (off, or 15–30 minutes) is only a gentle clock on the screens. At the start of each act its narration is read, its public evidence goes on the board, and some phones get private clues and directions. Between them, everyone mingles in character. Phones have tabs for the character sheet, the inbox (private clues and directions, newest first, with new ones marked), the evidence board and the cast list (names, roles and public bios only).
+5. **Accusation.** Everyone secretly picks who they think did it, the killer too, so nobody can tell anything from who's still choosing. The TV shows only how many have picked. Picks can change until the host closes the accusation.
+6. **Goals and secrets.** On their honour, each character ticks the goals they achieved and the secrets that stayed hidden.
+7. **Reveal.** The host steps through the solution one step at a time; then the killer, how and why, and every character's secrets are shown.
+8. **Scores**, then back to the lobby for another story (or another game).
+
+| What | Points |
+|---|---|
+| Accusing the killer | +3 |
+| Each goal achieved | its points (1–3) |
+| Each secret kept | its worth (1–3) |
+| The killer, if fewer than half of the others accused them | +5 |
+
+**Narration.** *The TV reads* (the default): the TV reads each passage aloud in its voice (tap 🔊 on the TV in a browser; the Android TV app speaks without a tap), shows the text and the evidence board, and can read a passage again. Without a TV in the room, the host's phone reads aloud instead (its 🔊 button). *The host reads*: the host's phone shows a script (the passage to read, the new evidence to read out and the story's stage notes) and the host can play a character too (the default) or only narrate. Either way, the host's phone has the Next button and a Script tab, and the host can switch between the two mid-story from the menu.
+
+**People.** A phone that drops or reloads keeps its character, and anything handed out meanwhile is waiting in its inbox. A player the host removes loses their character to nobody: it goes unplayed, and from then on its clues and directions go to their fallbacks (a key clue with nowhere to go goes on the public board). A rejoin code from the host brings them back as the same character. The host can hand over as in the other games.
+
+**Adding a story.** A story is one data file in [`packages/engine/src/mystery/stories/`](packages/engine/src/mystery/stories/), listed in that folder's `index.ts`; no app code changes. The format is described in [`story.ts`](packages/engine/src/mystery/story.ts): characters (core or optional, with a `fallback` for anything sent to an optional one), three acts with narration, host notes and private directions, clues by act (0 is the briefing) sent to `'public'` or to a character, the solution with its reveal steps, and a detective role. The checker in [`check.ts`](packages/engine/src/mystery/check.ts) runs as part of `npm test` and plays each story at every player count in its range: key clues must reach someone and together point only at the killer, suspicion must be spread after acts 1 and 2, and every character gets something new in at least two acts.
+
 ## Development
 
 ```bash
@@ -86,7 +112,7 @@ npm run build        # typecheck + production build
 npm run dev          # web app on http://localhost:5173 (Mode 1 works on its own)
 npm run dev:server   # Mode 2: builds the web app and serves it + rooms on http://localhost:8787
 npm run typecheck    # tsc across engine, web and server
-npm run e2e          # simulated games (Mafia, Polashi, Avalon and the hidden-word game): starts the local Worker and plays full games with bot phones in Chromium
+npm run e2e          # simulated games (Mafia, Polashi, Avalon, the hidden-word game and a murder mystery): starts the local Worker and plays full games with bot phones in Chromium
 ```
 
 For Mode 2 with hot reload, run `npm run dev:server` and `npm run dev` side by side; Vite proxies `/api` to the local Worker.
@@ -189,8 +215,8 @@ A debug build can point at `wrangler dev`; from the Android emulator that's `SUS
 
 ## Layout
 
-- `packages/engine` — pure TypeScript game logic: `mafia/` (roles, night resolution, votes, win checks, house rules, balance meter), `quest/` (Polashi/Avalon tables, rounds, knowledge, balance) and `words/` (the hidden-word game: topics and word lists in English, with optional Bangla, rounds, votes, scores). A game is a setup plus a list of steps; state is always derived by replaying the steps, which is what makes back/forward editing safe.
-- `apps/web` — React + Vite + Tailwind PWA (Mafia, Werewolf, Polashi and Avalon skins in `src/skins/`, Polashi/Avalon screens in `src/screens/quest/`, hidden-word game screens in `src/screens/words/`, SVG character art). The display names of the games live in one file, [`apps/web/src/config/games.ts`](apps/web/src/config/games.ts): edit a name there and every screen picks it up. Routes: `/` (home + Mode 1), `/play/CODE` (player phone), `/tv/CODE` (TV dashboard).
+- `packages/engine` — pure TypeScript game logic: `mafia/` (roles, night resolution, votes, win checks, house rules, balance meter), `quest/` (Polashi/Avalon tables, rounds, knowledge, balance), `words/` (the hidden-word game: topics and word lists in English, with optional Bangla, rounds, votes, scores) and `mystery/` (the murder mystery: the story format, its checker, the stories and the evening). A game is a setup plus a list of steps; state is always derived by replaying the steps, which is what makes back/forward editing safe.
+- `apps/web` — React + Vite + Tailwind PWA (Mafia, Werewolf, Polashi and Avalon skins in `src/skins/`, Polashi/Avalon screens in `src/screens/quest/`, hidden-word game screens in `src/screens/words/`, murder mystery screens in `src/screens/mystery/`, SVG character art). The display names of the games (including "Murder Mystery") live in one file, [`apps/web/src/config/games.ts`](apps/web/src/config/games.ts): edit a name there and every screen picks it up. Routes: `/` (home + Mode 1), `/play/CODE` (player phone), `/tv/CODE` (TV dashboard).
 - `apps/androidtv` — the Android TV app: a small Android wrapper around `/tv` that adds the TV's voice and keeps the screen on.
-- `apps/server` — Cloudflare Worker + `RoomObject` Durable Object. The room logic itself lives in `packages/engine/src/mafia/online.ts`, `packages/engine/src/quest/online.ts` and `packages/engine/src/words/online.ts`; the server only holds sockets, persists the room and sends each client its own view.
+- `apps/server` — Cloudflare Worker + `RoomObject` Durable Object. The room logic itself lives in `packages/engine/src/mafia/online.ts`, `packages/engine/src/quest/online.ts`, `packages/engine/src/words/online.ts` and `packages/engine/src/mystery/online.ts`; the server only holds sockets, persists the room and sends each client its own view.
 - Narration clips go in `apps/web/public/audio/<skin>/<cue>.mp3` (e.g. `wake-mafia.mp3`, `sleep-doctor.mp3`, `night.mp3`, `dawn.mp3`); until they exist the browser's voice reads the lines.

@@ -716,6 +716,8 @@ export interface MysteryRoomView {
   phase: MysteryPhase;
   /** Where the game is, as the host's Next sends it back (see `stageOf`). */
   stage: string;
+  /** Identifies this playthrough, e.g. for a phone to remember which items it has read. */
+  gameId: string | null;
   settings: MysterySettings;
   hostName: string | null;
   players: { id: PlayerId; name: string; connected: boolean; absent: boolean; isHost: boolean; part: CharacterId | null }[];
@@ -857,6 +859,7 @@ export function viewMystery(room: MysteryRoom, viewer: PlayerId | 'tv', library:
     code: room.code,
     phase: room.phase,
     stage: stageOf(room),
+    gameId: started ? room.gameId ?? null : null,
     settings: room.settings,
     hostName: room.hostId ? nameOf(room, room.hostId) : null,
     players: room.members.map((m) => ({

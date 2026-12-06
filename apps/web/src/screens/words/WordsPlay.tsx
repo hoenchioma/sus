@@ -728,7 +728,7 @@ function Over({ view, text, send, switchGame }: { view: View; text: WordsText; s
           <Button className="h-14 text-lg" onClick={() => send({ type: 'admin', action: { kind: 'newGame' } })}>
             {t.newGame}
           </Button>
-          {(['mafia', 'quest'] as const).map((family) => (
+          {(['mafia', 'quest', 'mystery'] as const).map((family) => (
             <Button key={family} tone="ghost" onClick={() => switchGame(family)}>
               {t.playNext(familyLabel(family, text.lang))}
             </Button>
