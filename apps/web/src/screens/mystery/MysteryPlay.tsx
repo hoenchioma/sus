@@ -150,6 +150,8 @@ function Header({ view, send, sound, setSound, hostReads }: { view: View; send: 
           className={`h-10 rounded-full px-3 text-sm font-bold ${sound ? 'bg-sky text-night-950' : 'bg-night-700'}`}
           onClick={() => {
             if (sound) stopSpeaking();
+            // Phones only let a page speak after a tap, so say something now, while there's one.
+            else speakPassage('Narration on.');
             setSound(!sound && unlockAudio() !== undefined);
           }}
         >
@@ -819,9 +821,10 @@ function ItemCard({ item, fresh }: { item: MysteryItem; fresh: boolean }) {
 }
 
 function Inbox({ items, read, markRead }: { items: MysteryItem[]; read: Set<string>; markRead: (ids: string[]) => void }) {
-  // "New" stays on what was unread when the inbox was opened, so it doesn't vanish as you look.
-  const [unreadAtOpen] = useState(() => new Set(items.filter((i) => !read.has(i.id)).map((i) => i.id)));
-  const fresh = (i: MysteryItem) => unreadAtOpen.has(i.id) || !read.has(i.id);
+  // "New" stays on what was unread when the inbox was opened, and on anything arriving while it's open, so it doesn't
+  // vanish as you look.
+  const [atOpen] = useState(() => ({ unread: new Set(items.filter((i) => !read.has(i.id)).map((i) => i.id)), all: new Set(items.map((i) => i.id)) }));
+  const fresh = (i: MysteryItem) => atOpen.unread.has(i.id) || !atOpen.all.has(i.id);
   // Opening the inbox reads everything in it; anything arriving while it's open is read too.
   const ids = items.map((i) => i.id).join('|');
   useEffect(() => {

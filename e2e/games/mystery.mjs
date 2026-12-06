@@ -282,6 +282,12 @@ export async function play(browser, base, artifacts) {
         await host.page.getByRole('heading', { name: `Act 2: ${actTitle}` }).waitFor();
         if (last(host).you.script.notes) await host.page.getByText('Stage notes').waitFor();
         await shot(host.page, 'phone-host-script');
+        if (SHOTS) {
+          await host.page.setViewportSize({ width: 320, height: 700 });
+          await host.page.evaluate(() => window.scrollTo(0, 0));
+          await shot(host.page, 'phone-host-script-320');
+          await host.page.setViewportSize({ width: 390, height: 844 });
+        }
         host.notes = last(host).you.script.notes;
         await host.page.getByRole('button', { name: 'Menu' }).click();
         await host.page.getByRole('button', { name: '📺 The TV' }).click();

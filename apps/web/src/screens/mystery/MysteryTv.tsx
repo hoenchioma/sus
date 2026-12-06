@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import type { mystery } from '@sus/engine';
 import { Button } from '../../components/ui';
-import { inTvApp, unlockAudio } from '../../lib/audio';
+import { inTvApp, speakPassage, unlockAudio } from '../../lib/audio';
 import { formatClock, useRoom } from '../../lib/room';
 import { useWakeLock } from '../../lib/wakeLock';
 import { FullscreenButton } from '../../components/FullscreenButton';
@@ -55,7 +55,14 @@ export function MysteryTv({ code }: { code: string }) {
         </div>
         <div className="flex shrink-0 items-center gap-3">
           {narrates && !sound && (
-            <Button tone="ghost" onClick={() => setSound(unlockAudio() || true)}>
+            <Button
+              tone="ghost"
+              onClick={() => {
+                // A browser only lets a page speak after a tap, so say something now, while there's one.
+                speakPassage('Narration on.');
+                setSound(unlockAudio() || true);
+              }}
+            >
               🔊 Narrate
             </Button>
           )}
