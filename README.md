@@ -1,6 +1,6 @@
 # Sus
 
-A helper app for in-person social deduction games: Mafia / Werewolf, Polashi / Avalon and Bohurupi.
+A helper app for in-person social deduction games: Mafia / Werewolf, Polashi / Avalon and Chameleon.
 
 - **Mode 1 — Host tracker:** one phone; the host runs the game out loud and the app tracks choices, deaths, votes, and lets you step back and forth.
 - **Mode 2 — Everyone on their phone:** the app runs the game, with an optional TV dashboard.
