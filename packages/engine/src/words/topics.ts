@@ -85,22 +85,6 @@ export const TOPICS: Topic[] = [
     ],
   },
   {
-    id: 'food',
-    name: w('Food', 'খাবার'),
-    words: [
-      w('Biryani', 'বিরিয়ানি'), w('Khichuri', 'খিচুড়ি'), w('Fuchka', 'ফুচকা'), w('Pitha', 'পিঠা'), w('Hilsa', 'ইলিশ'), w('Paratha', 'পরোটা'),
-      w('Haleem', 'হালিম'), w('Rosogolla', 'রসগোল্লা'), w('Mishti doi', 'মিষ্টি দই'), w('Shingara', 'সিঙ্গারা'), w('Jhalmuri', 'ঝালমুড়ি'), w('Pizza', 'পিৎজা'),
-    ],
-  },
-  {
-    id: 'animals',
-    name: w('Animals', 'প্রাণী'),
-    words: [
-      w('Tiger', 'বাঘ'), w('Elephant', 'হাতি'), w('Crow', 'কাক'), w('Cow', 'গরু'), w('Cat', 'বিড়াল'), w('Dog', 'কুকুর'),
-      w('Crocodile', 'কুমির'), w('Monkey', 'বানর'), w('Snake', 'সাপ'), w('Goat', 'ছাগল'), w('Owl', 'পেঁচা'), w('Fish', 'মাছ'),
-    ],
-  },
-  {
     id: 'places',
     name: w('Places in town', 'শহরের জায়গা'),
     words: [
@@ -125,14 +109,6 @@ export const TOPICS: Topic[] = [
     ],
   },
   {
-    id: 'home',
-    name: w('Things at home', 'ঘরের জিনিস'),
-    words: [
-      w('Fan', 'পাখা'), w('Bed', 'খাট'), w('Mirror', 'আয়না'), w('Pillow', 'বালিশ'), w('Fridge', 'ফ্রিজ'), w('Television', 'টেলিভিশন'),
-      w('Clock', 'ঘড়ি'), w('Umbrella', 'ছাতা'), w('Broom', 'ঝাড়ু'), w('Kettle', 'কেটলি'), w('Mosquito net', 'মশারি'), w('Pressure cooker', 'প্রেশার কুকার'),
-    ],
-  },
-  {
     id: 'transport',
     name: w('Getting around', 'যানবাহন'),
     words: [
@@ -141,35 +117,11 @@ export const TOPICS: Topic[] = [
     ],
   },
   {
-    id: 'nature',
-    name: w('Nature and weather', 'প্রকৃতি'),
-    words: [
-      w('Rain', 'বৃষ্টি'), w('Storm', 'ঝড়'), w('River', 'নদী'), w('Hill', 'পাহাড়'), w('Sea', 'সমুদ্র'), w('Moon', 'চাঁদ'),
-      w('Rainbow', 'রংধনু'), w('Fog', 'কুয়াশা'), w('Forest', 'বন'), w('Thunder', 'বজ্রপাত'), w('Flood', 'বন্যা'), w('Sun', 'সূর্য'),
-    ],
-  },
-  {
-    id: 'celebrations',
-    name: w('Celebrations', 'উৎসব'),
-    words: [
-      w('Eid', 'ঈদ'), w('Pohela Boishakh', 'পহেলা বৈশাখ'), w('Wedding', 'বিয়ে'), w('Birthday', 'জন্মদিন'), w('Durga Puja', 'দুর্গাপূজা'), w('Christmas', 'বড়দিন'),
-      w('Gaye holud', 'গায়ে হলুদ'), w('Graduation', 'সমাবর্তন'), w('Picnic', 'পিকনিক'), w('Victory Day', 'বিজয় দিবস'), w('Iftar', 'ইফতার'), w('New Year’s Eve', 'থার্টি ফার্স্ট নাইট'),
-    ],
-  },
-  {
     id: 'clothes',
     name: w('Clothes', 'পোশাক'),
     words: [
       w('Saree', 'শাড়ি'), w('Lungi', 'লুঙ্গি'), w('Panjabi', 'পাঞ্জাবি'), w('Jeans', 'জিন্স'), w('Shoes', 'জুতা'), w('Orna', 'ওড়না'),
       w('Cap', 'টুপি'), w('Sweater', 'সোয়েটার'), w('Raincoat', 'রেইনকোট'), w('Sandals', 'স্যান্ডেল'), w('Gloves', 'গ্লাভস'), w('Shirt', 'শার্ট'),
-    ],
-  },
-  {
-    id: 'school',
-    name: w('School', 'পড়াশোনা'),
-    words: [
-      w('Pen', 'কলম'), w('Exam', 'পরীক্ষা'), w('Blackboard', 'ব্ল্যাকবোর্ড'), w('Homework', 'বাড়ির কাজ'), w('Calculator', 'ক্যালকুলেটর'), w('Map', 'মানচিত্র'),
-      w('Dictionary', 'অভিধান'), w('Ruler', 'স্কেল'), w('Uniform', 'ইউনিফর্ম'), w('School bag', 'স্কুলব্যাগ'), w('Eraser', 'রাবার'), w('Report card', 'রিপোর্ট কার্ড'),
     ],
   },
 ];
