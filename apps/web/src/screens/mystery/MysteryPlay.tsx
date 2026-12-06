@@ -761,7 +761,8 @@ function CharacterSheet({ view }: { view: View }) {
           )}
         </div>
       </HoldButton>
-      <Fold title="Who you are" open>
+      {/* Starts folded like the rest: a killer's backstory says what they did, and phones get glanced at. */}
+      <Fold title="Who you are">
         <p className="font-semibold text-ink">{sheet.publicBio}</p>
         <Prose text={sheet.backstory} className="mt-3" />
       </Fold>

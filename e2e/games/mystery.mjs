@@ -161,8 +161,11 @@ export async function play(browser, base, artifacts) {
       if (!sheet) throw new Error(`${p.name} has no character`);
       p.character = sheet.id;
       await p.page.getByRole('heading', { name: sheet.name }).waitFor();
-      if (!(await visible(p.page.getByText(sheet.backstory.split('\n')[0].slice(0, 40)).first()))) throw new Error(`${p.name}'s sheet doesn't show the backstory`);
-      // Secrets fold away; opening them shows them.
+      // The backstory and secrets start folded (a glance at the phone shows nothing); opening them shows them.
+      const backstory = p.page.getByText(sheet.backstory.split('\n')[0].slice(0, 40)).first();
+      if (await visible(backstory)) throw new Error(`${p.name}'s backstory shows before it's unfolded`);
+      await p.page.getByRole('button', { name: /Who you are/ }).click();
+      await backstory.waitFor();
       await p.page.getByRole('button', { name: /Your secrets/ }).click();
       await p.page.getByText(sheet.secrets[0].text.slice(0, 40)).first().waitFor();
       // Everyone's phone has the same hold-to-read card; only the killer's says so.
