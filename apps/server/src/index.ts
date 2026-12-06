@@ -14,6 +14,7 @@ import {
   useRejoinCode,
   viewFor,
   words,
+  mystery,
   type Command,
   type Env as GameEnv,
   type GameRecord,
@@ -22,37 +23,70 @@ import {
 } from '@sus/engine';
 import { isDeviceId, saveRecord, statsReady, uploadsToday, UPLOADS_PER_DAY, type StatsEnv } from './stats';
 
-type AnyRoom = Room | quest.QuestRoom | words.WordsRoom;
-type GameId = 'mafia' | 'quest' | 'words';
+type AnyRoom = Room | quest.QuestRoom | words.WordsRoom | mystery.MysteryRoom;
+type GameId = 'mafia' | 'quest' | 'words' | 'mystery';
+const GAME_IDS: readonly GameId[] = ['mafia', 'quest', 'words', 'mystery'];
 
 const isQuest = (room: AnyRoom): room is quest.QuestRoom => 'kind' in room && room.kind === 'quest';
 const isWords = (room: AnyRoom): room is words.WordsRoom => 'kind' in room && room.kind === 'words';
-const gameOf = (room: AnyRoom): GameId => (isQuest(room) ? 'quest' : isWords(room) ? 'words' : 'mafia');
+const isMystery = (room: AnyRoom): room is mystery.MysteryRoom => 'kind' in room && room.kind === 'mystery';
+const gameOf = (room: AnyRoom): GameId => (isQuest(room) ? 'quest' : isWords(room) ? 'words' : isMystery(room) ? 'mystery' : 'mafia');
+/** Whether a game is between games, so the host can switch: a murder mystery ends on its scores, the others on 'over'. */
+const betweenGames = (room: AnyRoom) => room.phase === 'lobby' || room.phase === (isMystery(room) ? 'scores' : 'over');
 
 /** One interface over every game so the Durable Object stays game-agnostic. */
 const games = {
   join: (room: AnyRoom, name: string, env: GameEnv): Member | string =>
-    isQuest(room) ? quest.joinQuest(room, name, env) : isWords(room) ? words.joinWords(room, name, env) : join(room, name, env),
+    isQuest(room)
+      ? quest.joinQuest(room, name, env)
+      : isWords(room)
+        ? words.joinWords(room, name, env)
+        : isMystery(room)
+          ? mystery.joinMystery(room, name, env)
+          : join(room, name, env),
   rejoin: (room: AnyRoom, code: string, env: GameEnv) =>
-    isQuest(room) ? quest.useQuestRejoinCode(room, code, env) : isWords(room) ? words.useWordsRejoinCode(room, code, env) : useRejoinCode(room, code, env),
+    isQuest(room)
+      ? quest.useQuestRejoinCode(room, code, env)
+      : isWords(room)
+        ? words.useWordsRejoinCode(room, code, env)
+        : isMystery(room)
+          ? mystery.useMysteryRejoinCode(room, code, env)
+          : useRejoinCode(room, code, env),
   connected: (room: AnyRoom, id: string, on: boolean, now: number) =>
-    isQuest(room) ? quest.setQuestConnected(room, id, on, now) : isWords(room) ? words.setWordsConnected(room, id, on, now) : setConnected(room, id, on, now),
+    isQuest(room)
+      ? quest.setQuestConnected(room, id, on, now)
+      : isWords(room)
+        ? words.setWordsConnected(room, id, on, now)
+        : isMystery(room)
+          ? mystery.setMysteryConnected(room, id, on, now)
+          : setConnected(room, id, on, now),
   apply: (room: AnyRoom, id: string, cmd: unknown, env: GameEnv) =>
     isQuest(room)
       ? quest.applyQuest(room, id, cmd as quest.QuestCommand, env)
       : isWords(room)
         ? words.applyWords(room, id, cmd as words.WordsCommand, env)
-        : apply(room, id, cmd as Command, env),
-  tick: (room: AnyRoom, env: GameEnv) => (isQuest(room) ? quest.tickQuest(room, env) : isWords(room) ? words.tickWords(room, env) : tick(room, env)),
-  alarm: (room: AnyRoom) => (isQuest(room) ? quest.questNextAlarm(room) : isWords(room) ? words.wordsNextAlarm(room) : nextAlarm(room)),
+        : isMystery(room)
+          ? mystery.applyMystery(room, id, cmd as mystery.MysteryCommand, env)
+          : apply(room, id, cmd as Command, env),
+  tick: (room: AnyRoom, env: GameEnv) =>
+    isQuest(room) ? quest.tickQuest(room, env) : isWords(room) ? words.tickWords(room, env) : isMystery(room) ? mystery.tickMystery(room, env) : tick(room, env),
+  alarm: (room: AnyRoom) =>
+    isQuest(room) ? quest.questNextAlarm(room) : isWords(room) ? words.wordsNextAlarm(room) : isMystery(room) ? mystery.mysteryNextAlarm(room) : nextAlarm(room),
   view: (room: AnyRoom, viewer: string) =>
-    isQuest(room) ? quest.viewQuest(room, viewer) : isWords(room) ? words.viewWords(room, viewer) : viewFor(room, viewer),
+    isQuest(room)
+      ? quest.viewQuest(room, viewer)
+      : isWords(room)
+        ? words.viewWords(room, viewer)
+        : isMystery(room)
+          ? mystery.viewMystery(room, viewer)
+          : viewFor(room, viewer),
 };
 
 /** A fresh lobby of the given game holding the room's people, or why they don't fit. */
 function roomFor(game: GameId, people: AnyRoom): AnyRoom | string {
   if (game === 'quest') return quest.questRoomWithPeople(people);
   if (game === 'words') return words.wordsRoomWithPeople(people);
+  if (game === 'mystery') return mystery.mysteryRoomWithPeople(people);
   return roomWithPeople(people);
 }
 
@@ -143,8 +177,8 @@ export class RoomObject extends DurableObject<Env> {
   /** The record of a game that has just ended, once per ending (a game can end again after the host undoes a step). */
   private finishedGame(): GameRecord | null {
     const room = this.room!;
-    // Word-game rounds aren't recorded yet.
-    if (isWords(room) || room.phase !== 'over') return null;
+    // Word-game rounds and murder mysteries aren't recorded yet.
+    if (isWords(room) || isMystery(room) || room.phase !== 'over') return null;
     // Changes whenever the ending changes, e.g. a host undoes the last vote and it goes the other way.
     const key = `${room.gameId}:${hashOf(JSON.stringify(room.steps))}`;
     // Rooms recorded before the key above existed hold `gameId:stepCount`; treat those as recorded too.
@@ -256,7 +290,13 @@ export class RoomObject extends DurableObject<Env> {
       if (await this.load()) return json({ error: 'exists' }, 409);
       const { code, game, skin } = (await request.json()) as { code: string; game?: string; skin?: quest.QuestSkinId };
       this.room =
-        game === 'quest' ? quest.createQuestRoom(code, Date.now(), skin) : game === 'words' ? words.createWordsRoom(code, Date.now()) : createRoom(code, Date.now());
+        game === 'quest'
+          ? quest.createQuestRoom(code, Date.now(), skin)
+          : game === 'words'
+            ? words.createWordsRoom(code, Date.now())
+            : game === 'mystery'
+              ? mystery.createMysteryRoom(code, Date.now())
+              : createRoom(code, Date.now());
       await this.save();
       if (this.storageFull) {
         // A brand-new room living only in memory would vanish the moment its last phone dropped.
@@ -362,8 +402,8 @@ export class RoomObject extends DurableObject<Env> {
     if (msg.type === 'switchGame') {
       // One room for the whole evening: the host swaps games between rounds and nobody has to rejoin.
       if (att.playerId !== room.hostId) return fail('Only the host can change the game');
-      if (room.phase !== 'lobby' && room.phase !== 'over') return fail('Finish this game first');
-      if (msg.game !== 'mafia' && msg.game !== 'quest' && msg.game !== 'words') return fail('Unknown game');
+      if (!betweenGames(room)) return fail('Finish this game first');
+      if (!GAME_IDS.includes(msg.game)) return fail('Unknown game');
       if (msg.game === gameOf(room)) return;
       const next = roomFor(msg.game, room);
       if (typeof next === 'string') return fail(next);

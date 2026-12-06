@@ -69,6 +69,9 @@ describe('mystery story checker', () => {
 });
 
 describe('mystery stories', () => {
+  it('have unique ids', () => {
+    expect(new Set(STORIES.map((s) => s.id)).size).toBe(STORIES.length);
+  });
   for (const story of STORIES) {
     it(`${story.id} passes the checker at every player count`, () => {
       expect(checkStory(story)).toEqual([]);
