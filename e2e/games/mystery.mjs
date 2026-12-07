@@ -353,6 +353,7 @@ export async function play(browser, base, artifacts) {
         const out = last(kicked);
         if (out.you.out !== 'kicked' || out.you.sheet || out.you.inbox.length || out.you.part !== 'none') throw new Error(`the kicked phone still has ${JSON.stringify(out.you).slice(0, 200)}`);
         if (await visible(tabButton(kicked.page, 'Inbox'))) throw new Error('the kicked phone has an inbox tab');
+        if (SHOTS) await sleep(800); // Let the card's rise animation finish.
         await shot(kicked.page, 'phone-kicked');
         await tabButton(kicked.page, 'Cast').click();
         await kicked.page.getByText(kickedName).first().waitFor();
