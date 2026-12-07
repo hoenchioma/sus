@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { quest } from '@sus/engine';
 import { QuestArt } from '../../art/QuestArt';
 import { Card, Chip } from '../../components/ui';
@@ -64,6 +64,7 @@ export function ChapterTrack({
   chapter,
   text,
   big = false,
+  onPick,
 }: {
   teams: number[];
   doubleFail: boolean[];
@@ -71,15 +72,19 @@ export function ChapterTrack({
   chapter: number;
   text: QuestText;
   big?: boolean;
+  /** Makes the rounds played so far tappable (to see their votes). */
+  onPick?: (chapter: number) => void;
 }) {
   return (
     <div className="grid grid-cols-5 gap-2">
       {teams.map((size, i) => {
         const result = results[i];
         const current = i + 1 === chapter && !result;
+        const Cell = onPick && (result || current) ? 'button' : 'div';
         return (
-          <div
+          <Cell
             key={i}
+            {...(Cell === 'button' ? { type: 'button' as const, onClick: () => onPick!(i + 1), 'aria-label': `${text.terms.chapter} ${i + 1}` } : {})}
             className={`relative flex aspect-square flex-col items-center justify-center rounded-2xl ring-2 transition ${
               result?.winner === 'good'
                 ? 'bg-village/25 ring-village'
@@ -93,7 +98,7 @@ export function ChapterTrack({
             <span className={`font-black tabular-nums ${big ? 'text-[3vw]' : 'text-2xl'}`}>{text.num(size)}</span>
             {doubleFail[i] && <span className={`font-black text-sun ${big ? 'text-[1.4vw]' : 'text-[10px]'}`}>★ {text.t.twoNeeded}</span>}
             {result && <span className={`absolute -right-1 -top-1 ${big ? 'text-[2vw]' : 'text-lg'}`}>{result.winner === 'good' ? '🛡️' : '🗡️'}</span>}
-          </div>
+          </Cell>
         );
       })}
     </div>
@@ -346,4 +351,86 @@ export function TeamSizes({ players, custom, text, onChange }: { players: number
       </div>
     </div>
   );
+}
+
+export type VoteHistory = { chapter: number; commander: string; team: string[]; approved: boolean; yes: number; no: number; votes: { name: string; approve: boolean }[] | null }[];
+
+/** One round's team votes, in order (each Commander's team and who voted which way), and how the round went. */
+export function RoundVotes({ chapter, history, result, text }: { chapter: number; history: VoteHistory; result?: { winner: quest.Side; betrayals: number }; text: QuestText }) {
+  const { t, terms } = text;
+  const votes = history.filter((v) => v.chapter === chapter);
+  return (
+    <div className="flex flex-col gap-3">
+      {!votes.length && <p className="text-mist">{t.noVotesYet}</p>}
+      {votes.map((v, i) => (
+        <div key={i} className="rounded-2xl bg-night-900/60 p-3">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="font-extrabold">👑 {t.teamOf(v.commander)}</span>
+            <span className={`text-sm font-black ${v.approved ? 'text-village' : 'text-mafia'}`}>{t.tally(v.approved, v.yes, v.no)}</span>
+          </div>
+          <p className="mt-1 text-sm text-mist">{v.team.join(', ')}</p>
+          {v.votes ? (
+            <ul className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
+              {v.votes.map((b) => (
+                <li key={b.name} className="flex items-center gap-1.5 truncate">
+                  <span>{b.approve ? '👍' : '👎'}</span>
+                  <span className="truncate">{b.name}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-2 text-xs text-haze">{t.secretVotes}</p>
+          )}
+        </div>
+      ))}
+      {result && (
+        <p className={`text-center font-black ${result.winner === 'good' ? 'text-village' : 'text-mafia'}`}>
+          {result.winner === 'good' ? `🛡️ ${terms.success}` : `🗡️ ${text.num(result.betrayals)} × ${terms.betrayal}`}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Drag a list's rows by a handle to reorder them. While dragging, the list shows the new order and the row follows
+ * the finger; on release, `onMove(from, to)` is called. Returns the order to show, and props for each row and handle.
+ */
+export function useDragOrder<T>(items: T[], onMove: (from: number, to: number) => void) {
+  const [drag, setDrag] = useState<{ from: number; to: number; dy: number } | null>(null);
+  const start = useRef({ y: 0, step: 0 });
+  const shown = drag ? (() => {
+    const copy = [...items];
+    const [moved] = copy.splice(drag.from, 1);
+    copy.splice(drag.to, 0, moved!);
+    return copy;
+  })() : items;
+  const handle = (i: number) => ({
+    onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
+      const row = e.currentTarget.closest('li');
+      const next = row?.nextElementSibling ?? row?.previousElementSibling;
+      // One row's height plus the gap, measured from the rows themselves.
+      start.current = { y: e.clientY, step: row && next ? Math.abs(next.getBoundingClientRect().top - row.getBoundingClientRect().top) : 48 };
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setDrag({ from: i, to: i, dy: 0 });
+    },
+    onPointerMove: (e: ReactPointerEvent<HTMLElement>) => {
+      if (!drag) return;
+      const dy = e.clientY - start.current.y;
+      const to = Math.max(0, Math.min(items.length - 1, drag.from + Math.round(dy / start.current.step)));
+      setDrag({ ...drag, to, dy });
+    },
+    onPointerUp: () => {
+      if (drag && drag.to !== drag.from) onMove(drag.from, drag.to);
+      setDrag(null);
+    },
+    onPointerCancel: () => setDrag(null),
+    style: { touchAction: 'none' as const, cursor: 'grab' },
+  });
+  // The row being dragged follows the finger, from wherever the new order has put it.
+  const row = (i: number) =>
+    drag && i === drag.to
+      ? { style: { transform: `translateY(${drag.dy - (drag.to - drag.from) * start.current.step}px)`, zIndex: 10, position: 'relative' as const }, 'data-dragging': true }
+      : {};
+  return { shown, handle, row, dragging: drag !== null };
 }

@@ -218,6 +218,36 @@ describe('quest team sizes', () => {
   });
 });
 
+describe('quest seats and vote history', () => {
+  it('moves a player several seats at once, shifting the others', () => {
+    const r = createQuestRoom('SEAT', 0);
+    let n = 0;
+    const env = (): Env => ({ now: 0, random: rng(5), id: () => `s-${++n}` });
+    const members = Array.from({ length: 6 }, (_, i) => joinQuest(r, `P${i}`, env()) as Member);
+    const host = members[0]!.id;
+    expect(applyQuest(r, host, { type: 'seat', player: members[1]!.id, by: 3 }, env())).toBeNull();
+    expect(r.members.map((m) => m.name)).toEqual(['P0', 'P2', 'P3', 'P4', 'P1', 'P5']);
+    expect(applyQuest(r, host, { type: 'seat', player: members[5]!.id, by: -10 }, env())).toBeNull();
+    expect(r.members.map((m) => m.name)).toEqual(['P5', 'P0', 'P2', 'P3', 'P4', 'P1']);
+    expect(applyQuest(r, members[2]!.id, { type: 'seat', player: host, by: 1 }, env())).not.toBeNull();
+  });
+
+  it('shows every team vote so far, with only the counts while votes are secret', () => {
+    for (const secret of [false, true]) {
+      const { r, members, env } = room(5, { rules: { anonymousVotes: secret } });
+      for (const m of members) applyQuest(r, m.id, { type: 'seenRole' }, env());
+      const state = questRoomState(r)!;
+      const team = members.slice(0, quest.teamsFor(5, r.setup!.teams)[0]!).map((m) => m.id);
+      applyQuest(r, state.commander, { type: 'propose', team }, env());
+      members.forEach((m, i) => applyQuest(r, m.id, { type: 'vote', approve: i < 2 }, env()));
+      const history = viewQuest(r, members[0]!.id).board!.history;
+      expect(history).toHaveLength(1);
+      expect(history[0]).toMatchObject({ chapter: 1, approved: false, yes: 2, no: 3 });
+      expect(history[0]!.votes).toEqual(secret ? null : members.map((m, i) => ({ name: m.name, approve: i < 2 })));
+    }
+  });
+});
+
 describe('quest room timers', () => {
   it('gives the host back to the chosen host when their phone returns', () => {
     const { r, members, env, advance } = room(5);

@@ -11,7 +11,7 @@ import { ConnectTv } from '../../components/ConnectTv';
 import { GamePicker } from '../../components/GamePicker';
 import { useWakeLock } from '../../lib/wakeLock';
 import { cardName } from '../../skins/quest';
-import { ChapterTrack, CharacterReveal, LangToggle, QuestSettingsPanel, RejectionTrack, SeatList, TeamSizes, useQuestText, type QuestText } from './parts';
+import { ChapterTrack, CharacterReveal, LangToggle, QuestSettingsPanel, RejectionTrack, RoundVotes, SeatList, TeamSizes, useDragOrder, useQuestText, type QuestText } from './parts';
 import { FullscreenButton } from '../../components/FullscreenButton';
 import { familyLabel, type GameFamily } from '../../config/games';
 
@@ -244,6 +244,8 @@ function Lobby({ view, text, send, switchGame }: { view: View; text: QuestText; 
   const [qr, setQr] = useState('');
   const url = `${location.origin}/play/${view.code}`;
   const n = view.players.length;
+  // The host can drag a player to a new seat by the handle, as well as use the arrows.
+  const seats = useDragOrder(view.players, (from, to) => send({ type: 'seat', player: view.players[from]!.id, by: to - from }));
   useEffect(() => {
     QRCode.toString(url, { type: 'svg', margin: 0, color: { dark: '#eef1ff', light: '#00000000' } }).then(setQr);
   }, [url]);
@@ -270,8 +272,13 @@ function Lobby({ view, text, send, switchGame }: { view: View; text: QuestText; 
           <span>{text.num(n)}</span>
         </div>
         <ol className="flex flex-col gap-1.5">
-          {view.players.map((p, i) => (
-            <li key={p.id} className="flex items-center gap-2 rounded-2xl bg-night-800 px-3 py-2 font-bold">
+          {seats.shown.map((p, i) => (
+            <li key={p.id} {...seats.row(i)} className="flex items-center gap-2 rounded-2xl bg-night-800 px-3 py-2 font-bold data-[dragging]:shadow-[0_10px_30px_-8px_rgba(0,0,0,0.9)] data-[dragging]:ring-1 data-[dragging]:ring-sky/50">
+              {you.isHost && (
+                <span {...seats.handle(i)} role="button" aria-label={`${text.t.dragToMove}: ${p.name}`} className="-ml-1 select-none px-1 text-lg leading-none text-haze">
+                  ⠿
+                </span>
+              )}
               <span className="w-5 text-xs text-haze">{text.num(i + 1)}</span>
               <span className={`h-2 w-2 rounded-full ${p.connected ? 'bg-village' : 'bg-haze'}`} />
               <span className="flex-1">
@@ -392,6 +399,8 @@ function Game({ view, text, send, clockOffset }: { view: View; text: QuestText; 
   const nameOf = (id: string) => view.players.find((p) => p.id === id)?.name ?? '?';
   const [team, setTeam] = useState<string[]>([]);
   const [peek, setPeek] = useState(false);
+  // The round whose team votes are open (tap a round, or Past votes).
+  const [round, setRound] = useState<number | null>(null);
   // How many of your Spy results you've read: a new one waits on screen, behind a hold, until you have. Remembered on
   // the phone (per room, player and game, by the card dealt), so a reload doesn't bring a read one back.
   const spyKey = `sus.spySeen.${view.code}.${you.id}.${you.card ?? ''}`;
@@ -423,12 +432,20 @@ function Game({ view, text, send, clockOffset }: { view: View; text: QuestText; 
   return (
     <>
       <Card className="!p-4">
-        <ChapterTrack teams={b.teams} doubleFail={b.doubleFail} results={b.results} chapter={b.chapter} text={text} />
-        <div className="mt-3 flex items-center justify-between">
+        <ChapterTrack teams={b.teams} doubleFail={b.doubleFail} results={b.results} chapter={b.chapter} text={text} onPick={setRound} />
+        <div className="mt-3 flex items-center justify-between gap-2">
           <RejectionTrack count={b.rejections} text={text} />
           {left !== null && <span className="font-black tabular-nums text-sun">{text.time(left)}</span>}
+          {b.history.length > 0 && (
+            <button type="button" className="rounded-full bg-night-700 px-3 py-1 text-xs font-bold" onClick={() => setRound(b.history.at(-1)!.chapter)}>
+              🗳 {t.pastVotes}
+            </button>
+          )}
         </div>
       </Card>
+      <Sheet open={round !== null} onClose={() => setRound(null)} title={`${terms.chapter} ${text.num(round ?? 0)}`}>
+        {round !== null && <RoundVotes chapter={round} history={b.history} result={b.results[round - 1]} text={text} />}
+      </Sheet>
 
       {spyNew && (
         <Card>

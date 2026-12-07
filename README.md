@@ -58,6 +58,8 @@ Optional rules:
 - **Anonymous votes:** hides who voted for or against each team.
 - **Choosing the first commander:** host's pick or random.
 - **Team sizes:** each round's team size follows the table for the player count; the host can change any of them before dealing (from 1 to the number of players), in the phone lobby or on the one-phone setup screen, or go back to the standard sizes.
+- **Past votes:** tap a round number on the track, or **Past votes**, to see each team proposed in that round, who voted which way, and how the round went (with secret votes, only the counts until the game ends). On phones and in one-phone mode.
+- **Seating:** in the lobby (and the one-phone setup), drag a player by the ⠿ handle to a new seat, or use the ↑↓ arrows.
 
 Presets: First game, Classic and Full.
 

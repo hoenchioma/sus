@@ -3,12 +3,12 @@ import { quest } from '@sus/engine';
 import type { Group } from '../../App';
 import { CardBack } from '../../art/RoleArt';
 import { QuestArt } from '../../art/QuestArt';
-import { Button, Card, Chip, HoldButton, Screen } from '../../components/ui';
+import { Button, Card, Chip, HoldButton, Screen, Sheet } from '../../components/ui';
 import { sayLine } from '../../lib/audio';
 import { useStored } from '../../lib/storage';
 import { useWakeLock } from '../../lib/wakeLock';
 import { cardName, type QuestSkinId } from '../../skins/quest';
-import { ChapterTrack, CharacterReveal, QuestSettingsPanel, RejectionTrack, SeatList, TeamSizes, useQuestText, type QuestText } from './parts';
+import { ChapterTrack, CharacterReveal, QuestSettingsPanel, RejectionTrack, RoundVotes, SeatList, TeamSizes, useDragOrder, useQuestText, type QuestText, type VoteHistory } from './parts';
 import { FullscreenButton } from '../../components/FullscreenButton';
 import { fingerprint, randomId, useReportGame } from '../../lib/stats';
 
@@ -85,13 +85,16 @@ function SetupQuest({
     if (v && !draft.names.includes(v) && n < quest.MAX_QUEST_PLAYERS) setDraft({ ...draft, names: [...draft.names, v] });
     setName('');
   };
-  const move = (i: number, by: number) => {
+  /** Moves a player from seat `from` to seat `to`, shifting the others (the arrows, or dragging by the handle). */
+  const moveTo = (from: number, to: number) => {
+    if (to < 0 || to >= draft.names.length || to === from) return;
     const names = [...draft.names];
-    const j = i + by;
-    if (j < 0 || j >= names.length) return;
-    [names[i], names[j]] = [names[j]!, names[i]!];
+    const [moved] = names.splice(from, 1);
+    names.splice(to, 0, moved!);
     setDraft({ ...draft, names });
   };
+  const move = (i: number, by: number) => moveTo(i, i + by);
+  const seats = useDragOrder(draft.names, moveTo);
 
   return (
     <Screen className={text.font}>
@@ -136,8 +139,11 @@ function SetupQuest({
             </Button>
           </form>
           <ol className="mt-3 flex flex-col gap-1.5">
-            {draft.names.map((p, i) => (
-              <li key={p} className="flex items-center gap-2 rounded-2xl bg-night-800 px-3 py-2 font-bold">
+            {seats.shown.map((p, i) => (
+              <li key={p} {...seats.row(i)} className="flex items-center gap-2 rounded-2xl bg-night-800 px-3 py-2 font-bold data-[dragging]:shadow-[0_10px_30px_-8px_rgba(0,0,0,0.9)] data-[dragging]:ring-1 data-[dragging]:ring-sky/50">
+                <span {...seats.handle(i)} role="button" aria-label={`${t.dragToMove}: ${p}`} className="-ml-1 select-none px-1 text-lg leading-none text-haze">
+                  ⠿
+                </span>
                 <span className="w-5 text-xs text-haze">{text.num(i + 1)}</span>
                 <span className="flex-1">{p}</span>
                 <button className="h-8 w-8 text-mist" aria-label="Move up" onClick={() => move(i, -1)}>↑</button>
@@ -310,6 +316,20 @@ function Board({ saved, setSaved, text, onExit }: { saved: Saved; setSaved: (s: 
   const { t, terms } = text;
   const nameOf = (id: string) => setup.players.find((p) => p.id === id)?.name ?? '?';
   const over = state.phase === 'over';
+  // The round whose team votes are open (tap a round, or Past votes); secret votes show only counts until the end.
+  const [round, setRound] = useState<number | null>(null);
+  const history: VoteHistory = state.votes.map((v) => {
+    const ballots = Object.values(v.votes);
+    return {
+      chapter: v.chapter,
+      commander: nameOf(v.commander),
+      team: v.team.map(nameOf),
+      approved: v.approved,
+      yes: ballots.filter(Boolean).length,
+      no: ballots.filter((x) => !x).length,
+      votes: setup.rules.anonymousVotes && !over ? null : setup.players.map((p) => ({ name: p.name, approve: v.votes[p.id]! })),
+    };
+  });
   const statsId = saved.id ?? `quest-${setup.players[0]?.id}`;
   useReportGame(over ? { family: 'quest', id: statsId, skin: saved.skin, startedAt: saved.startedAt ?? null, setup, steps } : null, over ? `${statsId}:${fingerprint(steps)}` : '', over ? `${statsId}:${steps.length}` : undefined);
 
@@ -348,15 +368,24 @@ function Board({ saved, setSaved, text, onExit }: { saved: Saved; setSaved: (s: 
           results={state.results}
           chapter={state.chapter}
           text={text}
+          onPick={setRound}
         />
-        <div className="mt-3 flex items-center justify-between text-sm font-bold">
+        <div className="mt-3 flex items-center justify-between gap-2 text-sm font-bold">
           <RejectionTrack count={state.rejections} text={text} />
           <span>
             👑 {nameOf(state.commander)}
             {state.spy && ` · 🕵️ ${nameOf(state.spy)}`}
           </span>
+          {history.length > 0 && (
+            <button type="button" className="rounded-full bg-night-700 px-3 py-1 text-xs font-bold" onClick={() => setRound(history.at(-1)!.chapter)}>
+              🗳 {t.pastVotes}
+            </button>
+          )}
         </div>
       </Card>
+      <Sheet open={round !== null} onClose={() => setRound(null)} title={`${terms.chapter} ${text.num(round ?? 0)}`}>
+        {round !== null && <RoundVotes chapter={round} history={history} result={state.results[round - 1]} text={text} />}
+      </Sheet>
 
       <div className="mt-3 flex flex-1 flex-col gap-3" key={steps.length}>
         {state.phase === 'propose' && <Propose setup={setup} state={state} text={text} onCommit={commit} />}

@@ -80,7 +80,8 @@ export type QuestCommand =
   | { type: 'join'; name: string }
   | { type: 'leave'; successor?: PlayerId }
   | { type: 'configure'; settings: Partial<QuestSettings> }
-  | { type: 'seat'; player: PlayerId; by: -1 | 1 }
+  /** Moves a player `by` seats along (negative is up), shifting the others: the ↑↓ buttons and dragging. */
+  | { type: 'seat'; player: PlayerId; by: number }
   | { type: 'start' }
   | { type: 'seenRole' }
   | { type: 'propose'; team: PlayerId[] }
@@ -301,9 +302,10 @@ export function applyQuest(room: QuestRoom, playerId: PlayerId, cmd: QuestComman
     case 'seat': {
       if (!isHost || room.phase !== 'lobby') return 'Only the host can change seats in the lobby';
       const i = room.members.findIndex((m) => m.id === cmd.player);
-      const j = i + cmd.by;
-      if (i < 0 || j < 0 || j >= room.members.length) return null;
-      [room.members[i], room.members[j]] = [room.members[j]!, room.members[i]!];
+      if (i < 0 || !Number.isInteger(cmd.by)) return null;
+      const j = Math.max(0, Math.min(room.members.length - 1, i + cmd.by));
+      const [moved] = room.members.splice(i, 1);
+      room.members.splice(j, 0, moved!);
       return null;
     }
 
@@ -547,6 +549,8 @@ export interface QuestRoomView {
     votesIn: number;
     playsIn: number;
     lastVote: QuestState['votes'][number] | null;
+    /** Every team vote so far, oldest first; with secret votes, only the counts until the game is over. */
+    history: { chapter: number; commander: string; team: string[]; approved: boolean; yes: number; no: number; votes: { name: string; approve: boolean }[] | null }[];
   } | null;
   outcome: { winner: Side | null; reason: QuestState['reason']; guess: string | null; endedByHost: boolean } | null;
   deadline: number | null;
@@ -615,6 +619,18 @@ export function viewQuest(room: QuestRoom, viewer: PlayerId | 'tv'): QuestRoomVi
           lastVote: state.votes.at(-1)
             ? { ...state.votes.at(-1)!, votes: anonymous && !over ? {} : state.votes.at(-1)!.votes }
             : null,
+          history: state.votes.map((v) => {
+            const ballots = Object.values(v.votes);
+            return {
+              chapter: v.chapter,
+              commander: nameOf(room, v.commander),
+              team: v.team.map((id) => nameOf(room, id)),
+              approved: v.approved,
+              yes: ballots.filter(Boolean).length,
+              no: ballots.filter((x) => !x).length,
+              votes: anonymous && !over ? null : setup!.players.map((p) => ({ name: p.name, approve: v.votes[p.id]! })),
+            };
+          }),
         }
       : null;
 
