@@ -1,6 +1,6 @@
 # Sus
 
-A helper app for in-person party games: the social deduction games Mafia / Werewolf, Polashi / Avalon and Chameleon, and the team word game Word Grid.
+A helper app for in-person party games: the social deduction games Mafia / Werewolf, Polashi / Avalon and Chameleon, the team word game Word Grid, and the Murder Mystery party.
 
 - **Mode 1 — Host tracker:** one phone; the host runs the game out loud and the app tracks choices, deaths, votes, and lets you step back and forth.
 - **Mode 2 — Everyone on their phone:** the app runs the game, with an optional TV dashboard.
@@ -14,7 +14,7 @@ Who is in the game:
 - **Kick** (host menu, or the ✕ in the lobby): in a game, out of this game and back for the next one; their phone stays and watches. In the lobby, out of the lobby, free to join again.
 - **Ban:** out of the game or the lobby, and kept out of the room (by name, phone, stats device or saved link) until the host unbans them from the **Banned** list in the host menu.
 - **Leave** is at the top of every menu, and says first what leaving means for that game at that moment. Leaving during a game takes you out of it; coming back to the room, you watch, and you're in the next lobby.
-- Someone who arrives after a game started watches it and is in the next lobby. A player out of a game sees nothing private from it.
+- Someone who arrives after a game started watches it and is in the next lobby (a murder mystery casts them as a detective while there is still a story to solve). A player out of a game sees nothing private from it.
 
 ## Games
 
@@ -113,6 +113,47 @@ The host also picks the word language (English or Bangla) and each team's leader
 
 Who is in a board follows the room rules above, with "board" for "game": a player kicked, banned or leaving mid-board, or arriving mid-board, watches it with no key and can't vote, and (unless banned) plays the next board and is in the next lobby. A leader taken out loses the key, and the host gets a prompt to pick the team's new leader (a leader replaced mid-board has seen the key, so sits out voting until the next board). A guesser taken out stops voting and their votes are dropped. The removal never settles a vote by itself: a choice that now has a majority is settled only when someone votes for it (guessers see "most of the team agrees" with a button to confirm), never by a vote for something else. Between boards, newcomers in vote mode pick a team or the host places them. The word lists are in [`packages/engine/src/grid/wordlists.ts`](packages/engine/src/grid/wordlists.ts): separate English and Bangla lists of short concrete nouns, and words from the last few boards are kept off the next one.
 
+### Murder Mystery
+
+A murder mystery party for an evening (about 90 minutes), played on everyone's phone with an optional TV. Everyone is a guest at the scene of a murder, and one of them did it. The stories are in English. The game's display name (English "Murder Mystery", Bangla "খুনের রহস্য") is set in the names config, [`apps/web/src/config/games.ts`](apps/web/src/config/games.ts).
+
+1. **Lobby.** The host picks a story. Each story shows its title, tagline, tone (spooky, comic or both) and player range, and whether it fits the people in the room. The host also picks who narrates and a suggested act length.
+2. **Casting.** Players are dealt the story's characters at random; the host can re-roll, or tap two players to swap their parts. A story has *core* characters (always played: the killer and everyone the solution needs) and optional ones that fill seats up to its maximum. Anyone beyond the maximum plays the story's **detective**: no secrets and no goals, they just solve it. Someone who arrives while the story is being played (up to the accusation) joins as a detective too; after that, they watch and are in the next story.
+3. **Briefing.** Each phone shows its own character sheet: who they are, their public bio and private backstory, their secrets (each worth 1–3), their goals (1–3 points each), what they know about the others, and a costume idea. Every sheet has the same *hold to read the truth* card: the killer's shows what they really did and what to lie about; everyone else's says they're innocent. Everyone taps Ready.
+4. **Intro and three acts.** Each act begins when the host taps Next; nothing moves on by itself, and the suggested act length (off, or 15–30 minutes) is only a gentle clock on the screens. At the start of each act its narration is read, its public evidence goes on the board, and some phones get private clues and directions. Between them, everyone mingles in character. Phones have tabs for the character sheet, the inbox (private clues and directions, newest first, with new ones marked), the evidence board and the cast list (names, roles and public bios only).
+5. **Accusation.** Everyone secretly picks who they think did it, the killer too, so nobody can tell anything from who's still choosing. The TV shows only how many have picked. Picks can change until the host closes the accusation.
+6. **Goals and secrets.** On their honour, each character ticks the goals they achieved and the secrets that stayed hidden.
+7. **Reveal.** The host steps through the solution one step at a time; then the killer, how and why, and every character's secrets are shown.
+8. **Scores**, then back to the lobby for another story (or another game).
+
+| What | Points |
+|---|---|
+| Accusing the killer | +3 |
+| Each goal achieved | its points (1–3) |
+| Each secret kept | its worth (1–3) |
+| The killer, if fewer than half of the others accused them | +5 |
+
+**Stories.** Each one went through rounds of independent critique (is it solvable but not obvious too early, is suspicion spread at every player count, does it slip into cheese); the critiques are in [`docs/mystery-critiques/`](docs/mystery-critiques/).
+
+| Story | Tone | Players | Setting |
+|---|---|---|---|
+| What the Ice Gives Back | spooky | 6–10 | A chalet below a Swiss glacier in a blizzard, present day |
+| Still Counting | spooky | 6–10 | A sleeping car stranded in the Carpathian snow, 1937 |
+| The Night Call | spooky | 6–10 | An overnight river launch stranded in fog on the Meghna, Bangladesh, present day |
+| The Corrach Light | spooky | 6–9 | A lighthouse holiday let off the west coast of Scotland in a storm, present day |
+| Out of Office | comedic | 6–10 | A start-up's leadership offsite on a rented private island, present day |
+| Half a Marigold | comedic | 8–14 | A gaye holud on a Dhaka rooftop the night before a society wedding, present day |
+| Under Embargo | comedic | 8–14 | A villa above a Riviera film festival the night before a premiere, present day |
+| Live from Skelmer Hall | spooky and comic | 6–10 | A live overnight TV ghost hunt in a Northumberland manor, present day |
+| Hilsa for the Ghost | spooky and comic | 6–10 | A zamindar's mansion in eastern Bengal on a flood night, 1945 |
+| The Late Lady Greywether | spooky and comic | 6–12 | A séance at a charity gala in a Wiltshire country house, 1926 |
+
+**Narration.** *The TV reads* (the default): the TV reads each passage aloud in its voice (tap 🔊 on the TV in a browser; the Android TV app speaks without a tap), shows the text and the evidence board, and can read a passage again. Without a TV in the room, the host's phone reads aloud instead (its 🔊 button). *The host reads*: the host's phone shows a script (the passage to read, the new evidence to read out and the story's stage notes) and the host can play a character too (the default) or only narrate. Either way, the host's phone has the Next button and a Script tab, and the host can switch between the two mid-story from the menu.
+
+**People.** The room rules above apply. A phone that drops or reloads keeps its character, and anything handed out meanwhile is waiting in its inbox; there is no absence timer. The evening waits for an offline player where it needs them (the briefing's Ready, and the counts of who has accused and reported), and the host's Next still moves on. A player kicked, banned or leaving during the story is out of it: their character goes to nobody and is left unplayed, the clues it already had (and those still to come) go to their fallbacks, a key clue with nowhere to go goes on the public board, and they aren't scored. Their phone (a kicked one stays connected; one that left comes back by name) watches the evening with no sheet, inbox or truth card, and they're in the next story. Someone taken out once the reveal has begun keeps their place in its results. With a host who only narrates, whoever takes over as host takes over the narration (in the lobby, the casting is redrawn around them).
+
+**Adding a story.** A story is one data file in [`packages/engine/src/mystery/stories/`](packages/engine/src/mystery/stories/), listed in that folder's `index.ts`; no app code changes. The format is described in [`story.ts`](packages/engine/src/mystery/story.ts): characters (core or optional, with a `fallback` for anything sent to an optional one), three acts with narration, host notes and private directions, clues by act (0 is the briefing) sent to `'public'` or to a character, the solution with its reveal steps, and a detective role. The checker in [`check.ts`](packages/engine/src/mystery/check.ts) runs as part of `npm test` and plays each story at every player count in its range: key clues must reach someone and together point only at the killer, suspicion must be spread after acts 1 and 2, and every character gets something new in at least two acts.
+
 ## Development
 
 ```bash
@@ -122,7 +163,7 @@ npm run build        # typecheck + production build
 npm run dev          # web app on http://localhost:5173 (Mode 1 works on its own)
 npm run dev:server   # Mode 2: builds the web app and serves it + rooms on http://localhost:8787
 npm run typecheck    # tsc across engine, web and server
-npm run e2e          # simulated games (Mafia, Polashi, Avalon, the hidden-word game and Word Grid) plus host hand-over, rejoin-by-name and room (offline, kick, leave, ban) checks: starts the local Worker and plays full games with bot phones in Chromium
+npm run e2e          # simulated games (Mafia, Polashi, Avalon, the hidden-word game, Word Grid and a murder mystery) plus host hand-over, rejoin-by-name and room (offline, kick, leave, ban) checks: starts the local Worker and plays full games with bot phones in Chromium
 ```
 
 For Mode 2 with hot reload, run `npm run dev:server` and `npm run dev` side by side; Vite proxies `/api` to the local Worker.
@@ -225,8 +266,8 @@ A debug build can point at `wrangler dev`; from the Android emulator that's `SUS
 
 ## Layout
 
-- `packages/engine` — pure TypeScript game logic: `mafia/` (roles, night resolution, votes, win checks, house rules, balance meter), `quest/` (Polashi/Avalon tables, rounds, knowledge, balance), `words/` (the hidden-word game: topics and word lists in English, with optional Bangla, rounds, votes, scores) and `grid/` (Word Grid: word lists, boards, turns, votes). A game is a setup plus a list of steps; state is always derived by replaying the steps, which is what makes back/forward editing safe. `core/people.ts` holds what every phone game shares about who is in a room: taking a player out of a game, bans, and who carries into the next lobby.
-- `apps/web` — React + Vite + Tailwind PWA (Mafia, Werewolf, Polashi and Avalon skins in `src/skins/`, Polashi/Avalon screens in `src/screens/quest/`, hidden-word game screens in `src/screens/words/`, Word Grid screens in `src/screens/grid/`, SVG character art; room controls every game shares, from Leave to the host's kick, ban and offline notice, in `src/components/RoomControls.tsx`). The display names of the games live in one file, [`apps/web/src/config/games.ts`](apps/web/src/config/games.ts): edit a name there and every screen picks it up. Routes: `/` (home + Mode 1), `/play/CODE` (player phone), `/tv/CODE` (TV dashboard).
+- `packages/engine` — pure TypeScript game logic: `mafia/` (roles, night resolution, votes, win checks, house rules, balance meter), `quest/` (Polashi/Avalon tables, rounds, knowledge, balance), `words/` (the hidden-word game: topics and word lists in English, with optional Bangla, rounds, votes, scores) `grid/` (Word Grid: word lists, boards, turns, votes) and `mystery/` (the murder mystery: the story format, its checker, the stories and the evening). A game is a setup plus a list of steps; state is always derived by replaying the steps, which is what makes back/forward editing safe. `core/people.ts` holds what every phone game shares about who is in a room: taking a player out of a game, bans, and who carries into the next lobby.
+- `apps/web` — React + Vite + Tailwind PWA (Mafia, Werewolf, Polashi and Avalon skins in `src/skins/`, Polashi/Avalon screens in `src/screens/quest/`, hidden-word game screens in `src/screens/words/`, Word Grid screens in `src/screens/grid/`, murder mystery screens in `src/screens/mystery/`, SVG character art; room controls every game shares, from Leave to the host's kick, ban and offline notice, in `src/components/RoomControls.tsx`). The display names of the games (including "Murder Mystery") live in one file, [`apps/web/src/config/games.ts`](apps/web/src/config/games.ts): edit a name there and every screen picks it up. Routes: `/` (home + Mode 1), `/play/CODE` (player phone), `/tv/CODE` (TV dashboard).
 - `apps/androidtv` — the Android TV app: a small Android wrapper around `/tv` that adds the TV's voice and keeps the screen on.
-- `apps/server` — Cloudflare Worker + `RoomObject` Durable Object. The room logic itself lives in `packages/engine/src/mafia/online.ts`, `packages/engine/src/quest/online.ts`, `packages/engine/src/words/online.ts` and `packages/engine/src/grid/online.ts`; the server only holds sockets, persists the room and sends each client its own view.
+- `apps/server` — Cloudflare Worker + `RoomObject` Durable Object. The room logic itself lives in `packages/engine/src/mafia/online.ts`, `packages/engine/src/quest/online.ts`, `packages/engine/src/words/online.ts`, `packages/engine/src/grid/online.ts` and `packages/engine/src/mystery/online.ts`; the server only holds sockets, persists the room and sends each client its own view.
 - Narration clips go in `apps/web/public/audio/<skin>/<cue>.mp3` (e.g. `wake-mafia.mp3`, `sleep-doctor.mp3`, `night.mp3`, `dawn.mp3`); until they exist the browser's voice reads the lines.

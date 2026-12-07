@@ -9,12 +9,14 @@ import { GAME_FAMILIES } from '../components/GamePicker';
 import { familyLabel, gameName, type GameFamily } from '../config/games';
 import { WordsArt } from './words/parts';
 import { GridArt } from './grid/parts';
+import { MysteryArt } from './mystery/parts';
 
 const BLURBS: Record<GameFamily, string> = {
   mafia: `Run ${gameName('mafia')} & ${gameName('werewolf')} nights without losing track of who did what.`,
   quest: `${gameName('polashi')} and ${gameName('avalon')}: chapters, secret votes and one last guess.`,
   words: `${gameName('words')}: everyone gets the secret word except one impostor. Give a clue, then vote out the bluffer.`,
   grid: `${gameName('grid')}: two teams, 25 words on the TV. Follow your leader's one-word clues to your team's words, and steer clear of the assassin.`,
+  mystery: `${gameName('mystery')}: a party where everyone plays a suspect with secrets. Three acts of clues, then name the killer.`,
 };
 
 export function Home({ canContinue, onContinue, onNew }: { canContinue: boolean; onContinue: () => void; onNew: () => void }) {
@@ -60,6 +62,8 @@ export function Home({ canContinue, onContinue, onNew }: { canContinue: boolean;
           <WordsArt className="mb-2" />
         ) : game === 'grid' ? (
           <GridArt className="mb-4 mt-2" />
+        ) : game === 'mystery' ? (
+          <MysteryArt className="mb-2" />
         ) : (
           <div className="relative mb-2 flex -space-x-6">
             <QuestArt card="siraj" className="h-24 w-24 translate-y-3 animate-float [animation-delay:-2s]" />
@@ -120,8 +124,8 @@ export function Home({ canContinue, onContinue, onNew }: { canContinue: boolean;
           {error && <p className="mt-2 text-sm font-bold text-mafia">{error}</p>}
         </div>
 
-        {game === 'words' ? (
-          <p className="px-4 text-center text-sm text-mist">{gameName('words')} is played on everyone's phone, with an optional TV.</p>
+        {game === 'words' || game === 'mystery' ? (
+          <p className="px-4 text-center text-sm text-mist">{gameName(game)} is played on everyone's phone, with an optional TV.</p>
         ) : game === 'grid' ? (
           <p className="px-4 text-center text-sm text-mist">{gameName('grid')} is played on a TV, with the host's and the two leaders' phones (or everyone's).</p>
         ) : (

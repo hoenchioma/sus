@@ -18,6 +18,7 @@ import {
   viewFor,
   words,
   grid,
+  mystery,
   type Command,
   type Env as GameEnv,
   type GameRecord,
@@ -26,14 +27,17 @@ import {
 } from '@sus/engine';
 import { isDeviceId, saveRecord, statsReady, uploadsToday, UPLOADS_PER_DAY, type StatsEnv } from './stats';
 
-type AnyRoom = Room | quest.QuestRoom | words.WordsRoom | grid.GridRoom;
-type GameId = 'mafia' | 'quest' | 'words' | 'grid';
-const GAME_IDS: GameId[] = ['mafia', 'quest', 'words', 'grid'];
+type AnyRoom = Room | quest.QuestRoom | words.WordsRoom | grid.GridRoom | mystery.MysteryRoom;
+type GameId = 'mafia' | 'quest' | 'words' | 'grid' | 'mystery';
+const GAME_IDS: readonly GameId[] = ['mafia', 'quest', 'words', 'grid', 'mystery'];
 
 const isQuest = (room: AnyRoom): room is quest.QuestRoom => 'kind' in room && room.kind === 'quest';
 const isWords = (room: AnyRoom): room is words.WordsRoom => 'kind' in room && room.kind === 'words';
 const isGrid = (room: AnyRoom): room is grid.GridRoom => 'kind' in room && room.kind === 'grid';
-const gameOf = (room: AnyRoom): GameId => (isQuest(room) ? 'quest' : isWords(room) ? 'words' : isGrid(room) ? 'grid' : 'mafia');
+const isMystery = (room: AnyRoom): room is mystery.MysteryRoom => 'kind' in room && room.kind === 'mystery';
+const gameOf = (room: AnyRoom): GameId => (isQuest(room) ? 'quest' : isWords(room) ? 'words' : isGrid(room) ? 'grid' : isMystery(room) ? 'mystery' : 'mafia');
+/** Whether a game is between games, so the host can switch: a murder mystery ends on its scores, the others on 'over'. */
+const betweenGames = (room: AnyRoom) => room.phase === 'lobby' || room.phase === (isMystery(room) ? 'scores' : 'over');
 
 /** One interface over every game so the Durable Object stays game-agnostic. */
 const games = {
@@ -44,10 +48,12 @@ const games = {
         ? words.joinWords(room, name, env)
         : isGrid(room)
           ? grid.joinGrid(room, name, env)
+        : isMystery(room)
+          ? mystery.joinMystery(room, name, env)
           : join(room, name, env),
   /** In-game players whose phones are offline: the game is waiting for them, and the host is told. */
   offline: (room: AnyRoom) =>
-    isQuest(room) ? quest.questOffline(room) : isWords(room) ? words.wordsOffline(room) : isGrid(room) ? grid.gridOffline(room) : mafiaOffline(room),
+    isQuest(room) ? quest.questOffline(room) : isWords(room) ? words.wordsOffline(room) : isGrid(room) ? grid.gridOffline(room) : isMystery(room) ? mystery.mysteryOffline(room) : mafiaOffline(room),
   connected: (room: AnyRoom, id: string, on: boolean, now: number) =>
     isQuest(room)
       ? quest.setQuestConnected(room, id, on, now)
@@ -55,6 +61,8 @@ const games = {
         ? words.setWordsConnected(room, id, on, now)
         : isGrid(room)
           ? grid.setGridConnected(room, id, on, now)
+        : isMystery(room)
+          ? mystery.setMysteryConnected(room, id, on, now)
           : setConnected(room, id, on, now),
   apply: (room: AnyRoom, id: string, cmd: unknown, env: GameEnv) =>
     isQuest(room)
@@ -63,11 +71,13 @@ const games = {
         ? words.applyWords(room, id, cmd as words.WordsCommand, env)
         : isGrid(room)
           ? grid.applyGrid(room, id, cmd as grid.GridCommand, env)
+        : isMystery(room)
+          ? mystery.applyMystery(room, id, cmd as mystery.MysteryCommand, env)
           : apply(room, id, cmd as Command, env),
   tick: (room: AnyRoom, env: GameEnv) =>
-    isQuest(room) ? quest.tickQuest(room, env) : isWords(room) ? words.tickWords(room, env) : isGrid(room) ? grid.tickGrid(room, env) : tick(room, env),
+    isQuest(room) ? quest.tickQuest(room, env) : isWords(room) ? words.tickWords(room, env) : isGrid(room) ? grid.tickGrid(room, env) : isMystery(room) ? mystery.tickMystery(room, env) : tick(room, env),
   alarm: (room: AnyRoom) =>
-    isQuest(room) ? quest.questNextAlarm(room) : isWords(room) ? words.wordsNextAlarm(room) : isGrid(room) ? grid.gridNextAlarm(room) : nextAlarm(room),
+    isQuest(room) ? quest.questNextAlarm(room) : isWords(room) ? words.wordsNextAlarm(room) : isGrid(room) ? grid.gridNextAlarm(room) : isMystery(room) ? mystery.mysteryNextAlarm(room) : nextAlarm(room),
   view: (room: AnyRoom, viewer: string) =>
     isQuest(room)
       ? quest.viewQuest(room, viewer)
@@ -75,6 +85,8 @@ const games = {
         ? words.viewWords(room, viewer)
         : isGrid(room)
           ? grid.viewGrid(room, viewer)
+        : isMystery(room)
+          ? mystery.viewMystery(room, viewer)
           : viewFor(room, viewer),
 };
 
@@ -83,6 +95,7 @@ function roomFor(game: GameId, people: AnyRoom): AnyRoom | string {
   if (game === 'quest') return quest.questRoomWithPeople(people);
   if (game === 'words') return words.wordsRoomWithPeople(people);
   if (game === 'grid') return grid.gridRoomWithPeople(people);
+  if (game === 'mystery') return mystery.mysteryRoomWithPeople(people);
   return roomWithPeople(people);
 }
 
@@ -184,8 +197,8 @@ export class RoomObject extends DurableObject<Env> {
   /** The record of a game that has just ended, once per ending (a game can end again after the host undoes a step). */
   private finishedGame(): GameRecord | null {
     const room = this.room!;
-    // Word-game rounds and grid boards aren't recorded.
-    if (isWords(room) || isGrid(room) || room.phase !== 'over') return null;
+    // Word-game rounds, grid boards and murder mysteries aren't recorded.
+    if (isWords(room) || isGrid(room) || isMystery(room) || room.phase !== 'over') return null;
     // Changes whenever the ending changes, e.g. a host undoes the last vote and it goes the other way.
     const key = `${room.gameId}:${hashOf(JSON.stringify(room.steps))}`;
     // Rooms recorded before the key above existed hold `gameId:stepCount`; treat those as recorded too.
@@ -368,6 +381,8 @@ export class RoomObject extends DurableObject<Env> {
             ? words.createWordsRoom(code, Date.now())
             : game === 'grid'
               ? grid.createGridRoom(code, Date.now())
+            : game === 'mystery'
+              ? mystery.createMysteryRoom(code, Date.now())
               : createRoom(code, Date.now());
       await this.save();
       if (this.storageFull) {
@@ -537,7 +552,7 @@ export class RoomObject extends DurableObject<Env> {
     if (msg.type === 'switchGame') {
       // One room for the whole evening: the host swaps games between rounds and nobody has to rejoin.
       if (att.playerId !== room.hostId) return fail('Only the host can change the game');
-      if (room.phase !== 'lobby' && room.phase !== 'over') return fail('Finish this game first');
+      if (!betweenGames(room)) return fail('Finish this game first');
       if (!GAME_IDS.includes(msg.game)) return fail('Unknown game');
       if (msg.game === gameOf(room)) return;
       const next = roomFor(msg.game, room);

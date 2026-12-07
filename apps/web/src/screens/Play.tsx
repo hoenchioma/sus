@@ -859,7 +859,7 @@ function Over({ view, skin, send, switchGame }: { view: RoomView; skin: Skin; se
           <Button className="h-14 text-lg" onClick={() => send({ type: 'admin', action: { kind: 'rematch' } })}>
             Play again with this room
           </Button>
-          {(['quest', 'words', 'grid'] as const).map((family) => (
+          {(['quest', 'words', 'grid', 'mystery'] as const).map((family) => (
             <Button key={family} tone="ghost" onClick={() => switchGame(family)}>
               Play {familyLabel(family)} next
             </Button>
