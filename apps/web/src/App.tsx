@@ -15,6 +15,8 @@ import { QuestTv } from './screens/quest/QuestTv';
 import { QuestLocal } from './screens/quest/QuestLocal';
 import { WordsPlay } from './screens/words/WordsPlay';
 import { WordsTv } from './screens/words/WordsTv';
+import { GridPlay } from './screens/grid/GridPlay';
+import { GridTv } from './screens/grid/GridTv';
 import type { GameFamily } from './config/games';
 import { formatClock, QuotaError, roomGame } from './lib/room';
 import { QuotaNotice } from './components/Quota';
@@ -121,6 +123,7 @@ function RoomGate({ code, tv }: { code: string; tv: boolean }) {
   if (game === undefined) return null;
   if (game === 'quest') return tv ? <QuestTv code={code} /> : <QuestPlay code={code} />;
   if (game === 'words') return tv ? <WordsTv code={code} /> : <WordsPlay code={code} />;
+  if (game === 'grid') return tv ? <GridTv code={code} /> : <GridPlay code={code} />;
   return tv ? <Tv code={code} /> : <Play code={code} />;
 }
 
