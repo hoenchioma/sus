@@ -53,7 +53,9 @@ async function roomInfo(base, code) {
 }
 
 export async function play(browser, base, artifacts) {
-  const since = new Date(Date.now() - 1000).toISOString();
+  // Games that end from here on (the test before this one may have ended one a moment ago: not counted). The server
+  // runs on this machine, so the clocks agree.
+  const since = new Date().toISOString();
   const notes = [];
   const local = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(base);
 
