@@ -1,9 +1,12 @@
 import { devices } from 'playwright';
 import { mkdirSync } from 'node:fs';
 
-/** A phone-sized browser page that collects uncaught page errors. `lang` presets the Polashi/Avalon language. */
-export async function phone(browser, errors, lang = 'en') {
-  const ctx = await browser.newContext({ ...devices['iPhone 13'] });
+/**
+ * A phone-sized browser page that collects uncaught page errors. `lang` presets the Polashi/Avalon language;
+ * `options` overrides the context's, e.g. `{ deviceScaleFactor: 2 }`.
+ */
+export async function phone(browser, errors, lang = 'en', options = {}) {
+  const ctx = await browser.newContext({ ...devices['iPhone 13'], ...options });
   await ctx.addInitScript((l) => {
     localStorage.setItem('sus.lang', JSON.stringify(l));
     // Keeps these games out of the stats.

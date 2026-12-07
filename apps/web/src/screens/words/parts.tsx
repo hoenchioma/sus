@@ -60,8 +60,8 @@ export function WordsArt({ className = '', big = false }: { className?: string; 
   );
 }
 
-/** The phone's interface language, shared with Polashi. */
-export function LangToggle({ text }: { text: WordsText }) {
+/** The phone's interface language, shared with Polashi and the other word game. */
+export function LangToggle({ text }: { text: Pick<WordsText, 'lang' | 'setLang'> }) {
   return (
     <div className="flex gap-1 rounded-full bg-night-800 p-1">
       {(['bn', 'en'] as const).map((l) => (

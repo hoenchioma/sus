@@ -102,6 +102,12 @@ const QUEST_SOUNDS: Record<string, keyof typeof SOUNDS> = {
   guess: 'night',
   impostorWins: 'win',
   groupWins: 'win',
+  // The grid game's cues.
+  'turn:a': 'morning',
+  'turn:b': 'morning',
+  assassin: 'death',
+  'win:a': 'win',
+  'win:b': 'win',
 };
 
 function speakIn(text: string, lang: 'en' | 'bn') {

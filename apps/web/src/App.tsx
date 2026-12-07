@@ -16,6 +16,8 @@ import { QuestTv } from './screens/quest/QuestTv';
 import { QuestLocal } from './screens/quest/QuestLocal';
 import { WordsPlay } from './screens/words/WordsPlay';
 import { WordsTv } from './screens/words/WordsTv';
+import { GridPlay } from './screens/grid/GridPlay';
+import { GridTv } from './screens/grid/GridTv';
 import type { GameFamily } from './config/games';
 import { formatClock, QuotaError, roomGame } from './lib/room';
 import { QuotaNotice } from './components/Quota';
@@ -120,10 +122,21 @@ function RoomGate({ code, tv }: { code: string; tv: boolean }) {
     );
   }
   if (game === undefined) return null;
-  if (tv) return game === 'quest' ? <QuestTv code={code} /> : game === 'words' ? <WordsTv code={code} /> : <Tv code={code} />;
+  if (tv) {
+    if (game === 'quest') return <QuestTv code={code} />;
+    if (game === 'words') return <WordsTv code={code} />;
+    if (game === 'grid') return <GridTv code={code} />;
+    if (game === 'mafia' || game === null) return <Tv code={code} />;
+    // A game this version of the app doesn't know yet (it was added since this copy was loaded): ask for a reload.
+    return <UpdateNotice />;
+  }
+  const screen =
+    game === 'quest' ? <QuestPlay code={code} /> : game === 'words' ? <WordsPlay code={code} /> : game === 'grid' ? <GridPlay code={code} /> : game === 'mafia' || game === null ? <Play code={code} /> : null;
+  // A game this version of the app doesn't know yet (it was added since this copy was loaded): ask for a reload.
+  if (!screen) return <UpdateNotice />;
   return (
     <>
-      {game === 'quest' ? <QuestPlay code={code} /> : game === 'words' ? <WordsPlay code={code} /> : <Play code={code} />}
+      {screen}
       <RoomNotices />
     </>
   );
@@ -198,5 +211,19 @@ function LocalApp() {
       <Sky />
       {content}
     </>
+  );
+}
+
+function UpdateNotice() {
+  return (
+    <div className="grid min-h-dvh place-items-center p-6 text-center">
+      <div>
+        <h1 className="text-2xl font-black">This room is playing a game this copy of the app doesn't have yet</h1>
+        <p className="mt-2 font-bangla text-mist">এই রুমের খেলাটি আপনার অ্যাপে এখনো নেই। আপডেট করতে আবার লোড করুন।</p>
+        <button className="mt-6 rounded-2xl bg-sky px-6 py-3 font-black text-night-950" onClick={() => location.reload()}>
+          Reload · আবার লোড করুন
+        </button>
+      </div>
+    </div>
   );
 }

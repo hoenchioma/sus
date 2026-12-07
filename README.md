@@ -1,6 +1,6 @@
 # Sus
 
-A helper app for in-person social deduction games: Mafia / Werewolf, Polashi / Avalon and Chameleon.
+A helper app for in-person party games: the social deduction games Mafia / Werewolf, Polashi / Avalon and Chameleon, and the team word game Word Grid.
 
 - **Mode 1 — Host tracker:** one phone; the host runs the game out loud and the app tracks choices, deaths, votes, and lets you step back and forth.
 - **Mode 2 — Everyone on their phone:** the app runs the game, with an optional TV dashboard.
@@ -93,6 +93,26 @@ Rounds repeat with a new word and a new impostor, and the scores carry over unti
 
 The topics and their words are in [`packages/engine/src/words/topics.ts`](packages/engine/src/words/topics.ts). Each topic has exactly 12 words, to fill the 3×4 grid. Every word and topic name needs English; Bangla is optional per word, and where a word has none, a game played in Bangla shows the English instead.
 
+### Word Grid
+
+A team word game for 4+ players, played mainly on the TV (Bangla: শব্দের ছক). 25 words are laid out 5×5. Two teams, Gold (সোনালি) and Purple (বেগুনি), each have a leader. The team that starts (picked at random) has 9 words, the other 8; 7 are bystanders and 1 is the assassin.
+
+| Role | Team | Power |
+|---|---|---|
+| **Leader** (দলনেতা) | Gold or Purple | Sees which words are whose on their phone (and can hide the colours). On their team's turn, says a one-word clue and a number out loud; typing it shows it on the TV and limits the team to number + 1 guesses. |
+| **Guesser** | Gold or Purple | Calls out (or votes for) words to reveal. Their own word: keep going. A bystander or the other team's word (which counts for them): the turn ends. |
+| **Assassin** (ঘাতক) | Neither | Not a player: the one word that loses the game at once for the team that reveals it. |
+
+A team wins once all its words are revealed, even on the other team's turn. After at least one guess the team can end its turn; the host can always end it. Untyped clues have no limit.
+
+Two modes, picked by the host in the lobby:
+- **Host picks** (default): the host taps the word the guessing team calls out, with a confirm step, plus End turn. Only the host and the two leaders need a phone; anyone else who joins sees the plain grid.
+- **Everyone votes:** everyone joins a team (on their own, or the host shuffles). Guessers tap words to vote; votes show live on teammates' phones and as markers on the TV. A word is revealed, or the turn ends, when a strict majority of the team's guessers in the board agree. A guesser whose phone is offline still counts, so the vote waits for them (the host can take them out, or reveal directly); a phone dropping never settles a vote. The host can still reveal a word or end the turn directly.
+
+The host also picks the word language (English or Bangla) and each team's leader (and can swap a leader mid-board, e.g. when a phone dies). Teams change between boards. Only current leaders' phones are ever sent the colours of hidden words; the TV shows the whole key once the board is over.
+
+Who is in a board follows the room rules above, with "board" for "game": a player kicked, banned or leaving mid-board, or arriving mid-board, watches it with no key and can't vote, and (unless banned) plays the next board and is in the next lobby. A leader taken out loses the key, and the host gets a prompt to pick the team's new leader (a leader replaced mid-board has seen the key, so sits out voting until the next board). A guesser taken out stops voting and their votes are dropped. The removal never settles a vote by itself: a choice that now has a majority is settled only when someone votes for it (guessers see "most of the team agrees" with a button to confirm), never by a vote for something else. Between boards, newcomers in vote mode pick a team or the host places them. The word lists are in [`packages/engine/src/grid/wordlists.ts`](packages/engine/src/grid/wordlists.ts): separate English and Bangla lists of short concrete nouns, and words from the last few boards are kept off the next one.
+
 ## Development
 
 ```bash
@@ -102,7 +122,7 @@ npm run build        # typecheck + production build
 npm run dev          # web app on http://localhost:5173 (Mode 1 works on its own)
 npm run dev:server   # Mode 2: builds the web app and serves it + rooms on http://localhost:8787
 npm run typecheck    # tsc across engine, web and server
-npm run e2e          # simulated games (Mafia, Polashi, Avalon and the hidden-word game) plus host hand-over, rejoin-by-name and room (offline, kick, leave, ban) checks: starts the local Worker and plays full games with bot phones in Chromium
+npm run e2e          # simulated games (Mafia, Polashi, Avalon, the hidden-word game and Word Grid) plus host hand-over, rejoin-by-name and room (offline, kick, leave, ban) checks: starts the local Worker and plays full games with bot phones in Chromium
 ```
 
 For Mode 2 with hot reload, run `npm run dev:server` and `npm run dev` side by side; Vite proxies `/api` to the local Worker.
@@ -205,8 +225,8 @@ A debug build can point at `wrangler dev`; from the Android emulator that's `SUS
 
 ## Layout
 
-- `packages/engine` — pure TypeScript game logic: `mafia/` (roles, night resolution, votes, win checks, house rules, balance meter), `quest/` (Polashi/Avalon tables, rounds, knowledge, balance) and `words/` (the hidden-word game: topics and word lists in English, with optional Bangla, rounds, votes, scores). A game is a setup plus a list of steps; state is always derived by replaying the steps, which is what makes back/forward editing safe. `core/people.ts` holds what every phone game shares about who is in a room: taking a player out of a game, bans, and who carries into the next lobby.
-- `apps/web` — React + Vite + Tailwind PWA (Mafia, Werewolf, Polashi and Avalon skins in `src/skins/`, Polashi/Avalon screens in `src/screens/quest/`, hidden-word game screens in `src/screens/words/`, SVG character art; room controls every game shares, from Leave to the host's kick, ban and offline notice, in `src/components/RoomControls.tsx`). The display names of the games live in one file, [`apps/web/src/config/games.ts`](apps/web/src/config/games.ts): edit a name there and every screen picks it up. Routes: `/` (home + Mode 1), `/play/CODE` (player phone), `/tv/CODE` (TV dashboard).
+- `packages/engine` — pure TypeScript game logic: `mafia/` (roles, night resolution, votes, win checks, house rules, balance meter), `quest/` (Polashi/Avalon tables, rounds, knowledge, balance), `words/` (the hidden-word game: topics and word lists in English, with optional Bangla, rounds, votes, scores) and `grid/` (Word Grid: word lists, boards, turns, votes). A game is a setup plus a list of steps; state is always derived by replaying the steps, which is what makes back/forward editing safe. `core/people.ts` holds what every phone game shares about who is in a room: taking a player out of a game, bans, and who carries into the next lobby.
+- `apps/web` — React + Vite + Tailwind PWA (Mafia, Werewolf, Polashi and Avalon skins in `src/skins/`, Polashi/Avalon screens in `src/screens/quest/`, hidden-word game screens in `src/screens/words/`, Word Grid screens in `src/screens/grid/`, SVG character art; room controls every game shares, from Leave to the host's kick, ban and offline notice, in `src/components/RoomControls.tsx`). The display names of the games live in one file, [`apps/web/src/config/games.ts`](apps/web/src/config/games.ts): edit a name there and every screen picks it up. Routes: `/` (home + Mode 1), `/play/CODE` (player phone), `/tv/CODE` (TV dashboard).
 - `apps/androidtv` — the Android TV app: a small Android wrapper around `/tv` that adds the TV's voice and keeps the screen on.
-- `apps/server` — Cloudflare Worker + `RoomObject` Durable Object. The room logic itself lives in `packages/engine/src/mafia/online.ts`, `packages/engine/src/quest/online.ts` and `packages/engine/src/words/online.ts`; the server only holds sockets, persists the room and sends each client its own view.
+- `apps/server` — Cloudflare Worker + `RoomObject` Durable Object. The room logic itself lives in `packages/engine/src/mafia/online.ts`, `packages/engine/src/quest/online.ts`, `packages/engine/src/words/online.ts` and `packages/engine/src/grid/online.ts`; the server only holds sockets, persists the room and sends each client its own view.
 - Narration clips go in `apps/web/public/audio/<skin>/<cue>.mp3` (e.g. `wake-mafia.mp3`, `sleep-doctor.mp3`, `night.mp3`, `dawn.mp3`); until they exist the browser's voice reads the lines.

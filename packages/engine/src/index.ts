@@ -10,4 +10,5 @@ export * from './mafia/online';
 export * as quest from './quest';
 export * from './stats';
 export * as words from './words';
+export * as grid from './grid';
 export * from './core/people';
