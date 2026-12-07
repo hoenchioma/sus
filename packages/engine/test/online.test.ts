@@ -461,6 +461,34 @@ describe('online room: offline, kick, leave, ban and newcomers', () => {
     expect(t.room.day?.stage).toBe('result');
   });
 
+  it("someone out of the game holds the host only while nobody in it is here, and hands it on when someone is", () => {
+    const { room, id, run } = started(roles);
+    expect(run('ali', { type: 'admin', action: { kind: 'kick', player: id('gu') } })).toBeNull();
+    // Every phone in the game goes quiet, then the host leaves without naming anyone: nobody can take over.
+    for (const n of ['bo', 'cy', 'di', 'ed', 'fa']) setConnected(room, id(n), false, 0);
+    run('ali', { type: 'leave' });
+    expect(room.hostId).toBeNull();
+    // The kicked player's phone reloads: with nobody in the game here, the room is theirs for now.
+    setConnected(room, id('gu'), false, 1000);
+    setConnected(room, id('gu'), true, 1000);
+    expect(room.hostId).toBe(id('gu'));
+    // A player in the game is back: they take it at once, and the kicked phone doesn't take it back.
+    setConnected(room, id('cy'), true, 2000);
+    tick(room, env(2000));
+    expect(room.hostId).toBe(id('cy'));
+    setConnected(room, id('gu'), false, 3000);
+    setConnected(room, id('gu'), true, 3000);
+    tick(room, env(3000));
+    expect(room.hostId).toBe(id('cy'));
+    // While someone in the game is here, a reconnecting kicked phone never takes an empty host seat.
+    room.hostId = null;
+    setConnected(room, id('gu'), false, 4000);
+    setConnected(room, id('gu'), true, 4000);
+    expect(room.hostId).toBeNull();
+    tick(room, env(4000));
+    expect(room.hostId).toBe(id('cy'));
+  });
+
   it('asks again for night picks aimed at a player taken out, even after everyone had answered', () => {
     const { room, id, run } = started(roles);
     for (const m of room.members) {
