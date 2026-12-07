@@ -4,6 +4,7 @@ import {
   ROLES,
   apply,
   createRoom,
+  DUSK_MS,
   gameState,
   goTo,
   join,
@@ -143,6 +144,9 @@ function playOnline(seed: number) {
   const disconnected = new Set<string>();
   let loops = 0;
   let lastDeaths = 0;
+  /** When the current night's dusk (everyone closing their eyes) began, and which night that was. */
+  let dusk = null as { night: number; from: number } | null;
+  let dusks = 0;
   while (room.phase !== 'over' && loops++ < 4000) {
     now += Math.floor(r() * 2500);
     tick(room, env());
@@ -213,6 +217,24 @@ function playOnline(seed: number) {
     if (r() < 0.01) run(host(), { type: 'admin', action: { kind: 'skip' } });
 
     checkViews(room);
+    if (room.night?.stage === 'dusk') {
+      // Night is falling: nobody is awake yet, and every phone in the game is told when the first role is called.
+      if (dusk?.night !== room.night.number) {
+        dusk = { night: room.night.number, from: room.deadline! - DUSK_MS };
+        dusks++;
+      }
+      for (const m of room.members) {
+        const night = viewFor(room, m.id).night!;
+        expect(night.awake).toBe(false);
+        expect(night.calling).toBeNull();
+        expect(night.duskEnds).toBe(room.deadline);
+      }
+      expect(room.cue?.id).toBe('night');
+    } else if (room.phase === 'night' && room.night && style === 'narrated' && room.night.stage !== 'ready') {
+      // A narrated night only calls anyone once night has fallen, and then not before it has had its full time.
+      expect(dusk?.night).toBe(room.night.number);
+      expect(now - dusk!.from).toBeGreaterThanOrEqual(DUSK_MS);
+    }
     if (room.phase === 'night' && style === 'quick' && room.night && state) {
       const shapes = Object.values(room.night.cards).map((c) => c.length);
       expect(new Set(shapes).size).toBeLessThanOrEqual(1);
@@ -235,6 +257,8 @@ function playOnline(seed: number) {
   const final = gameState(room)!;
   if (!room.endedByHost) expect(winnerOf(room.setup!, final, rulesOf(room.setup!))).toBe(room.winner);
   expect(unexpected).toEqual([]);
+  // Every narrated night that got past everyone being ready went through the dusk.
+  if (style === 'narrated' && room.steps.some((s) => s.kind === 'night' && Object.keys(s.actions).length)) expect(dusks).toBeGreaterThan(0);
   const record = mafiaRoomRecord(room, { endedAt: now })!;
   expectAnonymous(record, room.members);
   expect(record.seats.filter((s) => s.survived).length).toBe(room.setup!.players.filter((p) => final.alive[p.id]).length);

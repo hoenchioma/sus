@@ -4,7 +4,8 @@ import { grid } from '@sus/engine';
 import { Button, Card, Chip, Screen, Sheet } from '../../components/ui';
 import { TestControls } from '../../components/TestControls';
 import { BannedScreen, Confirm, HostRoomControls, JoinNameHint, LeaveButton, OutOfGame, PeopleControls, ShareRoomLink, type Moment, type Stage } from '../../components/RoomControls';
-import { unlockAudio, useQuestCues } from '../../lib/audio';
+import { useQuestCues, useSpeaker, type Speaker } from '../../lib/audio';
+import { SoundPrompt, SoundToggle } from '../../components/Sound';
 import { formatClock, useRoom, useRoomLang } from '../../lib/room';
 import { QuotaNotice, StorageBanner } from '../../components/Quota';
 import { ConnectTv } from '../../components/ConnectTv';
@@ -24,10 +25,11 @@ export function GridPlay({ code }: { code: string }) {
   const room = useRoom<View, grid.GridCommand>(code, 'player');
   const { view, status } = room;
   const text = useGridText();
-  const [sound, setSound] = useState(false);
+  // With no TV in the room, the host's phone is its speaker.
+  const speaker = useSpeaker(!!view?.you?.isHost && !view.tvConnected);
   useWakeLock();
   useRoomLang(text.lang);
-  useQuestCues(view?.cue ?? null, { enabled: sound && !!view?.you?.isHost && !view.tvConnected, skin: 'grid', lang: text.lang, lines: text.t.cues });
+  useQuestCues(view?.cue ?? null, { enabled: speaker.enabled, skin: 'grid', lang: text.lang, lines: text.t.cues, onBlocked: speaker.onBlocked });
 
   if (status === 'missing') {
     return (
@@ -62,7 +64,8 @@ export function GridPlay({ code }: { code: string }) {
 
   return (
     <Screen className={text.font}>
-      <Header view={view} text={text} send={room.send} sound={sound} setSound={setSound} />
+      <SoundPrompt speaker={speaker} lang={text.lang} />
+      <Header view={view} text={text} send={room.send} speaker={speaker} />
       <div className="flex flex-1 flex-col gap-3">
         {room.storageFullUntil && <StorageBanner>{text.t.quotaBanner(formatClock(room.storageFullUntil, text.lang))}</StorageBanner>}
         {view.phase === 'lobby' && <Lobby view={view} text={text} send={room.send} switchGame={room.switchGame} />}
@@ -132,7 +135,7 @@ function roleLine(view: View, text: GridText) {
   return null;
 }
 
-function Header({ view, text, send, sound, setSound }: { view: View; text: GridText; send: Send; sound: boolean; setSound: (s: boolean) => void }) {
+function Header({ view, text, send, speaker }: { view: View; text: GridText; send: Send; speaker: Speaker }) {
   const [menu, setMenu] = useState(false);
   const you = view.you!;
   const role = roleLine(view, text);
@@ -148,15 +151,7 @@ function Header({ view, text, send, sound, setSound }: { view: View; text: GridT
         {role && <div className={`truncate text-xs font-black ${myTeam ? TEAM_STYLE[myTeam].text : ''}`}>{role}</div>}
       </div>
       <LangToggle text={text} />
-      {you.isHost && !view.tvConnected && (
-        <button
-          aria-label="Sound"
-          className={`h-10 rounded-full px-3 text-sm font-bold ${sound ? 'bg-sky text-night-950' : 'bg-night-700'}`}
-          onClick={() => setSound(!sound && unlockAudio() !== undefined)}
-        >
-          {sound ? '🔊' : '🔇'}
-        </button>
-      )}
+      {you.isHost && !view.tvConnected && <SoundToggle speaker={speaker} lang={text.lang} />}
       <button aria-label="Menu" className="h-10 rounded-full bg-night-700 px-4 text-sm font-bold" onClick={() => setMenu(true)}>
         ☰
       </button>

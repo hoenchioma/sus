@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PromptKey } from '@sus/engine';
 import type { Skin } from '../skins';
 import { promptName } from './describe';
@@ -14,11 +14,95 @@ declare global {
 export const inTvApp = typeof window !== 'undefined' && !!window.SusTv;
 
 let ctx: AudioContext | null = null;
+/** When `unlockAudio` last ran (from a tap, on a phone): resuming the audio finishes a moment later. */
+let unlockedAt = 0;
+let voiceWarmed = false;
 
 export function unlockAudio() {
   ctx ??= new AudioContext();
   if (ctx.state === 'suspended') void ctx.resume();
+  unlockedAt = Date.now();
+  // iOS only lets a page speak once it has spoken during a tap: a silent word now lets later lines through.
+  if (!voiceWarmed && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    voiceWarmed = true;
+    try {
+      const u = new SpeechSynthesisUtterance(' ');
+      u.volume = 0;
+      speechSynthesis.speak(u);
+    } catch {
+      // No voice on this browser: the sounds still play.
+    }
+  }
   return ctx.state !== 'suspended';
+}
+
+/** Whether the browser lets this page make sound now: unlocked by a tap, and not suspended since. */
+export function audioReady() {
+  if (!ctx) return false;
+  return ctx.state === 'running' || (ctx.state === 'suspended' && Date.now() - unlockedAt < 2000);
+}
+
+const SOUND_KEY = 'sus.sound';
+
+function storedSound(): boolean {
+  try {
+    return localStorage.getItem(SOUND_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+}
+
+export interface Speaker {
+  /** The 🔊/🔇 choice on this phone (on unless turned off; remembered). */
+  on: boolean;
+  setOn: (on: boolean) => void;
+  /** Whether this phone plays the room's cues right now. */
+  enabled: boolean;
+  /** A cue came while the browser still blocked sound: the screen asks for a tap, which plays it. */
+  blocked: boolean;
+  /** For `useCues`/`useQuestCues`: called with a way to play a cue that the browser blocked. */
+  onBlocked: (replay: () => void) => void;
+}
+
+/**
+ * The room's one speaker: the host's phone while no TV is connected (with a TV, the TV speaks and phones stay quiet;
+ * every phone playing every cue would only be noise). Its sound starts on, and the 🔊/🔇 choice is remembered on the
+ * phone. Browsers only allow sound after a tap, so the host's first tap anywhere unlocks it; a cue that arrives before
+ * then is kept, the screen asks for a tap, and that tap (anywhere) plays it.
+ */
+export function useSpeaker(isSpeaker: boolean): Speaker {
+  const [on, setOnState] = useState(storedSound);
+  const [missed, setMissed] = useState<{ replay: () => void } | null>(null);
+  const enabled = isSpeaker && on;
+
+  useEffect(() => {
+    if (!enabled || (audioReady() && !missed)) return;
+    const unlock = () => {
+      unlockAudio();
+      missed?.replay();
+      setMissed(null);
+    };
+    window.addEventListener('pointerdown', unlock, { capture: true, once: true });
+    return () => window.removeEventListener('pointerdown', unlock, { capture: true });
+  }, [enabled, missed]);
+
+  useEffect(() => {
+    if (!enabled) setMissed(null);
+  }, [enabled]);
+
+  const setOn = useCallback((next: boolean) => {
+    try {
+      localStorage.setItem(SOUND_KEY, next ? 'on' : 'off');
+    } catch {
+      // Private mode: remembered until a reload.
+    }
+    if (next) unlockAudio();
+    else if ('speechSynthesis' in window) speechSynthesis.cancel();
+    setOnState(next);
+  }, []);
+  const onBlocked = useCallback((replay: () => void) => setMissed({ replay }), []);
+
+  return { on, enabled, blocked: enabled && !!missed, setOn, onBlocked };
 }
 
 function tone(freq: number, start: number, length: number, type: OscillatorType = 'sine', gain = 0.18) {
@@ -44,12 +128,23 @@ const SOUNDS: Record<string, () => void> = {
   win: () => [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, i * 0.12, 1.2, 'triangle', 0.14)),
 };
 
-function narrationText(cueId: string, skin: Skin): string | null {
-  const [kind, key] = cueId.split(':') as [string, PromptKey | undefined];
-  if (kind === 'night') return 'Night falls. Everyone, close your eyes.';
-  if (kind === 'dawn') return 'Everyone, open your eyes.';
-  if (kind === 'wake' && key) return `${promptName(skin, key)}, open your eyes.`;
-  if (kind === 'sleep' && key) return `${promptName(skin, key)}, close your eyes.`;
+/**
+ * What the speaker says for a Mafia cue: the narrator's lines in a narrated night, and in either kind of night a short
+ * line for each step of the day, so the room always hears what is happening. Never a name or anything secret.
+ */
+function narrationText(cueId: string, skin: Skin, narrated: boolean): string | null {
+  const [kind, key] = cueId.split(':') as [string, string | undefined];
+  if (kind === 'nightReady') return narrated ? "Night is coming. Tap I'm ready on your phone." : null;
+  if (kind === 'night') return narrated ? 'Night falls. Everyone, close your eyes.' : 'Night falls. Make your choices on your phone, and keep it to yourself.';
+  if (kind === 'dawn') {
+    const news = key === 'death' ? 'Not everyone woke up.' : 'Everyone woke up.';
+    return narrated ? `Everyone, open your eyes. ${news}` : `Morning. ${news}`;
+  }
+  if (kind === 'wake' && key) return narrated ? `${promptName(skin, key as PromptKey)}, open your eyes.` : null;
+  if (kind === 'sleep' && key) return narrated ? `${promptName(skin, key as PromptKey)}, close your eyes.` : null;
+  if (kind === 'vote') return 'Time to vote. Vote on your phones.';
+  if (kind === 'result') return key === 'death' ? 'The votes are in. Someone is out.' : 'The votes are in. Nobody is out.';
+  if (kind === 'win') return 'The game is over.';
   return null;
 }
 
@@ -64,26 +159,37 @@ function speak(text: string) {
 }
 
 /** Plays the shipped narration clip for a cue, falling back to the browser's voice. */
-function narrate(cueId: string, skin: Skin) {
-  const text = narrationText(cueId, skin);
+function narrate(cueId: string, skin: Skin, narrated: boolean) {
+  const text = narrationText(cueId, skin, narrated);
   if (!text) return;
   const clip = new Audio(`/audio/${skin.id}/${cueId.replace(':', '-')}.mp3`);
   clip.onerror = () => speak(text);
   clip.play().catch(() => speak(text));
 }
 
-export function useCues(cue: { seq: number; id: string } | null, skin: Skin, opts: { enabled: boolean; narrated: boolean }) {
+export function useCues(
+  cue: { seq: number; id: string } | null,
+  skin: Skin,
+  opts: { enabled: boolean; narrated: boolean; onBlocked?: (replay: () => void) => void },
+) {
   const last = useRef<number | null>(null);
+  const onBlocked = useRef(opts.onBlocked);
+  onBlocked.current = opts.onBlocked;
   useEffect(() => {
     if (!cue || last.current === cue.seq) return;
     const first = last.current === null;
     last.current = cue.seq;
     if (first || !opts.enabled) return;
-    const [base, arg] = cue.id.split(':');
-    if (base === 'dawn') SOUNDS[arg === 'death' ? 'death' : 'morning']!();
-    else if (base === 'result') SOUNDS[arg === 'death' ? 'death' : 'morning']!();
-    else SOUNDS[base!]?.();
-    if (opts.narrated) narrate(cue.id, skin);
+    const play = () => {
+      const [base, arg] = cue.id.split(':');
+      if (base === 'dawn') SOUNDS[arg === 'death' ? 'death' : 'morning']!();
+      else if (base === 'result') SOUNDS[arg === 'death' ? 'death' : 'morning']!();
+      else SOUNDS[base!]?.();
+      narrate(cue.id, skin, opts.narrated);
+    };
+    // Still locked (no tap yet since the page opened): kept for the tap that unlocks it.
+    if (onBlocked.current && !audioReady()) return onBlocked.current(play);
+    play();
   }, [cue, skin, opts.enabled, opts.narrated]);
 }
 
@@ -125,21 +231,28 @@ function speakIn(text: string, lang: 'en' | 'bn') {
 /** Sound effects plus short spoken phase announcements for quest games (no player names spoken). */
 export function useQuestCues(
   cue: { seq: number; id: string } | null,
-  opts: { enabled: boolean; skin: string; lang: 'en' | 'bn'; lines: Record<string, string> },
+  opts: { enabled: boolean; skin: string; lang: 'en' | 'bn'; lines: Record<string, string>; onBlocked?: (replay: () => void) => void },
 ) {
   const last = useRef<number | null>(null);
+  const onBlocked = useRef(opts.onBlocked);
+  onBlocked.current = opts.onBlocked;
   useEffect(() => {
     if (!cue || last.current === cue.seq) return;
     const first = last.current === null;
     last.current = cue.seq;
     if (first || !opts.enabled) return;
-    const sound = QUEST_SOUNDS[cue.id];
-    if (sound) SOUNDS[sound]!();
-    const text = opts.lines[cue.id];
-    if (!text) return;
-    const clip = new Audio(`/audio/${opts.skin}/${opts.lang}/${cue.id}.mp3`);
-    clip.onerror = () => speakIn(text, opts.lang);
-    clip.play().catch(() => speakIn(text, opts.lang));
+    const play = () => {
+      const sound = QUEST_SOUNDS[cue.id];
+      if (sound) SOUNDS[sound]!();
+      const text = opts.lines[cue.id];
+      if (!text) return;
+      const clip = new Audio(`/audio/${opts.skin}/${opts.lang}/${cue.id}.mp3`);
+      clip.onerror = () => speakIn(text, opts.lang);
+      clip.play().catch(() => speakIn(text, opts.lang));
+    };
+    // Still locked (no tap yet since the page opened): kept for the tap that unlocks it.
+    if (onBlocked.current && !audioReady()) return onBlocked.current(play);
+    play();
   }, [cue, opts.enabled, opts.skin, opts.lang, opts.lines]);
 }
 

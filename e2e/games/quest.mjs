@@ -100,7 +100,7 @@ export async function playQuest(browser, base, artifacts, { skin, players: count
       return true;
     }
 
-    if (await visible(page.getByText(/Point them out|দেখিয়ে দিন/))) return pick(page.locator('button.from-mafia'));
+    if (await visible(page.getByText(/point them out|দেখিয়ে দিন/i))) return pick(page.locator('button.from-mafia'));
     return false;
   };
 

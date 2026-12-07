@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import QRCode from 'qrcode';
 import type { mystery } from '@sus/engine';
 import { Button, Card, Chip, HoldButton, Screen, Sheet } from '../../components/ui';
-import { speakPassage, stopSpeaking, unlockAudio } from '../../lib/audio';
+import { speakPassage, unlockAudio, useSpeaker, type Speaker } from '../../lib/audio';
+import { SoundPrompt } from '../../components/Sound';
 import { formatClock, useRoom } from '../../lib/room';
 import { QuotaNotice, StorageBanner } from '../../components/Quota';
 import {
@@ -52,11 +53,11 @@ type Admin = (action: mystery.MysteryAdmin) => void;
 export function MysteryPlay({ code }: { code: string }) {
   const room = useRoom<View, mystery.MysteryCommand>(code, 'player');
   const { view, status } = room;
-  const [sound, setSound] = useState(false);
   useWakeLock();
   // With the TV narrating but no TV in the room, the host's phone reads aloud instead.
   const hostReads = !!view?.you?.isHost && view.settings.narration === 'tv' && !view.tvConnected;
-  useMysteryVoice(view, sound && hostReads);
+  const speaker = useSpeaker(hostReads);
+  useMysteryVoice(view, speaker.enabled, speaker.onBlocked);
 
   if (status === 'missing') {
     return (
@@ -90,7 +91,8 @@ export function MysteryPlay({ code }: { code: string }) {
 
   return (
     <Screen>
-      <Header view={view} send={room.send} sound={sound} setSound={setSound} hostReads={hostReads} />
+      <SoundPrompt speaker={speaker} />
+      <Header view={view} send={room.send} speaker={speaker} hostReads={hostReads} />
       <div className="flex flex-1 flex-col gap-3">
         {room.storageFullUntil && (
           <StorageBanner>{`The server's free storage for today is used up, so this game isn't being saved. It carries on, but don't close this page. Saving resumes at ${formatClock(room.storageFullUntil)}.`}</StorageBanner>
@@ -142,7 +144,7 @@ function Join({ code, onJoin, error }: { code: string; onJoin: (n: string) => vo
   );
 }
 
-function Header({ view, send, sound, setSound, hostReads }: { view: View; send: Send; sound: boolean; setSound: (s: boolean) => void; hostReads: boolean }) {
+function Header({ view, send, speaker, hostReads }: { view: View; send: Send; speaker: Speaker; hostReads: boolean }) {
   const [menu, setMenu] = useState(false);
   const you = view.you!;
   const title = view.phase !== 'lobby' && view.story ? view.story.title : gameName('mystery');
@@ -158,15 +160,15 @@ function Header({ view, send, sound, setSound, hostReads }: { view: View; send: 
       {hostReads && (
         <button
           aria-label="Sound"
-          className={`h-10 rounded-full px-3 text-sm font-bold ${sound ? 'bg-sky text-night-950' : 'bg-night-700'}`}
+          aria-pressed={speaker.on}
+          className={`h-10 rounded-full px-3 text-sm font-bold ${speaker.on ? 'bg-sky text-night-950' : 'bg-night-700'}`}
           onClick={() => {
-            if (sound) stopSpeaking();
             // Phones only let a page speak after a tap, so say something now, while there's one.
-            else speakPassage('Narration on.');
-            setSound(!sound && unlockAudio() !== undefined);
+            if (!speaker.on) speakPassage('Narration on.');
+            speaker.setOn(!speaker.on);
           }}
         >
-          {sound ? '🔊' : '🔇'}
+          {speaker.on ? '🔊' : '🔇'}
         </button>
       )}
       <button aria-label="Menu" className="h-10 rounded-full bg-night-700 px-4 text-sm font-bold" onClick={() => setMenu(true)}>

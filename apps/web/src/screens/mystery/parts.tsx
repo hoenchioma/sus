@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { mystery } from '@sus/engine';
-import { playSound, speakPassage } from '../../lib/audio';
+import { audioReady, playSound, speakPassage } from '../../lib/audio';
 
 export type MysteryView = mystery.MysteryRoomView;
 export type MysteryItem = mystery.MysteryItem;
@@ -138,10 +138,12 @@ const CUE_SOUNDS: Record<string, 'night' | 'morning' | 'death' | 'vote' | 'win'>
  * Narrates the evening: a sound and the passage aloud each time the room moves on. Not on the first view (a screen
  * that joins mid-act stays quiet; "Read again" is there for that).
  */
-export function useMysteryVoice(view: MysteryView | null, enabled: boolean) {
+export function useMysteryVoice(view: MysteryView | null, enabled: boolean, onBlocked?: (replay: () => void) => void) {
   const last = useRef<number | null>(null);
   const latest = useRef(view);
   latest.current = view;
+  const blocked = useRef(onBlocked);
+  blocked.current = onBlocked;
   const seq = view?.cue?.seq ?? null;
   useEffect(() => {
     const v = latest.current;
@@ -151,8 +153,15 @@ export function useMysteryVoice(view: MysteryView | null, enabled: boolean) {
     if (first || !enabled) return;
     const id = v.cue!.id;
     const sound = CUE_SOUNDS[id] ?? (id.startsWith('act:') ? 'night' : id.startsWith('reveal:') ? 'vote' : undefined);
-    if (sound) playSound(sound);
     const text = spokenFor(v);
+    // The browser still blocks sound (no tap since the page opened): it plays on the tap that unlocks it.
+    if (blocked.current && !audioReady()) {
+      return blocked.current(() => {
+        if (sound) playSound(sound);
+        if (text) speakPassage(text);
+      });
+    }
+    if (sound) playSound(sound);
     if (!text) return;
     const t = setTimeout(() => speakPassage(text), sound ? 1200 : 0);
     return () => clearTimeout(t);

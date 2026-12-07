@@ -16,6 +16,8 @@ Who is in the game:
 - **Leave** is at the top of every menu, and says first what leaving means for that game at that moment. Leaving during a game takes you out of it; coming back to the room, you watch, and you're in the next lobby.
 - Someone who arrives after a game started watches it and is in the next lobby (a murder mystery casts them as a detective while there is still a story to solve). A player out of a game sees nothing private from it.
 
+**Sound.** With no TV connected, the host's phone is the room's one speaker (the other phones stay quiet): it plays the game's sounds and spoken lines, saying what is happening at each step. Its sound starts on, with a 🔊/🔇 button whose choice the phone remembers. Browsers only allow sound after a tap, so the host's first tap anywhere turns it on; if something is due to play before then, the host's phone shows **Tap to turn on sound**, and that tap plays it. Once a TV is connected, the TV speaks instead and the phone stays quiet.
+
 ## Games
 
 ### Mafia / Werewolf
@@ -39,7 +41,7 @@ The two games play by the same rules; only the names, art and narration differ. 
 | **Serial Killer / Lone Wolf** | Neutral | Kills every night. Wins when they're the last one standing, or left one-on-one with a non-Mafia player. While they live, nobody else can win. |
 | **Jester / Fool** | Neutral | Wins by getting voted out. |
 
-House rules cover what a death reveals, whether protectors must switch targets, self-protection, how many votes are needed and how ties are broken, ghost votes for the dead, and more. Presets: Classic, Beginner and Hidden roles. On phones, nights are either *quick tap* (everyone taps at once, so nobody can tell who has a power) or *narrated* (the TV or host phone calls each role in turn). A player kicked, banned or leaving during a game on phones dies, revealed as the death-reveal rule says, and their picks and votes that day or night no longer count; if a kick or ban would end the game, the host confirms it first.
+House rules cover what a death reveals, whether protectors must switch targets, self-protection, how many votes are needed and how ties are broken, ghost votes for the dead, and more. Presets: Classic, Beginner and Hidden roles. On phones, nights are either *quick tap* (everyone taps at once, so nobody can tell who has a power) or *narrated* (the TV or host phone calls each role in turn). A narrated night starts with everyone tapping **I'm ready**; once they all have (or the host skips waiting), night falls: the night sound and "Everyone, close your eyes", and every living phone shows **Close your eyes** with a 6-second countdown, then goes black. Only then is the first role called. A player kicked, banned or leaving during a game on phones dies, revealed as the death-reveal rule says, and their picks and votes that day or night no longer count; if a kick or ban would end the game, the host confirms it first.
 
 ### Polashi / Avalon
 
@@ -69,6 +71,8 @@ Optional rules:
 - **Team sizes:** each round's team size follows the table for the player count; the host can change any of them before dealing (from 1 to the number of players), in the phone lobby or on the one-phone setup screen, or go back to the standard sizes.
 - **Past votes:** tap a round number on the track, or **Past votes**, to see each team proposed in that round, who voted which way, and how the round went (with secret votes, only the counts until the game ends). On phones and in one-phone mode.
 - **Seating:** in the lobby (and the one-phone setup), drag a player by the ⠿ handle to a new seat, or use the ↑↓ arrows.
+
+On phones, while that last guess is being made, every phone and the TV say at the top that the game isn't over yet: the good side has its three rounds, Mir Jafar / the Assassin gets one guess at Mir Madan / Merlin, and what a right or wrong guess means. The guesser's choice is in that same box, the round track is marked *Last guess pending*, and the host's End game warns that the guess is still open (ending then means nobody wins).
 
 On phones, a player kicked, banned or leaving during a game keeps their seat: it approves every team and plays Success. The host's **Skip waiting** proposes a random team for a stuck commander, picks at random for a stuck Spy, and makes a random final guess if nobody on the evil side is there to make it.
 
@@ -148,7 +152,7 @@ A murder mystery party for an evening (about 90 minutes), played on everyone's p
 | Hilsa for the Ghost | spooky and comic | 6–10 | A zamindar's mansion in eastern Bengal on a flood night, 1945 |
 | The Late Lady Greywether | spooky and comic | 6–12 | A séance at a charity gala in a Wiltshire country house, 1926 |
 
-**Narration.** *The TV reads* (the default): the TV reads each passage aloud in its voice (tap 🔊 on the TV in a browser; the Android TV app speaks without a tap), shows the text and the evidence board, and can read a passage again. Without a TV in the room, the host's phone reads aloud instead (its 🔊 button). *The host reads*: the host's phone shows a script (the passage to read, the new evidence to read out and the story's stage notes) and the host can play a character too (the default) or only narrate. Either way, the host's phone has the Next button and a Script tab, and the host can switch between the two mid-story from the menu.
+**Narration.** *The TV reads* (the default): the TV reads each passage aloud in its voice (tap 🔊 on the TV in a browser; the Android TV app speaks without a tap), shows the text and the evidence board, and can read a passage again. Without a TV in the room, the host's phone reads aloud instead (on unless the host turns it off with its 🔊 button). *The host reads*: the host's phone shows a script (the passage to read, the new evidence to read out and the story's stage notes) and the host can play a character too (the default) or only narrate. Either way, the host's phone has the Next button and a Script tab, and the host can switch between the two mid-story from the menu.
 
 **People.** The room rules above apply. A phone that drops or reloads keeps its character, and anything handed out meanwhile is waiting in its inbox; there is no absence timer. The evening waits for an offline player where it needs them (the briefing's Ready, and the counts of who has accused and reported), and the host's Next still moves on. A player kicked, banned or leaving during the story is out of it: their character goes to nobody and is left unplayed, the clues it already had (and those still to come) go to their fallbacks, a key clue with nowhere to go goes on the public board, and they aren't scored. Their phone (a kicked one stays connected; one that left comes back by name) watches the evening with no sheet, inbox or truth card, and they're in the next story. Someone taken out once the reveal has begun keeps their place in its results. With a host who only narrates, whoever takes over as host takes over the narration (in the lobby, the casting is redrawn around them).
 

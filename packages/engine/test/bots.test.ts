@@ -169,6 +169,19 @@ describe('Mafia dummies', () => {
     expect(room.phase === 'over' || room.night?.number === 2).toBe(true);
   });
 
+  it('wait for night to fall in a narrated night, and the test timer skip ends it', () => {
+    const { room, env } = mafiaRoom(6, 7, CLASSIC, { nightStyle: 'narrated' });
+    finishStep(room, mafiaGame, env);
+    expect(room.night?.stage).toBe('dusk');
+    // Nobody has a move and there's nothing for the host to press: everyone is closing their eyes.
+    for (const m of room.members) expect(mafiaBot.move(room, m.id, env)).toBeNull();
+    expect(mafiaBot.advance(room, env)).toBeNull();
+    mafiaBot.skipTimer(room, env);
+    tick(room, env);
+    expect(room.night?.stage).toBe('awake');
+    expect(room.cue?.id).toBe(`wake:${room.night!.queue[0]!.key}`);
+  });
+
   it("finish step leaves alone a dummy whose phone a person has open", () => {
     const { room, env } = mafiaRoom(5, 7, CLASSIC);
     const held = room.members[1]!;

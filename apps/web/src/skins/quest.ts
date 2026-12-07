@@ -245,6 +245,22 @@ export interface UiText {
   spyChecked: (spy: string, target: string) => string;
   lastChance: (guesser: string) => string;
   guessPrompt: string;
+  /** The last guess, while it's being made: three rounds to good don't end the game yet, and every phone says so. */
+  lastGuess: {
+    title: string;
+    body: (g: { good: string; rounds: number; chapters: string; guesser: string; protectedRole: string }) => string;
+    /** What each answer means, given each side's "… win(s)". */
+    stakes: (evilWins: string, goodWins: string) => string;
+    /** For whoever makes the guess. */
+    yours: (protectedRole: string) => string;
+    waiting: (guesser: string) => string;
+    /** On the round track. */
+    pending: string;
+    /** The host's End game, while the guess is open. */
+    endWarning: (guesser: string) => string;
+    endAnyway: string;
+    cancel: string;
+  };
   rejections: string;
   twoNeeded: string;
   pastVotes: string;
@@ -349,6 +365,17 @@ const en: UiText = {
   spyChecked: (s, t) => `${s} inspected ${t}`,
   lastChance: (g) => `Last chance: ${g} is choosing…`,
   guessPrompt: 'Who is protected by the other side? Point them out.',
+  lastGuess: {
+    title: 'Not over yet',
+    body: ({ good, rounds, chapters, guesser, protectedRole }) => `${good} won ${rounds} ${chapters.toLowerCase()}, but ${guesser} gets one guess at who ${protectedRole} is.`,
+    stakes: (evil, good) => `Right: ${evil}. Wrong: ${good}.`,
+    yours: (m) => `The guess is yours. Who is ${m}? Talk it over with your side, then point them out.`,
+    waiting: (g) => `${capital(g)} is choosing…`,
+    pending: 'Last guess pending',
+    endWarning: (g) => `${capital(g)} is still making the last guess. End the game anyway? Nobody wins.`,
+    endAnyway: 'End anyway',
+    cancel: 'Cancel',
+  },
   rejections: 'Rejected teams',
   twoNeeded: '2 needed',
   pastVotes: 'Past votes',
@@ -438,7 +465,7 @@ const en: UiText = {
     chapterWon: 'The chapter is won.',
     chapterLost: 'The chapter is lost to betrayal.',
     spy: 'The Spy is investigating.',
-    lastChance: 'Last chance. The traitors choose.',
+    lastChance: 'Not over yet. The Nawab won three chapters, but Mir Jafar gets one guess at who Mir Madan is.',
     goodWins: 'The loyal side wins.',
     evilWins: 'The traitors win.',
   },
@@ -486,6 +513,17 @@ const bn: UiText = {
   spyChecked: (s, t) => `${s} ${t}-কে পরীক্ষা করেছেন`,
   lastChance: (g) => `শেষ সুযোগ: ${g} বাছাই করছেন…`,
   guessPrompt: 'অন্য পক্ষ কাকে রক্ষা করছে? তাকে দেখিয়ে দিন।',
+  lastGuess: {
+    title: 'খেলা এখনো শেষ হয়নি',
+    body: ({ good, rounds, chapters, guesser, protectedRole }) => `${good} ${bd(rounds)}টি ${chapters} জিতেছে, কিন্তু ${guesser} একবার আন্দাজ করার সুযোগ পাবেন: ${protectedRole} কে?`,
+    stakes: (evil, good) => `ঠিক হলে: ${evil}। ভুল হলে: ${good}।`,
+    yours: (m) => `আন্দাজ আপনার। ${m} কে? নিজের পক্ষের সঙ্গে কথা বলে তাকে দেখিয়ে দিন।`,
+    waiting: (g) => `${g} বাছাই করছেন…`,
+    pending: 'শেষ আন্দাজ বাকি',
+    endWarning: (g) => `${g} এখনো শেষ আন্দাজ করছেন। তবুও খেলা শেষ করবেন? কেউ জিতবে না।`,
+    endAnyway: 'তবুও শেষ করুন',
+    cancel: 'বাতিল',
+  },
   rejections: 'প্রত্যাখ্যাত দল',
   twoNeeded: '২টি লাগবে',
   pastVotes: 'আগের ভোট',
@@ -584,7 +622,7 @@ const bn: UiText = {
     chapterWon: 'অধ্যায়ে নবাবের জয়।',
     chapterLost: 'বিশ্বাসঘাতকতায় অধ্যায় হাতছাড়া।',
     spy: 'গুপ্তচর খোঁজ নিচ্ছেন।',
-    lastChance: 'শেষ সুযোগ। মীর জাফর বাছাই করছেন।',
+    lastChance: 'খেলা এখনো শেষ হয়নি। নবাব তিনটি অধ্যায় জিতেছে, কিন্তু মীর জাফর একবার আন্দাজ করবেন, মীর মদন কে।',
     goodWins: 'নবাবের পক্ষ জয়ী।',
     evilWins: 'EIC জয়ী।',
   },
@@ -629,7 +667,24 @@ export function uiText(skin: QuestSkinId, lang: Lang): UiText {
     // Avalon's side names are plural ("Minions of Mordred win").
     wins: skin === 'avalon' ? { good: 'win', evil: 'win' } : en.wins,
     ritualLines: { ...en.ritualLines, ...ritualEn[skin] } as Record<string, string>,
+    cues: skin === 'avalon' ? avalonCues : en.cues,
   };
 }
+
+/** Avalon's spoken lines, in its own terms. */
+const avalonCues: Record<string, string> = {
+  newCommander: 'A new Leader chooses a team.',
+  vote: 'Time to vote on the team.',
+  approved: 'The team is approved.',
+  rejected: 'The team is rejected.',
+  chapterWon: 'The quest succeeds.',
+  chapterLost: 'The quest fails.',
+  spy: 'The Lady of the Lake is looking.',
+  lastChance: 'Not over yet. Good won three quests, but the Assassin gets one guess at who Merlin is.',
+  goodWins: 'The Loyal Servants win.',
+  evilWins: 'The Minions of Mordred win.',
+};
+
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export const formatNumber = (n: number, lang: Lang) => new Intl.NumberFormat(lang === 'bn' ? 'bn-BD' : 'en').format(n);

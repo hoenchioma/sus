@@ -6,7 +6,8 @@ import { effectiveRules, teamOf, type CardView, type Command, type RoleId, type 
 import { emptyDraft, type Draft } from '../App';
 import { CardBack, RoleArt } from '../art/RoleArt';
 import { Button, Card, Chip, HoldButton, Screen, Sheet, TEAM_TEXT } from '../components/ui';
-import { unlockAudio, useCues } from '../lib/audio';
+import { useCues, useSpeaker, type Speaker } from '../lib/audio';
+import { SoundPrompt, SoundToggle } from '../components/Sound';
 import { promptName } from '../lib/describe';
 import { formatClock, formatTime, useRoom, useSecondsLeft } from '../lib/room';
 import { QuotaNotice, StorageBanner } from '../components/Quota';
@@ -38,11 +39,13 @@ export function Play({ code }: { code: string }) {
   const room = useRoom(code, 'player');
   const { view, status } = room;
   const skin = SKINS[(view?.settings.skin as SkinId) ?? 'mafia'];
-  const [sound, setSound] = useState(false);
+  // With no TV in the room, the host's phone is its speaker.
+  const speaker = useSpeaker(!!view?.you?.isHost && !view.tvConnected);
   useWakeLock();
   useCues(view?.cue ?? null, skin, {
-    enabled: sound && !!view?.you?.isHost && !view.tvConnected,
+    enabled: speaker.enabled,
     narrated: view?.settings.nightStyle === 'narrated',
+    onBlocked: speaker.onBlocked,
   });
 
   if (status === 'missing') {
@@ -80,15 +83,20 @@ export function Play({ code }: { code: string }) {
   const night = view.night;
   // Out of the game being played (taken out, left, or arrived after it started): watching, with nothing to do.
   const out = !!you.out && (view.phase === 'reveal' || view.phase === 'night' || view.phase === 'day');
-  const blackout = !out && night?.style === 'narrated' && night.stage !== 'ready' && !night.awake && you.alive;
+  // A narrated night, for a living player: night falling ("close your eyes"), then a black screen unless it's your turn.
+  const narratedNight = !out && night?.style === 'narrated' && night.stage !== 'ready' && you.alive;
+  const dusk = narratedNight && night.stage === 'dusk';
+  const blackout = narratedNight && !dusk && !night.awake;
+  const dark = blackout || dusk;
 
   return (
-    <Screen className={blackout ? 'bg-black' : ''}>
-      {blackout ? null : (
-        <Header view={view} send={room.send} sound={sound} setSound={setSound} />
+    <Screen className={dark ? 'bg-black' : ''}>
+      <SoundPrompt speaker={speaker} dim={dark} />
+      {dark ? null : (
+        <Header view={view} send={room.send} speaker={speaker} />
       )}
       <div className="flex flex-1 flex-col">
-        {room.storageFullUntil && !blackout && <StorageBanner>{`The server can't save games until ${formatClock(room.storageFullUntil)}. This game keeps going, but if every phone drops it may be lost.`}</StorageBanner>}
+        {room.storageFullUntil && !dark && <StorageBanner>{`The server can't save games until ${formatClock(room.storageFullUntil)}. This game keeps going, but if every phone drops it may be lost.`}</StorageBanner>}
         {view.phase === 'lobby' && <Lobby view={view} send={room.send} switchGame={room.switchGame} />}
         {out ? (
           <OutOfGame reason={you.out!}>
@@ -97,14 +105,14 @@ export function Play({ code }: { code: string }) {
         ) : (
           <>
             {view.phase === 'reveal' && <RevealRole view={view} skin={skin} send={room.send} />}
-            {(view.phase === 'night' || view.phase === 'day') && !blackout && you.role && <RolePeek view={view} skin={skin} />}
-            {view.phase === 'night' && <Night view={view} skin={skin} send={room.send} />}
+            {(view.phase === 'night' || view.phase === 'day') && !dark && you.role && <RolePeek view={view} skin={skin} />}
+            {view.phase === 'night' && <Night view={view} skin={skin} send={room.send} clockOffset={room.clockOffset} />}
             {view.phase === 'day' && <Day view={view} skin={skin} send={room.send} clockOffset={room.clockOffset} />}
           </>
         )}
         {view.phase === 'over' && <Over view={view} skin={skin} send={room.send} switchGame={room.switchGame} />}
       </div>
-      {!blackout && <Announcements view={view} skin={skin} send={room.send} />}
+      {!dark && <Announcements view={view} skin={skin} send={room.send} />}
       {room.error && (
         <div className="fixed inset-x-4 bottom-6 z-50 mx-auto max-w-md rounded-2xl bg-mafia px-4 py-3 text-center font-bold text-white animate-rise">
           {room.error}
@@ -148,7 +156,7 @@ function JoinForm({ code, onJoin, error }: { code: string; onJoin: (name: string
   );
 }
 
-function Header({ view, send, sound, setSound }: { view: RoomView; send: Send; sound: boolean; setSound: (s: boolean) => void }) {
+function Header({ view, send, speaker }: { view: RoomView; send: Send; speaker: Speaker }) {
   const [menu, setMenu] = useState(false);
   const you = view.you!;
   const phase =
@@ -167,15 +175,7 @@ function Header({ view, send, sound, setSound }: { view: RoomView; send: Send; s
           {you.out ? ' · 👀 watching' : !you.alive && view.phase !== 'lobby' && ' · 👻 out'}
         </div>
       </div>
-      {you.isHost && !view.tvConnected && (
-        <button
-          className={`h-10 rounded-full px-3 text-sm font-bold ${sound ? 'bg-sky text-night-950' : 'bg-night-700'}`}
-          onClick={() => setSound(!sound && unlockAudio() !== undefined)}
-          aria-pressed={sound}
-        >
-          {sound ? '🔊' : '🔇'}
-        </button>
-      )}
+      {you.isHost && !view.tvConnected && <SoundToggle speaker={speaker} />}
       <button className="h-10 rounded-full bg-night-700 px-4 text-sm font-bold" onClick={() => setMenu(true)}>
         {you.isHost ? 'Host' : 'Menu'}
       </button>
@@ -554,7 +554,7 @@ function NightCardPanel({ card, view, skin, send }: { card: CardView; view: Room
   );
 }
 
-function Night({ view, skin, send }: { view: RoomView; skin: Skin; send: Send }) {
+function Night({ view, skin, send, clockOffset }: { view: RoomView; skin: Skin; send: Send; clockOffset: number }) {
   const you = view.you!;
   const night = view.night!;
 
@@ -596,7 +596,8 @@ function Night({ view, skin, send }: { view: RoomView; skin: Skin; send: Send })
       <div className="flex flex-1 flex-col items-center justify-center text-center">
         <div className="text-6xl">🌙</div>
         <h2 className="mt-4 text-2xl font-black">Night is coming</h2>
-        <p className="mt-1 text-mist">When the narrator says so, close your eyes. Your phone will light up if it's your turn.</p>
+        <p className="mt-1 text-mist">Tap I'm ready. When everyone is, the night falls: you'll be told to close your eyes.</p>
+        <p className="mt-2 text-sm text-haze">Your phone lights up if it's your turn.</p>
         {night.needReady ? (
           <Button className="mt-8 h-14 w-full text-lg" onClick={() => send({ type: 'ready' })}>
             I'm ready
@@ -607,6 +608,8 @@ function Night({ view, skin, send }: { view: RoomView; skin: Skin; send: Send })
       </div>
     );
   }
+
+  if (night.stage === 'dusk') return <Dusk ends={night.duskEnds} clockOffset={clockOffset} />;
 
   if (!night.awake) {
     return <div className="flex flex-1 items-center justify-center text-sm text-white/10">eyes closed</div>;
@@ -629,6 +632,21 @@ function Night({ view, skin, send }: { view: RoomView; skin: Skin; send: Send })
           {night.youDone ? 'Waiting for your team…' : 'Done, close my eyes'}
         </Button>
       )}
+    </div>
+  );
+}
+
+/** Night falls: every living player is told to close their eyes, with a countdown; then the screen goes black. */
+function Dusk({ ends, clockOffset }: { ends: number | null; clockOffset: number }) {
+  const left = useSecondsLeft(ends, clockOffset);
+  if (left === 0) return <div className="flex flex-1 items-center justify-center text-sm text-white/10">eyes closed</div>;
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center text-center" role="status">
+      <div className="text-8xl animate-float">🌙</div>
+      <h2 className="mt-6 text-5xl font-black leading-tight">Close your eyes</h2>
+      <p className="mt-3 text-lg font-bold text-mist">Night falls. Put your phone down and close your eyes.</p>
+      {left !== null && <div className="mt-8 text-7xl font-black tabular-nums text-sky">{left}</div>}
+      <p className="mt-8 text-sm text-haze">Your phone lights up if it's your turn.</p>
     </div>
   );
 }
