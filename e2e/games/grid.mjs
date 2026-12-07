@@ -6,7 +6,7 @@
 // isn't leading a team is checked for the colour of a hidden card, and so are their screens.
 // Set E2E_SHOTS to a folder to save screenshots of the TV and phones along the way.
 import { mkdirSync } from 'node:fs';
-import { phone, saveScreens, sleep } from '../lib.mjs';
+import { phone, saveScreens, sleep, visible } from '../lib.mjs';
 
 const SHOTS = process.env.E2E_SHOTS;
 const PHONE = { deviceScaleFactor: 2 };
@@ -313,8 +313,22 @@ async function voteMode(browser, base, artifacts, errors) {
 
       const own = hidden(before, kinds, turn);
       const card = reveals >= 6 ? kinds.indexOf('assassin') : reveals === 3 ? hidden(before, kinds, 'neutral')[0] : own[0];
+      // The vote that would reveal a word asks first; cancelling it sends nothing.
+      const vote = async (g) => {
+        await g.page.locator(`li[data-card="${card}"] button`).click();
+        const confirm = g.page.getByRole('button', { name: /^(Reveal|খুলুন)$/ });
+        if (!(await visible(confirm))) return;
+        if (!tally.cancelled) {
+          await g.page.getByRole('button', { name: /^(Cancel|বাতিল)$/ }).click();
+          if (tvView().board.cards[card].revealed) throw new Error('a cancelled deciding vote revealed the word');
+          tally.cancelled = 1;
+          await g.page.locator(`li[data-card="${card}"] button`).click();
+        }
+        await confirm.click();
+      };
       // The first vote shows as a marker for teammates and on the TV, and reveals nothing on its own.
-      await guessers[0].page.locator(`li[data-card="${card}"] button`).click();
+      if (guessers.length === 1) await vote(guessers[0]);
+      else await guessers[0].page.locator(`li[data-card="${card}"] button`).click();
       if (guessers.length > 1) {
         await until(() => tvView().board.votes.length === 1, 'the first vote');
         await tv.locator(`li[data-card="${card}"] [data-votes="1"]`).waitFor({ timeout: 5000 });
@@ -326,7 +340,7 @@ async function voteMode(browser, base, artifacts, errors) {
           await shot(tv, 'tv-votes');
           await shot(guessers[1].page, 'phone-voter');
         }
-        for (const g of guessers.slice(1, tvView().board.needed)) await g.page.locator(`li[data-card="${card}"] button`).click();
+        for (const g of guessers.slice(1, tvView().board.needed)) await vote(g);
       }
       const after = await until(() => (tvView().board.cards[card].revealed ? tvView() : null), `the vote to reveal card ${card}`);
       const outcome = checkReveal(before, after, kinds, card);
@@ -340,7 +354,7 @@ async function voteMode(browser, base, artifacts, errors) {
     await tv.getByText(/found the assassin/).first().waitFor();
     if ((await tv.locator('li[data-card][data-kind]').count()) !== 25) throw new Error('the TV does not show the full key at the end');
     await shot(tv, 'tv-over-assassin');
-    if (!tally.votedEnd || !tally.hostEnd || !tally.markers) throw new Error(`not every vote check ran: ${JSON.stringify(tally)}`);
+    if (!tally.votedEnd || !tally.hostEnd || !tally.markers || !tally.cancelled) throw new Error(`not every vote check ran: ${JSON.stringify(tally)}`);
     if (s.problems.length) throw new Error(s.problems.slice(0, 3).join(' | '));
     return `vote mode: ${reveals} words voted open, a turn voted to an end, one ended by the host, ${tally.markers} vote markers checked, ended by the assassin; ${s.frames()} views checked`;
   } catch (error) {

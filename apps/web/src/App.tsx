@@ -124,7 +124,9 @@ function RoomGate({ code, tv }: { code: string; tv: boolean }) {
   if (game === 'quest') return tv ? <QuestTv code={code} /> : <QuestPlay code={code} />;
   if (game === 'words') return tv ? <WordsTv code={code} /> : <WordsPlay code={code} />;
   if (game === 'grid') return tv ? <GridTv code={code} /> : <GridPlay code={code} />;
-  return tv ? <Tv code={code} /> : <Play code={code} />;
+  if (game === 'mafia' || game === null) return tv ? <Tv code={code} /> : <Play code={code} />;
+  // A game this version of the app doesn't know yet (it was added since this copy was loaded): ask for a reload.
+  return <UpdateNotice />;
 }
 
 function LocalApp() {
@@ -196,5 +198,19 @@ function LocalApp() {
       <Sky />
       {content}
     </>
+  );
+}
+
+function UpdateNotice() {
+  return (
+    <div className="grid min-h-dvh place-items-center p-6 text-center">
+      <div>
+        <h1 className="text-2xl font-black">This room is playing a game this copy of the app doesn't have yet</h1>
+        <p className="mt-2 font-bangla text-mist">এই রুমের খেলাটি আপনার অ্যাপে এখনো নেই। আপডেট করতে আবার লোড করুন।</p>
+        <button className="mt-6 rounded-2xl bg-sky px-6 py-3 font-black text-night-950" onClick={() => location.reload()}>
+          Reload · আবার লোড করুন
+        </button>
+      </div>
+    </div>
   );
 }

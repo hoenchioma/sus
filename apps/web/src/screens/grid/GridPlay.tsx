@@ -580,7 +580,7 @@ function ClueEntry({ view, text, send }: { view: View; text: GridText; send: Sen
   );
 }
 
-type Pending = { kind: 'reveal'; card: number } | { kind: 'end' } | null;
+type Pending = { kind: 'reveal'; card: number } | { kind: 'vote'; card: number } | { kind: 'end' } | null;
 
 function Board({ view, text, send }: { view: View; text: GridText; send: Send }) {
   const you = view.you!;
@@ -597,10 +597,12 @@ function Board({ view, text, send }: { view: View; text: GridText; send: Send })
   const myTeam = you.leader ?? you.team;
   const hostReveals = you.isHost && (!vote || hostPick || !you.canVote);
   const myVote = you.vote;
+  // The vote that would reveal a word asks first, like the host's tap: it can't be taken back.
+  const decides = (card: number) => b.votes.filter((v) => v.choice === card && v.voter !== you.id).length + 1 >= b.needed;
   const onPick = hostReveals
     ? (card: number) => setPending({ kind: 'reveal', card })
     : you.canVote
-      ? (card: number) => send({ type: 'vote', card: myVote === card ? null : card })
+      ? (card: number) => (myVote !== card && decides(card) ? setPending({ kind: 'vote', card }) : send({ type: 'vote', card: myVote === card ? null : card }))
       : undefined;
   const endVotes = b.votes.filter((v) => v.choice === 'end').length;
   const lang = view.settings.lang;
@@ -624,7 +626,7 @@ function Board({ view, text, send }: { view: View; text: GridText; send: Send })
           lang={lang}
           showKey={leading && showKey}
           onPick={onPick}
-          selected={pending?.kind === 'reveal' ? pending.card : vote && myVote !== 'end' ? myVote : null}
+          selected={pending && pending.kind !== 'end' ? pending.card : vote && myVote !== 'end' ? myVote : null}
           votes={vote ? votesByCard(view, myTeam === b.turn) : undefined}
         />
         {leading && showKey && (
@@ -668,7 +670,7 @@ function Board({ view, text, send }: { view: View; text: GridText; send: Send })
         <div className="fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-lg px-4 pb-[max(1rem,env(safe-area-inset-bottom))] animate-rise">
           <div className={`rounded-card bg-night-800 p-4 shadow-[0_-10px_40px_-10px_rgba(0,0,0,0.9)] ring-2 ${TEAM_STYLE[b.turn].ring}`}>
             <p className="text-center text-lg font-black">
-              {pending.kind === 'reveal' ? t.revealAsk(b.cards[pending.card]!.word, t.team[b.turn]) : t.endTurnAsk(t.team[b.turn])}
+              {pending.kind === 'end' ? t.endTurnAsk(t.team[b.turn]) : t.revealAsk(b.cards[pending.card]!.word, t.team[b.turn])}
             </p>
             <div className="mt-3 flex gap-2">
               <Button tone="ghost" className="flex-1" onClick={() => setPending(null)}>
@@ -677,11 +679,12 @@ function Board({ view, text, send }: { view: View; text: GridText; send: Send })
               <Button
                 className="flex-1"
                 onClick={() => {
-                  send({ type: 'admin', action: pending.kind === 'reveal' ? { kind: 'reveal', card: pending.card, team: b.turn } : { kind: 'endTurn', team: b.turn } });
+                  if (pending.kind === 'vote') send({ type: 'vote', card: pending.card });
+                  else send({ type: 'admin', action: pending.kind === 'reveal' ? { kind: 'reveal', card: pending.card, team: b.turn } : { kind: 'endTurn', team: b.turn } });
                   setPending(null);
                 }}
               >
-                {pending.kind === 'reveal' ? t.reveal : t.endTurn}
+                {pending.kind === 'end' ? t.endTurn : t.reveal}
               </Button>
             </div>
           </div>

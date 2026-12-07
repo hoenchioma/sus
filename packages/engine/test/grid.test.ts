@@ -270,7 +270,7 @@ describe('grid game votes', () => {
     expect(r.board!.turn).toBe(team);
   });
 
-  it('counts only connected guessers, and recounts when one drops', () => {
+  it("counts only connected guessers, but a phone dropping never settles a vote on its own", () => {
     const { r, run, team, guessers, env } = voteRoom(23);
     // Put three guessers on the turn's team, so one vote isn't a majority.
     if (guessers.length === 2) {
@@ -282,11 +282,23 @@ describe('grid game votes', () => {
     run(guessers[0]!.id, { type: 'vote', card });
     run(guessers[1]!.id, { type: 'vote', card: null });
     expect(r.board!.cards[card]!.revealed).toBe(false);
-    // Two of three phones drop: the one left is a majority of those still here.
+    // Two of three phones drop: a lone "what about this?" vote must not turn into a reveal by itself.
     setGridConnected(r, guessers[1]!.id, false, env().now);
-    expect(r.board!.cards[card]!.revealed).toBe(false);
     setGridConnected(r, guessers[2]!.id, false, env().now);
+    expect(r.board!.cards[card]!.revealed).toBe(false);
+    // The one still here is a majority of those here, once they vote again.
+    run(guessers[0]!.id, { type: 'vote', card });
     expect(r.board!.cards[card]!.revealed).toBe(true);
+  });
+
+  it('keeps a leader replaced mid-board out of the voting until the next board', () => {
+    const { r, run, team, admin } = voteRoom(41);
+    const old = r.leaders[team]!;
+    const next = r.members.find((m) => r.teams[m.id] === team && m.id !== old)!;
+    expect(admin({ kind: 'leader', team, player: next.id })).toBeNull();
+    expect(viewGrid(r, old).you!.canVote).toBe(false);
+    expect(run(old, { type: 'vote', card: cardsOf(r, team)[0]! })).toMatch(/sit out/);
+    expect(r.board!.votes[old]).toBeUndefined();
   });
 
   it('takes back a vote with null and moves a vote to another word', () => {

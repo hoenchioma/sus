@@ -63,6 +63,8 @@ export interface GridBoard {
   ending: 'words' | 'assassin' | 'host' | null;
   /** The card revealed last, for the TV to point at. */
   last: number | null;
+  /** Leaders replaced during this board: they've seen the key, so they don't vote until the next one. */
+  sawKey?: PlayerId[];
 }
 
 export interface GridRoom {
@@ -159,9 +161,9 @@ export function teamOf(room: GridRoom, id: PlayerId): GridTeam | null {
   return room.settings.mode === 'vote' ? room.teams[id] ?? null : null;
 }
 
-/** The guessers whose votes count now: the team's connected players, leader aside. */
+/** The guessers whose votes count now: the team's connected players, leader aside, and nobody who led this board. */
 function guessersOf(room: GridRoom, team: GridTeam) {
-  return room.members.filter((m) => here(m) && room.teams[m.id] === team && room.leaders[team] !== m.id);
+  return room.members.filter((m) => here(m) && room.teams[m.id] === team && room.leaders[team] !== m.id && !room.board?.sawKey?.includes(m.id));
 }
 
 /** Votes needed to reveal a word or end the turn: a strict majority of the connected guessers. */
@@ -217,7 +219,8 @@ export function setGridConnected(room: GridRoom, playerId: PlayerId, connected: 
   } else if (playerId === room.hostId) {
     room.hostLostAt = now;
   }
-  countVotes(room);
+  // Votes are settled only by someone voting: a phone dropping (a pocketed phone counts as gone after a while) must
+  // never turn a teammate's lone "what about this?" into a reveal.
 }
 
 /** Takes a player out of the lobby for good: off their team and out of any leader slot. */
@@ -419,6 +422,7 @@ export function applyGrid(room: GridRoom, playerId: PlayerId, cmd: GridCommand, 
       if (room.settings.mode !== 'vote') return 'The host picks the words in this game';
       if (room.leaders[b.turn] === playerId) return 'Leaders give the clues, not the guesses';
       if (room.teams[playerId] !== b.turn) return "It's not your team's turn";
+      if (b.sawKey?.includes(playerId)) return 'You led this board, so you sit out the guessing until the next one';
       if (cmd.card === null) delete b.votes[playerId];
       else if (cmd.card === 'end') {
         if (b.guesses === 0) return 'Make at least one guess first';
@@ -457,10 +461,12 @@ function admin(room: GridRoom, action: GridAdmin, env: Env): string | null {
       if (!player) return 'Each team needs a leader';
       if (room.leaders[otherTeam(action.team)] === player.id) return 'They lead the other team';
       if (room.settings.mode === 'vote' && room.teams[player.id] !== action.team) return 'Pick someone on that team';
+      const old = room.leaders[action.team];
+      if (old && old !== player.id) b.sawKey = [...(b.sawKey ?? []), old];
       room.leaders[action.team] = player.id;
       room.teams[player.id] = action.team;
       delete b.votes[player.id];
-      countVotes(room);
+      if (old) delete b.votes[old];
       return null;
     }
     case 'team': {
@@ -654,7 +660,7 @@ export function viewGrid(room: GridRoom, viewer: PlayerId | 'tv'): GridRoomView 
           isHost: me.id === room.hostId,
           team: myTeam,
           leader: myLead,
-          canVote: voting && myLead === null && myTeam === b!.turn,
+          canVote: voting && myLead === null && myTeam === b!.turn && !b!.sawKey?.includes(me.id),
           vote: b?.votes[me.id] ?? null,
         }
       : null,
