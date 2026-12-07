@@ -85,19 +85,37 @@ describe('quest room', () => {
     expect(viewQuest(r, 'tv').you).toBeNull();
   });
 
-  it("doesn't wait for absent players and lets the host skip a stuck Commander", () => {
+  it('waits for an offline player (no timer takes them out) until the host skips, and lets the host skip a stuck Commander', () => {
     const { r, members, env, advance } = room(6);
     for (const m of members) applyQuest(r, m.id, { type: 'seenRole' }, env());
     const s = questRoomState(r)!;
     const away = members.find((m) => m.id !== s.commander && m.id !== r.hostId)!;
     setQuestConnected(r, away.id, false, env().now);
-    advance(50_000);
+    advance(10 * 60_000);
     tickQuest(r, env());
-    expect(away.absent).toBe(true);
+    expect(away.absent).toBe(false);
+    expect(questNextAlarm(r)).toBeNull();
+    expect(quest.questOffline(r).map((p) => p.id)).toEqual([away.id]);
     applyQuest(r, r.hostId!, { type: 'admin', action: { kind: 'skip' } }, env());
     expect(questRoomState(r)!.phase).toBe('vote');
     for (const m of members) if (m.id !== away.id) applyQuest(r, m.id, { type: 'vote', approve: false }, env());
+    // Still waiting for them.
+    expect(questRoomState(r)!.votes).toHaveLength(0);
+    // Back, they carry on and vote.
+    setQuestConnected(r, away.id, true, env().now);
+    expect(applyQuest(r, away.id, { type: 'vote', approve: false }, env())).toBeNull();
     expect(questRoomState(r)!.votes).toHaveLength(1);
+    expect(questRoomState(r)!.votes[0]!.votes[away.id]).toBe(false);
+  });
+
+  it("lets the host's skip count an offline player's vote as approve", () => {
+    const { r, members, env } = room(6);
+    for (const m of members) applyQuest(r, m.id, { type: 'seenRole' }, env());
+    const away = members.find((m) => m.id !== questRoomState(r)!.commander && m.id !== r.hostId)!;
+    setQuestConnected(r, away.id, false, env().now);
+    applyQuest(r, r.hostId!, { type: 'admin', action: { kind: 'skip' } }, env());
+    for (const m of members) if (m.id !== away.id) applyQuest(r, m.id, { type: 'vote', approve: false }, env());
+    applyQuest(r, r.hostId!, { type: 'admin', action: { kind: 'skip' } }, env());
     expect(questRoomState(r)!.votes[0]!.votes[away.id]).toBe(true);
   });
 
@@ -136,8 +154,21 @@ describe('fuzz: quest rooms', () => {
       else if (roll < 0.06) setQuestConnected(r, someone.id, true, env().now);
       else if (roll < 0.065) applyQuest(r, r.hostId!, { type: 'admin', action: { kind: 'undo' } }, env());
       else if (roll < 0.075) applyQuest(r, r.hostId!, { type: 'admin', action: { kind: 'skip' } }, env());
+      else if (roll < 0.08) {
+        // Nobody is taken out automatically: the host removes someone the game is waiting on.
+        const waiting = quest.questOffline(r);
+        if (waiting.length) applyQuest(r, r.hostId!, { type: 'admin', action: { kind: random() < 0.2 ? 'ban' : 'kick', player: pick(waiting).id } }, env());
+      } else if (roll < 0.082) joinQuest(r, `New${loops}`, env());
       if (!r.hostId) r.hostId = members[0]!.id;
 
+      for (const m of r.members) {
+        if (m.absent) {
+          const v = viewQuest(r, m.id);
+          expect(v.you?.out).toBeTruthy();
+          expect(v.you?.role).toBeUndefined();
+          expect(v.you?.knows.players).toEqual([]);
+        }
+      }
       for (const m of members) {
         if (m.absent || !m.connected) continue;
         const v = viewQuest(r, m.id);
@@ -219,23 +250,124 @@ describe('quest team sizes', () => {
 });
 
 describe('quest removals', () => {
-  it("keeps a removed player out when their old phone reconnects, until a rejoin code; a rematch forgets it", () => {
-    const { r, members, env } = room(5);
-    const host = r.hostId!;
-    const gone = members.find((m) => m.id !== host)!;
-    const token = gone.token;
-    expect(applyQuest(r, host, { type: 'admin', action: { kind: 'kick', player: gone.id } }, env())).toBeNull();
-    expect(r.kicked).toEqual([gone.id]);
-    // Their old token stops working, so the server closes their phone's socket.
-    expect(gone.token).not.toBe(token);
-    setQuestConnected(r, gone.id, true, env().now);
-    expect(gone.absent).toBe(true);
-    expect(gone.connected).toBe(false);
-    applyQuest(r, host, { type: 'admin', action: { kind: 'rejoinCode', player: gone.id } }, env());
-    const code = Object.keys(r.rejoinCodes)[0]!;
-    expect(quest.useQuestRejoinCode(r, code, env())!.id).toBe(gone.id);
-    expect(r.kicked).toEqual([]);
-    expect(gone.absent).toBe(false);
+  /** A game of six, with everyone past the reveal and a team proposed, so the vote is open. */
+  function voting() {
+    const t = room(6);
+    for (const m of t.members) applyQuest(t.r, m.id, { type: 'seenRole' }, t.env());
+    const s = questRoomState(t.r)!;
+    applyQuest(t.r, s.commander, { type: 'propose', team: t.members.slice(0, 2).map((m) => m.id) }, t.env());
+    expect(questRoomState(t.r)!.phase).toBe('vote');
+    const target = t.members.find((m) => m.id !== t.r.hostId && !s.team?.includes(m.id))!;
+    return { ...t, host: t.r.hostId!, target };
+  }
+
+  it('kick mid-game: out of this game (seat stays, approves), can\'t act from any phone, watching, and in the next lobby', () => {
+    const { r, members, env, host, target } = voting();
+    const token = target.token;
+    expect(applyQuest(r, host, { type: 'admin', action: { kind: 'kick', player: target.id } }, env())).toBeNull();
+    expect(target).toMatchObject({ absent: true, out: 'kicked', connected: true, token });
+    expect(applyQuest(r, target.id, { type: 'vote', approve: false }, env())).toBe("You're not in this game");
+    // Reconnecting changes nothing.
+    setQuestConnected(r, target.id, false, env().now);
+    setQuestConnected(r, target.id, true, env().now);
+    expect(target.absent).toBe(true);
+    // Their view: out, watching, nothing private.
+    const v = viewQuest(r, target.id);
+    expect(v.you).toMatchObject({ out: 'kicked', knows: { kind: 'none', players: [] } });
+    expect(v.you?.role).toBeUndefined();
+    expect(v.you?.card).toBeUndefined();
+    expect(v.players.find((p) => p.id === target.id)).toMatchObject({ absent: true, out: 'kicked' });
+    // The vote doesn't wait for them: their seat approves.
+    for (const m of members) if (m.id !== target.id) applyQuest(r, m.id, { type: 'vote', approve: false }, env());
+    expect(questRoomState(r)!.votes[0]!.votes[target.id]).toBe(true);
+    // Next game: they're in it.
+    applyQuest(r, host, { type: 'admin', action: { kind: 'end' } }, env());
+    applyQuest(r, host, { type: 'admin', action: { kind: 'rematch' } }, env());
+    expect(r.members.find((m) => m.id === target.id)).toMatchObject({ absent: false });
+    expect(r.members.find((m) => m.id === target.id)?.out).toBeUndefined();
+  });
+
+  it('kick in the lobby: out of the lobby, and they can join again', () => {
+    const r = createQuestRoom('KICK', 0);
+    let n = 0;
+    const env = (): Env => ({ now: 0, random: rng(5), id: () => `k-${++n}` });
+    const [host, bo] = ['Ali', 'Bo'].map((name) => joinQuest(r, name, env()) as Member);
+    expect(applyQuest(r, host!.id, { type: 'admin', action: { kind: 'kick', player: bo!.id } }, env())).toBeNull();
+    expect(r.members.map((m) => m.name)).toEqual(['Ali']);
+    expect(typeof joinQuest(r, 'bo', env())).toBe('object');
+    // The host can't kick themselves.
+    expect(applyQuest(r, host!.id, { type: 'admin', action: { kind: 'kick', player: host!.id } }, env())).toMatch(/yourself/);
+  });
+
+  it('leave mid-game: out of this game, every phone on the seat is closed, and coming back they watch', () => {
+    const { r, members, env, target } = voting();
+    const token = target.token;
+    expect(applyQuest(r, target.id, { type: 'leave' }, env())).toBeNull();
+    expect(target).toMatchObject({ absent: true, out: 'left', connected: false });
+    expect(target.token).not.toBe(token);
+    expect(applyQuest(r, target.id, { type: 'vote', approve: false }, env())).toBe("You're not in this game");
+    for (const m of members) if (m.id !== target.id) applyQuest(r, m.id, { type: 'vote', approve: false }, env());
+    expect(questRoomState(r)!.votes[0]!.votes[target.id]).toBe(true);
+    // Not back by the next game: not in its lobby.
+    applyQuest(r, r.hostId!, { type: 'admin', action: { kind: 'end' } }, env());
+    applyQuest(r, r.hostId!, { type: 'admin', action: { kind: 'rematch' } }, env());
+    expect(r.members.some((m) => m.id === target.id)).toBe(false);
+  });
+
+  it('leave and come back (by name, on the server) before the next game: watching now, in the next lobby', () => {
+    const { r, env, target } = voting();
+    applyQuest(r, target.id, { type: 'leave' }, env());
+    setQuestConnected(r, target.id, true, env().now);
+    expect(viewQuest(r, target.id).you?.out).toBe('left');
+    applyQuest(r, r.hostId!, { type: 'admin', action: { kind: 'end' } }, env());
+    applyQuest(r, r.hostId!, { type: 'admin', action: { kind: 'rematch' } }, env());
+    expect(r.members.find((m) => m.id === target.id)?.absent).toBe(false);
+  });
+
+  it('ban: out of the game and the room; token, phone key, device and name are blocked until unbanned', () => {
+    const { r, env, host, target } = voting();
+    target.phone = '0123456789abcdef0123';
+    target.device = 'device-1';
+    const token = target.token;
+    expect(applyQuest(r, host, { type: 'admin', action: { kind: 'ban', player: target.id } }, env())).toBeNull();
+    expect(target).toMatchObject({ absent: true, out: 'banned', connected: false });
+    expect(target.token).not.toBe(token);
+    expect(mafia.isBanned(r, { token })).toBe(true);
+    expect(mafia.isBanned(r, { phone: '0123456789abcdef0123' })).toBe(true);
+    expect(mafia.isBanned(r, { device: 'device-1' })).toBe(true);
+    expect(mafia.isBanned(r, { name: `  ${target.name.toUpperCase()} ` })).toBe(true);
+    expect(mafia.isBanned(r, { name: 'Someone else', phone: 'ffffffffffffffffffff' })).toBe(false);
+    expect(joinQuest(r, target.name.toLowerCase(), env())).toBe(mafia.BANNED_MESSAGE);
+    expect(applyQuest(r, target.id, { type: 'vote', approve: false }, env())).toBe("You're not in this game");
+    expect(mafia.bannedList(r)).toEqual([{ id: target.id, name: target.name }]);
+    // Banned players aren't carried into the next game.
+    applyQuest(r, host, { type: 'admin', action: { kind: 'end' } }, env());
+    applyQuest(r, host, { type: 'admin', action: { kind: 'rematch' } }, env());
+    expect(r.members.some((m) => m.id === target.id)).toBe(false);
+    // Unbanned, they can join again.
+    expect(applyQuest(r, host, { type: 'admin', action: { kind: 'unban', player: target.id } }, env())).toBeNull();
+    expect(mafia.isBanned(r, { token, name: target.name, phone: target.phone, device: target.device })).toBe(false);
+    expect(typeof joinQuest(r, target.name, env())).toBe('object');
+  });
+
+  it('newcomers mid-game watch it, with nothing private, and are in the next lobby', () => {
+    const { r, members, env, host } = voting();
+    const late = joinQuest(r, 'Late', env()) as Member;
+    expect(late).toMatchObject({ absent: true, out: 'watching' });
+    expect(applyQuest(r, late.id, { type: 'vote', approve: true }, env())).toBe("You're not in this game");
+    const v = viewQuest(r, late.id);
+    expect(v.you).toMatchObject({ out: 'watching', canGuess: false });
+    expect(v.you?.role).toBeUndefined();
+    expect(v.players.some((p) => p.id === late.id)).toBe(false);
+    expect(v.watchers.map((w) => w.name)).toEqual(['Late']);
+    // The board counts the seats, not the people watching.
+    expect(v.board!.teams).toEqual(viewQuest(r, members[0]!.id).board!.teams);
+    for (const m of members) applyQuest(r, m.id, { type: 'vote', approve: true }, env());
+    expect(questRoomState(r)!.votes).toHaveLength(1);
+    applyQuest(r, host, { type: 'admin', action: { kind: 'end' } }, env());
+    applyQuest(r, host, { type: 'admin', action: { kind: 'rematch' } }, env());
+    expect(r.members.find((m) => m.id === late.id)).toMatchObject({ absent: false });
+    expect(r.members).toHaveLength(7);
   });
 });
 
@@ -293,22 +425,23 @@ describe('switching games in one room', () => {
     return { r, members };
   };
 
-  it('keeps everyone, their tokens, the host and rejoin codes, both ways', () => {
+  it('keeps everyone, their tokens, the host and the banned list, both ways', () => {
     const { r, members } = people(7);
     r.hostId = members[2]!.id;
-    r.rejoinCodes = { ABCDE: members[4]!.id };
+    r.banned = [{ id: 'gone', name: 'Gone', tokens: ['t'], at: 0 }];
     const q = quest.questRoomWithPeople(r, 'avalon') as QuestRoom;
     expect(q.kind).toBe('quest');
     expect(q.settings.skin).toBe('avalon');
     expect(q.phase).toBe('lobby');
     expect(q.members.map((m) => [m.id, m.token])).toEqual(members.map((m) => [m.id, m.token]));
     expect(q.hostId).toBe(members[2]!.id);
-    expect(q.rejoinCodes).toEqual({ ABCDE: members[4]!.id });
+    expect(q.banned).toEqual(r.banned);
 
     const back = roomWithPeople(q);
     expect('kind' in back).toBe(false);
     expect(back.members.map((m) => m.id)).toEqual(members.map((m) => m.id));
     expect(back.hostId).toBe(members[2]!.id);
+    expect(back.banned).toEqual(r.banned);
     // A Mafia lobby suggests roles for whoever is there, like it does when people join.
     expect(Object.values(back.settings.counts).reduce((a, b) => a + (b ?? 0), 0)).toBe(7);
   });

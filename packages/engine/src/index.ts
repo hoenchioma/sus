@@ -10,3 +10,4 @@ export * from './mafia/online';
 export * as quest from './quest';
 export * from './stats';
 export * as words from './words';
+export * from './core/people';

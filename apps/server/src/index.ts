@@ -1,8 +1,12 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
   apply,
+  banFor,
+  bannedList,
+  BANNED_MESSAGE,
   createRoom,
   join,
+  mafiaOffline,
   mafiaRoomRecord,
   nextAlarm,
   roomWithPeople,
@@ -11,7 +15,6 @@ import {
   questRoomRecord,
   tick,
   trackerRecord,
-  useRejoinCode,
   viewFor,
   words,
   type Command,
@@ -33,8 +36,8 @@ const gameOf = (room: AnyRoom): GameId => (isQuest(room) ? 'quest' : isWords(roo
 const games = {
   join: (room: AnyRoom, name: string, env: GameEnv): Member | string =>
     isQuest(room) ? quest.joinQuest(room, name, env) : isWords(room) ? words.joinWords(room, name, env) : join(room, name, env),
-  rejoin: (room: AnyRoom, code: string, env: GameEnv) =>
-    isQuest(room) ? quest.useQuestRejoinCode(room, code, env) : isWords(room) ? words.useWordsRejoinCode(room, code, env) : useRejoinCode(room, code, env),
+  /** In-game players whose phones are offline: the game is waiting for them, and the host is told. */
+  offline: (room: AnyRoom) => (isQuest(room) ? quest.questOffline(room) : isWords(room) ? words.wordsOffline(room) : mafiaOffline(room)),
   connected: (room: AnyRoom, id: string, on: boolean, now: number) =>
     isQuest(room) ? quest.setQuestConnected(room, id, on, now) : isWords(room) ? words.setWordsConnected(room, id, on, now) : setConnected(room, id, on, now),
   apply: (room: AnyRoom, id: string, cmd: unknown, env: GameEnv) =>
@@ -68,10 +71,8 @@ interface Env extends StatsEnv {
 interface Attachment {
   playerId: string | null;
   tv: boolean;
-  /** The token the player joined or reconnected with; once the game changes it (a kick, a rejoin code), the socket is closed. */
+  /** The token the player joined or reconnected with; once the game changes it (they left, or were banned), the socket is closed. */
   token?: string;
-  /** Wrong rejoin codes sent on this socket; past the limit it is closed. */
-  rejoinFails?: number;
   /** When this socket last sent anything (phones and TVs ping every 10 seconds). */
   heard?: number;
   /** Closed for going quiet: no longer counted as here. */
@@ -82,6 +83,7 @@ interface Attachment {
 
 type ClientMessage =
   | { type: 'join'; name: string; device?: string; phone?: string; test?: boolean }
+  /** From phones on an older version: rejoin codes are gone, so it's only answered with how to come back. */
   | { type: 'rejoin'; code: string; device?: string; phone?: string; test?: boolean }
   | { type: 'answerRejoin'; id: string; allow: boolean }
   | { type: 'ping' }
@@ -98,12 +100,6 @@ const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
  * and could be picked to stand in for a host who dropped.
  */
 const SILENT_MS = 35_000;
-/**
- * Wrong rejoin codes one connection may send before it is closed. Counted per connection, never per room: a
- * room-wide limit would let anyone who knows the room code lock real players out. Codes have about a trillion
- * possibilities, so this only stops a single connection from hammering the room.
- */
-const REJOIN_ATTEMPTS = 5;
 
 /** On Cloudflare's free plan, every storage call throws this once the day's write allowance is used up. */
 const isQuotaError = (e: unknown) => e instanceof Error && /exceeded allowed .* durable objects free tier/i.test(e.message);
@@ -223,8 +219,8 @@ export class RoomObject extends DurableObject<Env> {
   }
 
   /**
-   * A player's socket that no longer speaks for them: they were removed from the room, or their token was
-   * replaced (kicked mid-game, or let back in on another phone with a rejoin code). Same for every game.
+   * A player's socket that no longer speaks for them: they were removed from the room (out of the lobby), or their
+   * seat's token was replaced (they left the game, or were banned). Same for every game.
    */
   private isStale(att: Attachment) {
     if (!att.playerId || !this.room) return false;
@@ -232,11 +228,14 @@ export class RoomObject extends DurableObject<Env> {
     return !member || (att.token !== undefined && member.token !== att.token);
   }
 
-  /** Closes stale sockets; the phone reconnects with its old token and is asked to join again. */
+  /** Closes stale sockets; the phone reconnects with its old token and is asked to join again (or told it's banned). */
   private closeStale() {
     for (const { ws, att } of this.sockets()) {
       if (!this.isStale(att)) continue;
       try {
+        if (!this.room!.members.some((m) => m.id === att.playerId)) {
+          ws.send(JSON.stringify({ type: 'error', message: "You're no longer in this room. Join again to come back." }));
+        }
         ws.close(4004, 'removed');
       } catch {
         // Already closing.
@@ -274,12 +273,28 @@ export class RoomObject extends DurableObject<Env> {
     return this.sockets().flatMap(({ att }) => (att.ask ? [{ id: att.ask.id, name: att.ask.name }] : []));
   }
 
+  /**
+   * Turns away a phone the host banned: it's told so (its screen says it can't join) and its socket is closed. A name
+   * that someone banned had is only refused, so a different person who happens to type it can pick another.
+   */
+  private turnAway(ws: WebSocket, viaName: boolean) {
+    if (viaName) {
+      ws.send(JSON.stringify({ type: 'error', message: 'The host has banned that name from this room.' }));
+      return;
+    }
+    ws.send(JSON.stringify({ type: 'banned', message: BANNED_MESSAGE }));
+    ws.close(4005, 'banned');
+  }
+
   private viewMessage(att: Attachment) {
+    const room = this.room!;
+    const host = !!att.playerId && att.playerId === room.hostId;
     return {
       type: 'view',
       now: Date.now(),
-      view: games.view(this.room!, att.tv ? 'tv' : att.playerId!),
-      options: { rejoinByName: this.room!.rejoinByName !== false, ...(att.playerId && att.playerId === this.room!.hostId ? { requests: this.requests() } : {}) },
+      view: games.view(room, att.tv ? 'tv' : att.playerId!),
+      // For the host: phones asking to be let back in, in-game players whose phones are offline, and who is banned.
+      options: { rejoinByName: room.rejoinByName !== false, ...(host ? { requests: this.requests(), offline: games.offline(room), banned: bannedList(room) } : {}) },
       storageFullUntil: this.storageFull ? quotaResetsAt() : null,
     };
   }
@@ -338,6 +353,11 @@ export class RoomObject extends DurableObject<Env> {
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment(att);
 
+    // A banned player's phone coming back with the token it had.
+    if (!member && token && banFor(room, { token })) {
+      this.turnAway(server, false);
+      return new Response(null, { status: 101, webSocket: client });
+    }
     if (member) games.connected(room, member.id, true, Date.now());
     if (att.tv || member) {
       await this.commit();
@@ -394,14 +414,24 @@ export class RoomObject extends DurableObject<Env> {
     games.tick(room, env);
     const fail = (message: string) => ws.send(JSON.stringify({ type: 'error', message }));
 
+    if (msg.type === 'rejoin') return fail('Rejoin codes are no longer used: type your name to come back.');
+
+    // Nobody the host banned gets in: not by name, from their phone, with their stats device, or with an old token.
+    if (msg.type === 'join') {
+      const ban = banFor(room, { phone: msg.phone, device: msg.device, token: att.token });
+      if (ban) return this.turnAway(ws, false);
+      if (banFor(room, { name: String(msg.name ?? '') })) return this.turnAway(ws, true);
+    }
+
     // Rejoin by name: joining with a name already in the room is that player coming back. From the same phone (its
     // browser's key matches) they go straight back into their seat; from another phone the host is asked first, so
-    // nobody can take a seat (and see its role) just by typing a name. A player the host removed still needs a code.
+    // nobody can take a seat (and see its role) just by typing a name. A player out of this game (taken out, or left)
+    // comes back to watch it, and is in the next one.
     if (msg.type === 'join' && room.rejoinByName !== false) {
       const name = String(msg.name ?? '').trim().toLowerCase();
       const seat = room.members.find((m) => m.name.toLowerCase() === name);
       if (seat) {
-        if ('kicked' in room && room.kicked?.includes(seat.id)) return fail('The host removed that player. Ask the host for a rejoin code.');
+        if (seat.out === 'banned') return this.turnAway(ws, true);
         if (!isPhoneKey(msg.phone) || seat.phone !== msg.phone) {
           ws.serializeAttachment({ ...att, ask: { id: crypto.randomUUID(), seat: seat.id, name: seat.name } } satisfies Attachment);
           ws.send(JSON.stringify({ type: 'asking', name: seat.name }));
@@ -413,20 +443,9 @@ export class RoomObject extends DurableObject<Env> {
       }
     }
 
-    if (msg.type === 'join' || msg.type === 'rejoin') {
-      const result = msg.type === 'join' ? games.join(room, msg.name, env) : games.rejoin(room, String(msg.code ?? ''), env) ?? 'That code is not valid';
-      if (typeof result === 'string') {
-        if (msg.type === 'rejoin') {
-          const fails = (att.rejoinFails ?? 0) + 1;
-          ws.serializeAttachment({ ...att, rejoinFails: fails } satisfies Attachment);
-          if (fails >= REJOIN_ATTEMPTS) {
-            fail('Too many wrong codes. Check the code with the host and try again.');
-            ws.close(4008, 'too many wrong codes');
-            return;
-          }
-        }
-        return fail(result);
-      }
+    if (msg.type === 'join') {
+      const result = games.join(room, msg.name, env);
+      if (typeof result === 'string') return fail(result);
       // A random ID from the phone, so the same phone can be recognised across games in the stats.
       if (statsReady(this.env) && isDeviceId(msg.device)) result.device = msg.device;
       if (isPhoneKey(msg.phone)) result.phone = msg.phone;
@@ -450,7 +469,9 @@ export class RoomObject extends DurableObject<Env> {
       const asker = this.sockets().find((s) => s.att.ask?.id === msg.id);
       if (!asker) return;
       const { seat } = asker.att.ask!;
-      if (msg.allow !== true || !room.members.some((m) => m.id === seat)) {
+      const member = room.members.find((m) => m.id === seat);
+      // A seat whose player has since been banned can't be let back into, even by the host.
+      if (msg.allow !== true || !member || member.out === 'banned' || banFor(room, { name: member.name })) {
         asker.ws.serializeAttachment({ ...asker.att, ask: undefined } satisfies Attachment);
         asker.ws.send(JSON.stringify({ type: 'error', message: "The host didn't let you back in." }));
         asker.ws.send(JSON.stringify({ type: 'askDone' }));
