@@ -169,7 +169,11 @@ async function hostMode(browser, base, artifacts, errors) {
 
     const tally = { hit: 0, miss: 0, limit: 0, cancelled: 0, ended: 0, clues: 0 };
     let hidOnce = false;
+    // The host's phone and the TV describe the same moment of the board (on a slow network, one view lands later).
+    const sameBoard = (x, y) =>
+      x?.phase === y?.phase && x?.board?.turn === y?.board?.turn && x?.board?.guesses === y?.board?.guesses && x?.board?.cards.filter((c) => c.revealed).length === y?.board?.cards.filter((c) => c.revealed).length;
     for (let step = 0; step < 90; step++) {
+      await until(() => sameBoard(s.views.get('Hana Host'), s.views.get('tv')), "the host's phone to catch up with the TV");
       const before = s.views.get('tv');
       if (before.phase !== 'play') break;
       const turn = before.board.turn;

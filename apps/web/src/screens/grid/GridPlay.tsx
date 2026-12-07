@@ -562,8 +562,14 @@ function Board({ view, text, send }: { view: View; text: GridText; send: Send })
   const [showKey, setShowKey] = useState(true);
   const [hostPick, setHostPick] = useState(false);
   const [pending, setPending] = useState<Pending>(null);
-  // Whatever was waiting for a confirm belongs to a board that has moved on.
-  useEffect(() => setPending(null), [b.turn, b.guesses, b.number]);
+  // A confirm waiting for a word that has since been revealed, or from a turn or board that has moved on, goes away;
+  // another word revealed meanwhile doesn't touch it (that update can land just as the host taps).
+  const pendingCard = pending && pending.kind !== 'end' ? pending.card : null;
+  const pendingGone = pendingCard !== null && !!b.cards[pendingCard]?.revealed;
+  useEffect(() => setPending(null), [b.turn, b.number]);
+  useEffect(() => {
+    if (pendingGone) setPending(null);
+  }, [pendingGone]);
 
   const vote = view.settings.mode === 'vote';
   const leading = you.leader !== null;
