@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { TestControls } from '../../components/TestControls';
 import { BannedScreen, HostRoomControls, JoinNameHint, LeaveButton, OutOfGame, PeopleControls, ShareRoomLink, usePeopleActions, type Moment, type Person, type Stage } from '../../components/RoomControls';
 import QRCode from 'qrcode';
 import { quest } from '@sus/engine';
@@ -175,6 +176,7 @@ function Menu({ open, onClose, view, text, send }: { open: boolean; onClose: () 
       <div className={`flex flex-col gap-2 ${text.font}`}>
         <LeaveButton code={view.code} game="quest" moment={moment} isHost={you.isHost} others={others} lang={text.lang} onLeave={(next) => send({ type: 'leave', successor: next })} className="mb-3" />
         {you.isHost && <HostRoomControls code={view.code} lang={text.lang} />}
+        <TestControls lang={text.lang} />
         {you.isHost && view.phase === 'game' && (
           <div className="grid grid-cols-2 gap-2">
             {view.paused ? <Button tone="ghost" onClick={() => admin({ kind: 'resume' })}>▶ {t.resume}</Button> : <Button tone="ghost" onClick={() => admin({ kind: 'pause' })}>⏸ {t.pause}</Button>}

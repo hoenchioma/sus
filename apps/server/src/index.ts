@@ -5,7 +5,14 @@ import {
   bannedList,
   BANNED_MESSAGE,
   createRoom,
+  dummiesOf,
+  dummyMoves,
+  dummyTurn,
+  finishStep,
   join,
+  jumpTo,
+  mafiaBot,
+  MAX_DUMMIES,
   mafiaOffline,
   mafiaRoomRecord,
   nextAlarm,
@@ -19,8 +26,11 @@ import {
   words,
   grid,
   mystery,
+  type BotGame,
   type Command,
   type Env as GameEnv,
+  type GameBot,
+  type RoomPeople,
   type GameRecord,
   type Member,
   type Room,
@@ -90,6 +100,44 @@ const games = {
           : viewFor(room, viewer),
 };
 
+/**
+ * Each game's dummy players for test rooms (see packages/engine/src/core/bots.ts). Adding a game's bot here is all the
+ * test-room code needs: dummies, Finish this step and Jump to… work through it.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const BOTS: { [G in GameId]?: GameBot<any, any> } = {
+  mafia: mafiaBot,
+  quest: quest.questBot,
+  words: words.wordsBot,
+  grid: grid.gridBot,
+  mystery: mystery.mysteryBot,
+};
+
+/** A room's game as the test-room code sees it: its bot, and the game's own apply and tick. */
+function botGame(room: AnyRoom): BotGame<AnyRoom, unknown> | null {
+  const bot = BOTS[gameOf(room)];
+  return bot ? { bot, apply: games.apply, tick: games.tick } : null;
+}
+
+/** A test room (made at /test): dummies, the host's test controls, and nothing recorded in the stats. */
+const isTestRoom = (room: AnyRoom) => (room as RoomPeople).test === true;
+
+/** What the host of a test room can ask for. Everything else refuses these. */
+type TestAction =
+  | { kind: 'addDummies'; count: number }
+  | { kind: 'removeDummy'; player: string }
+  | { kind: 'removeDummies' }
+  | { kind: 'skipTimer' }
+  | { kind: 'finishStep' }
+  | { kind: 'jump'; target: string };
+
+/** How soon a dummy makes its next move: 1 to 2.5 seconds, so a game of dummies moves at a pace you can follow. */
+const dummyDelay = () => 1000 + Math.floor(Math.random() * 1500);
+/** Dummy moves in a row the game refused before the dummies stop until something else happens in the room. */
+const MAX_DUMMY_MISSES = 5;
+/** The least time between two "Finish this step" or "Jump to…" in one room. */
+const HEAVY_TEST_GAP_MS = 1500;
+
 /** A fresh lobby of the given game holding the room's people, or why they don't fit. */
 function roomFor(game: GameId, people: AnyRoom): AnyRoom | string {
   if (game === 'quest') return quest.questRoomWithPeople(people);
@@ -129,7 +177,9 @@ type ClientMessage =
   | { type: 'ping' }
   | { type: 'command'; command: unknown }
   | { type: 'switchGame'; game: GameId }
-  | { type: 'roomOptions'; rejoinByName?: boolean };
+  | { type: 'roomOptions'; rejoinByName?: boolean }
+  /** The host's test controls; refused outside test rooms. */
+  | { type: 'test'; action: TestAction };
 
 /** A phone's key for this app: a random ID its browser keeps (see apps/web/src/lib/room.ts). */
 const isPhoneKey = (key: unknown): key is string => typeof key === 'string' && /^[0-9a-f-]{16,40}$/i.test(key);
@@ -169,6 +219,12 @@ export class RoomObject extends DurableObject<Env> {
   private room: AnyRoom | null = null;
   /** Set while saves fail on the daily quota: the room keeps running from memory and players are warned. */
   private storageFull = false;
+  /** Test rooms: when the next dummy moves (memory only; after a restart the next save schedules it again). */
+  private dummyAt: number | null = null;
+  /** Until when the last "Finish this step" or "Jump to…" keeps the next one waiting. */
+  private busyUntil = 0;
+  /** Test rooms: dummy moves refused in a row (a bot bug); past a few, the dummies wait for something else to happen. */
+  private dummyMisses = 0;
 
   private gameEnv(): GameEnv {
     return { now: Date.now(), random: Math.random, id: () => crypto.randomUUID() };
@@ -197,8 +253,8 @@ export class RoomObject extends DurableObject<Env> {
   /** The record of a game that has just ended, once per ending (a game can end again after the host undoes a step). */
   private finishedGame(): GameRecord | null {
     const room = this.room!;
-    // Word-game rounds, grid boards and murder mysteries aren't recorded.
-    if (isWords(room) || isGrid(room) || isMystery(room) || room.phase !== 'over') return null;
+    // Test rooms are never recorded; neither are word-game rounds, grid boards and murder mysteries.
+    if (isTestRoom(room) || isWords(room) || isGrid(room) || isMystery(room) || room.phase !== 'over') return null;
     // Changes whenever the ending changes, e.g. a host undoes the last vote and it goes the other way.
     const key = `${room.gameId}:${hashOf(JSON.stringify(room.steps))}`;
     // Rooms recorded before the key above existed hold `gameId:stepCount`; treat those as recorded too.
@@ -225,9 +281,44 @@ export class RoomObject extends DurableObject<Env> {
       console.error('room timer stuck after alarm', { code: this.room.code, phase: this.room.phase, due });
       due = null;
     }
-    const alarms = [due, this.everyoneGone() ? Date.now() + ROOM_TTL_MS : null].filter((t): t is number => t !== null);
+    const alarms = [due, this.nextDummyMove(), this.everyoneGone() ? Date.now() + ROOM_TTL_MS : null].filter((t): t is number => t !== null);
     if (alarms.length) await this.ctx.storage.setAlarm(Math.max(Date.now() + 50, Math.min(...alarms)));
     else await this.ctx.storage.deleteAlarm();
+  }
+
+  /** Dummies whose phone someone has open (the `#as=` link): a person is playing them, so they don't move on their own. */
+  private heldDummies(): Set<string> {
+    const room = this.room;
+    if (!room) return new Set();
+    const bots = new Set(dummiesOf(room).map((m) => m.id));
+    // Only open sockets: while a dummy's tab is closing (webSocketClose), its dummy is already free to play on.
+    const open = this.sockets().filter(({ ws }) => ws.readyState === WebSocket.OPEN);
+    return new Set(open.flatMap(({ att }) => (att.playerId && bots.has(att.playerId) && !this.isStale(att) ? [att.playerId] : [])));
+  }
+
+  /**
+   * In a test room, when the next dummy moves: while someone is here and a dummy has a move (and the dummies' moves
+   * aren't being refused). Null otherwise, so a finished game or an empty room costs no alarms.
+   */
+  private nextDummyMove(): number | null {
+    const room = this.room;
+    const game = room && isTestRoom(room) ? botGame(room) : null;
+    let waiting = false;
+    try {
+      waiting = !!game && !this.everyoneGone() && this.dummyMisses < MAX_DUMMY_MISSES && dummyMoves(room!, game, this.gameEnv(), this.heldDummies()).length > 0;
+    } catch (error) {
+      // A dummy that can't decide must never stop the room from saving: it just stops playing on its own.
+      console.error('dummy move failed', { game: room ? gameOf(room) : null, error: String(error) });
+    }
+    if (!waiting) this.dummyAt = null;
+    else if (this.dummyAt === null || this.dummyAt <= Date.now()) this.dummyAt = Date.now() + dummyDelay();
+    return this.dummyAt;
+  }
+
+  /** A phone opened or closed. A dummy always counts as here, even after someone closes its phone. */
+  private markConnected(room: AnyRoom, playerId: string, on: boolean, now: number) {
+    if (!on && room.members.find((m) => m.id === playerId)?.bot) return;
+    games.connected(room, playerId, on, now);
   }
 
   private sockets() {
@@ -251,7 +342,7 @@ export class RoomObject extends DurableObject<Env> {
       }
       changed = true;
       const stillHere = this.sockets().some((s) => s.att.playerId && s.att.playerId === att.playerId && !this.isStale(s.att));
-      if (att.playerId && !stillHere) games.connected(room, att.playerId, false, att.heard);
+      if (att.playerId && !stillHere) this.markConnected(room, att.playerId, false, att.heard);
     }
     return changed;
   }
@@ -343,9 +434,85 @@ export class RoomObject extends DurableObject<Env> {
       now: Date.now(),
       view: games.view(room, att.tv ? 'tv' : att.playerId!),
       // For the host: phones asking to be let back in, in-game players whose phones are offline, and who is banned.
-      options: { rejoinByName: room.rejoinByName !== false, ...(host ? { requests: this.requests(), offline: games.offline(room), banned: bannedList(room) } : {}) },
+      options: {
+        rejoinByName: room.rejoinByName !== false,
+        ...(host ? { requests: this.requests(), offline: games.offline(room), banned: bannedList(room) } : {}),
+        // Only a test room's host gets its dummies' tokens.
+        ...(isTestRoom(room) ? { test: host ? this.testOptions() : {} } : {}),
+      },
       storageFullUntil: this.storageFull ? quotaResetsAt() : null,
     };
+  }
+
+  /**
+   * For the host of a test room: the dummies (with their seats' tokens, so the host can open a dummy's phone), whether
+   * someone is playing each one, and where a jump can go from here.
+   */
+  private testOptions() {
+    const room = this.room!;
+    const held = this.heldDummies();
+    const game = botGame(room);
+    return {
+      dummies: dummiesOf(room).map((m) => ({ id: m.id, name: m.name, token: m.token, held: held.has(m.id), absent: m.absent })),
+      targets: game?.bot.targets(room) ?? [],
+      lobby: room.phase === 'lobby',
+      max: MAX_DUMMIES,
+      bots: !!game,
+    };
+  }
+
+  /** The host's test controls. Only in a test room, only for its host. */
+  private test(ws: WebSocket, room: AnyRoom, action: TestAction, env: GameEnv): string | null {
+    if (!action || typeof action !== 'object') return 'Unknown test command';
+    const game = botGame(room);
+    switch (action.kind) {
+      case 'addDummies': {
+        if (room.phase !== 'lobby') return 'Add dummies in the lobby';
+        const count = Math.min(Number.isInteger(action.count) ? action.count : 1, MAX_DUMMIES - dummiesOf(room).length);
+        if (count < 1) return `A test room takes at most ${MAX_DUMMIES} dummies`;
+        for (let i = 0; i < count; i++) {
+          let n = 1;
+          // Not a name in the room, nor one the host has banned (a banned dummy keeps its name's ban).
+          while (room.members.some((m) => m.name.toLowerCase() === `dummy ${n}`) || banFor(room, { name: `Dummy ${n}` })) n++;
+          const result = games.join(room, `Dummy ${n}`, env);
+          if (typeof result === 'string') return result;
+          result.bot = true;
+        }
+        return null;
+      }
+      case 'removeDummy':
+      case 'removeDummies': {
+        if (room.phase !== 'lobby') return 'Remove dummies in the lobby';
+        const gone = dummiesOf(room).filter((m) => action.kind === 'removeDummies' || m.id === action.player);
+        // Out of the lobby the way the host's kick does it, so each game keeps its own bookkeeping.
+        for (const m of gone) games.apply(room, room.hostId!, { type: 'admin', action: { kind: 'kick', player: m.id } }, env);
+        return null;
+      }
+      case 'skipTimer':
+        if (!game) return 'No test tools for this game yet';
+        game.bot.skipTimer(room, env);
+        games.tick(room, env);
+        return null;
+      case 'finishStep':
+        if (!game) return 'No test tools for this game yet';
+        if (this.busyUntil > Date.now()) return 'One moment: still busy with the last one';
+        this.busyUntil = Date.now() + HEAVY_TEST_GAP_MS;
+        finishStep(room, game, env, this.heldDummies());
+        return null;
+      case 'jump': {
+        if (!game) return 'No test tools for this game yet';
+        // A jump replays many moves at once; one every couple of seconds per room keeps the server's work bounded.
+        if (this.busyUntil > Date.now()) return 'One moment: still busy with the last one';
+        this.busyUntil = Date.now() + HEAVY_TEST_GAP_MS;
+        const target = game.bot.targets(room).find((t) => t.id === action.target);
+        if (!target) return 'That point is not ahead any more';
+        const result = jumpTo(room, game, target.id, env);
+        ws.send(JSON.stringify({ type: 'testResult', target: target.label, reached: result.reached, steps: result.steps }));
+        return null;
+      }
+      default:
+        return 'Unknown test command';
+    }
   }
 
   private async commit() {
@@ -373,7 +540,7 @@ export class RoomObject extends DurableObject<Env> {
 
     if (url.pathname === '/init') {
       if (await this.load()) return json({ error: 'exists' }, 409);
-      const { code, game, skin } = (await request.json()) as { code: string; game?: string; skin?: quest.QuestSkinId };
+      const { code, game, skin, test } = (await request.json()) as { code: string; game?: string; skin?: quest.QuestSkinId; test?: unknown };
       this.room =
         game === 'quest'
           ? quest.createQuestRoom(code, Date.now(), skin)
@@ -384,6 +551,8 @@ export class RoomObject extends DurableObject<Env> {
             : game === 'mystery'
               ? mystery.createMysteryRoom(code, Date.now())
               : createRoom(code, Date.now());
+      // Only ever set here, when the room is made: a normal room never becomes a test room.
+      if (test === true) (this.room as RoomPeople).test = true;
       await this.save();
       if (this.storageFull) {
         // A brand-new room living only in memory would vanish the moment its last phone dropped.
@@ -399,7 +568,7 @@ export class RoomObject extends DurableObject<Env> {
     games.tick(room, this.gameEnv());
 
     if (request.headers.get('Upgrade') !== 'websocket') {
-      return json({ code: room.code, game: gameOf(room), phase: room.phase, players: room.members.length });
+      return json({ code: room.code, game: gameOf(room), phase: room.phase, players: room.members.length, ...(isTestRoom(room) ? { test: true } : {}) });
     }
 
     const pair = new WebSocketPair();
@@ -514,6 +683,7 @@ export class RoomObject extends DurableObject<Env> {
       if (statsReady(this.env) && isDeviceId(msg.device)) result.device = msg.device;
       if (isPhoneKey(msg.phone)) result.phone = msg.phone;
       if (msg.test === true) result.test = true;
+      this.dummyMisses = 0;
       ws.serializeAttachment({ playerId: result.id, tv: false, token: result.token, heard: att.heard } satisfies Attachment);
       ws.send(JSON.stringify({ type: 'joined', token: result.token }));
       return this.commit();
@@ -563,8 +733,23 @@ export class RoomObject extends DurableObject<Env> {
       for (const { ws: socket } of this.sockets()) socket.send(JSON.stringify({ type: 'gameChanged' }));
       return;
     }
+    if (msg.type === 'test') {
+      if (!isTestRoom(room)) return fail('Test controls only work in a test room');
+      if (att.playerId !== room.hostId) return fail('Only the host can use the test controls');
+      const error = this.test(ws, room, msg.action, env);
+      if (error) fail(error);
+      this.dummyMisses = 0;
+      return this.commit();
+    }
+
+    // A dummy is never the host.
+    const cmd = msg.command as { type?: string; action?: { kind?: string; player?: string } } | null;
+    if (cmd?.type === 'admin' && cmd.action?.kind === 'transferHost' && room.members.find((m) => m.id === cmd.action!.player)?.bot) {
+      return fail("A dummy can't be the host");
+    }
     const error = games.apply(room, att.playerId, msg.command, env);
     if (error) fail(error);
+    this.dummyMisses = 0;
     await this.commit();
   }
 
@@ -586,7 +771,7 @@ export class RoomObject extends DurableObject<Env> {
     // Closed here for going quiet: already counted as gone, when it went quiet.
     if (att.silent) return;
     const stillOpen = this.sockets().some((s) => s.ws !== ws && s.att.playerId && s.att.playerId === att.playerId && !this.isStale(s.att));
-    if (att.playerId && !stillOpen) games.connected(room, att.playerId, false, Date.now());
+    if (att.playerId && !stillOpen) this.markConnected(room, att.playerId, false, Date.now());
     await this.commit();
   }
 
@@ -610,7 +795,20 @@ export class RoomObject extends DurableObject<Env> {
       return;
     }
     this.dropSilent(room);
-    games.tick(room, this.gameEnv());
+    const env = this.gameEnv();
+    games.tick(room, env);
+    // A test room's dummies take turns on the alarm: one move each time it's due.
+    const game = isTestRoom(room) ? botGame(room) : null;
+    if (game && this.dummyAt !== null && this.dummyAt <= Date.now() + 50) {
+      this.dummyAt = null;
+      try {
+        const turn = dummyTurn(room, game, env, this.heldDummies());
+        this.dummyMisses = turn === 'refused' ? this.dummyMisses + 1 : 0;
+      } catch (error) {
+        this.dummyMisses = MAX_DUMMY_MISSES;
+        console.error('dummy move failed', { game: gameOf(room), error: String(error) });
+      }
+    }
     await this.save({ afterAlarm: true });
     this.broadcast();
   }

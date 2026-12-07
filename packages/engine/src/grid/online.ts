@@ -10,7 +10,7 @@
 // Who is in a board follows the rules every game shares (`core/people.ts`): a phone that goes offline stays in it and
 // is waited for; a player the host kicks, who leaves, or who arrives mid-board watches it, and is back for the next
 // board (and in the next lobby); a banned player is out until unbanned.
-import { chooseHost, forgetOwner, HOST_GRACE_MS, handOverHost, hostIsBack, peopleOf, tickHost, type Env, type Member, type RoomPeople } from '../mafia/online';
+import { canStandIn, chooseHost, forgetOwner, HOST_GRACE_MS, handOverHost, hostIsBack, peopleOf, tickHost, type Env, type Member, type RoomPeople } from '../mafia/online';
 import { banMember, BANNED_MESSAGE, isBanned, leaveGame, nextGameMembers, offlinePlayers, takeOut, unban, type Ban, type OutReason } from '../core/people';
 import type { WordLang } from '../words/topics';
 import { GRID_WORD_LISTS } from './wordlists';
@@ -595,7 +595,7 @@ function admin(room: GridRoom, action: GridAdmin, env: Env): string | null {
 export function gridNextAlarm(room: GridRoom): number | null {
   const times: number[] = [];
   // Handing the host over needs someone connected to take it; when everyone has left, a reconnect does it instead.
-  if (room.hostId && room.hostLostAt !== null && room.members.some((m) => here(m) && m.id !== room.hostId)) times.push(room.hostLostAt + HOST_GRACE_MS);
+  if (room.hostId && room.hostLostAt !== null && canStandIn(room)) times.push(room.hostLostAt + HOST_GRACE_MS);
   return times.length ? Math.min(...times) : null;
 }
 

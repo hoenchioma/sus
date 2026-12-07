@@ -8,7 +8,7 @@
 // Who is in the room follows the rules every game shares (`core/people.ts`): a phone that drops keeps its character
 // and the evening waits for it; a player the host kicks, or who leaves, is out of this story (their character goes
 // unplayed and its clues go on to others) and watches, with nothing private, until the next one; a ban keeps them out.
-import { chooseHost, forgetOwner, handOverHost, hostIsBack, peopleOf, tickHost, type Env, type Member, type RoomPeople } from '../mafia/online';
+import { canStandIn, chooseHost, forgetOwner, handOverHost, hostIsBack, peopleOf, tickHost, type Env, type Member, type RoomPeople } from '../mafia/online';
 import { banMember, BANNED_MESSAGE, isBanned, leaveGame, nextGameMembers, offlinePlayers, takeOut, unban, type Ban, type OutReason } from '../core/people';
 import { castFor, deliver } from './check';
 import { STORIES } from './stories';
@@ -623,7 +623,7 @@ function admin(room: MysteryRoom, action: MysteryAdmin, env: Env, library: reado
 export function mysteryNextAlarm(room: MysteryRoom): number | null {
   // Only the host hand-over: nobody is taken out for being offline. Handing over needs someone connected to take it;
   // when everyone has left, a reconnect does it instead.
-  if (room.hostId && room.hostLostAt !== null && room.members.some((m) => m.connected && !m.absent && m.id !== room.hostId)) {
+  if (room.hostId && room.hostLostAt !== null && canStandIn(room)) {
     return room.hostLostAt + HOST_GRACE_MS;
   }
   return null;

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { TestControls } from '../../components/TestControls';
 import { BannedScreen, HostRoomControls, JoinNameHint, LeaveButton, OutOfGame, PeopleControls, ShareRoomLink, usePeopleActions, type Moment, type Stage } from '../../components/RoomControls';
 import QRCode from 'qrcode';
 import { words } from '@sus/engine';
@@ -161,6 +162,7 @@ function Menu({ open, onClose, view, text, send }: { open: boolean; onClose: () 
       <div className={`flex flex-col gap-2 ${text.font}`}>
         <LeaveButton code={view.code} game="words" moment={moment} isHost={you.isHost} others={others} lang={text.lang} onLeave={(next) => send({ type: 'leave', successor: next })} className="mb-3" />
         {you.isHost && <HostRoomControls code={view.code} lang={text.lang} />}
+        <TestControls lang={text.lang} />
         {you.isHost && inRound && skipStage && (
           <Button tone="ghost" onClick={() => confirm(`${t.skip[skipStage]}?`) && admin({ kind: 'skip', stage: skipStage })}>
             ⏭ {t.skip[skipStage]}

@@ -1,4 +1,6 @@
 import { RoomNotices } from './components/RoomControls';
+import { DummyPhoneTag } from './components/TestControls';
+import { TestPage } from './screens/TestPage';
 import { useEffect, useState } from 'react';
 import { newGame, type Game, type PresetId, type RoleCounts, type RoleId, type RuleChoices } from '@sus/engine';
 import { Sky } from './components/ui';
@@ -88,6 +90,15 @@ export function App() {
       </>
     );
   }
+  // Test mode: not linked from anywhere. Makes a test room (dummies, skip controls, never in the stats).
+  if (/^\/test\/?$/.test(location.pathname)) {
+    return (
+      <>
+        <Sky />
+        <TestPage />
+      </>
+    );
+  }
   if (location.pathname === '/quest') {
     return (
       <>
@@ -141,6 +152,7 @@ function RoomGate({ code, tv }: { code: string; tv: boolean }) {
     <>
       {screen}
       <RoomNotices />
+      <DummyPhoneTag />
     </>
   );
 }

@@ -117,7 +117,7 @@ export interface OfflinePlayer {
 
 export function offlinePlayers(room: RoomPeople, inGame: (m: Member) => boolean): OfflinePlayer[] {
   return room.members
-    .filter((m) => !m.connected && !m.absent && m.id !== room.hostId && inGame(m))
+    .filter((m) => !m.connected && !m.absent && !m.bot && m.id !== room.hostId && inGame(m))
     .map((m) => ({ id: m.id, name: m.name, since: m.lastSeen }));
 }
 

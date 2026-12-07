@@ -19,6 +19,7 @@ import {
 } from '../../components/RoomControls';
 import { CONNECT_TV_EN, ConnectTv } from '../../components/ConnectTv';
 import { GamePicker } from '../../components/GamePicker';
+import { TestControls } from '../../components/TestControls';
 import { FullscreenButton } from '../../components/FullscreenButton';
 import { familyLabel, gameName, type GameFamily } from '../../config/games';
 import { useWakeLock } from '../../lib/wakeLock';
@@ -203,6 +204,7 @@ function Menu({ open, onClose, view, send }: { open: boolean; onClose: () => voi
           className="mb-3"
         />
         {you.isHost && <HostRoomControls code={view.code} />}
+        <TestControls />
         {you.isHost && view.phase === 'lobby' && (
           <p className="text-sm text-mist">
             TV: <span className="font-bold text-ink">{location.host}/tv/{view.code}</span>

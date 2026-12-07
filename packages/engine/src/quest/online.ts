@@ -1,4 +1,4 @@
-import { chooseHost, forgetOwner, handOverHost, hostIsBack, peopleOf, tickHost, type Env, type Member, type RoomPeople } from '../mafia/online';
+import { canStandIn, chooseHost, forgetOwner, handOverHost, hostIsBack, peopleOf, tickHost, type Env, type Member, type RoomPeople } from '../mafia/online';
 import { banMember, BANNED_MESSAGE, isBanned, leaveGame, nextGameMembers, offlinePlayers, takeOut, unban, type Ban, type OutReason } from '../core/people';
 import { questBalance, type QuestBalance } from './balance';
 import { cardFaces, type QuestSkinId } from './cards';
@@ -80,6 +80,8 @@ export interface QuestRoom {
   startedAt?: number;
   /** The server's note that this game's result has been saved to stats. */
   recorded?: string;
+  /** See `RoomPeople.test`. */
+  test?: boolean;
 }
 
 export type QuestCommand =
@@ -301,8 +303,8 @@ export function applyQuest(room: QuestRoom, playerId: PlayerId, cmd: QuestComman
       else leaveGame(member, env);
       if (isHost) {
         const next = room.members.find((m) => m.id === cmd.successor && !m.absent) ?? room.members.find((m) => m.connected && !m.absent && m.id !== playerId);
-        handOverHost(room, next, env.now);
-        if (next) announce(room, { kind: 'host', hostEvent: 'newHost', name: next.name });
+        const host = handOverHost(room, next, env.now);
+        if (host) announce(room, { kind: 'host', hostEvent: 'newHost', name: host.name });
       }
       afterPresenceChange(room, env);
       return null;
@@ -421,8 +423,8 @@ function admin(room: QuestRoom, action: QuestAdmin, env: Env): string | null {
     case 'transferHost': {
       const next = room.members.find((m) => m.id === action.player && !m.absent);
       if (!next) return null;
-      handOverHost(room, next, env.now);
-      announce(room, { kind: 'host', hostEvent: 'newHost', name: next.name });
+      const host = handOverHost(room, next, env.now);
+      if (host) announce(room, { kind: 'host', hostEvent: 'newHost', name: host.name });
       return null;
     }
     case 'pause':
@@ -524,7 +526,7 @@ function afterPresenceChange(room: QuestRoom, env: Env) {
 export function questNextAlarm(room: QuestRoom): number | null {
   const times: number[] = [];
   // Handing the host over needs someone connected to take it; when everyone has left, a reconnect does it instead.
-  if (room.hostId && room.hostLostAt !== null && room.members.some((m) => m.connected && !m.absent && m.id !== room.hostId)) {
+  if (room.hostId && room.hostLostAt !== null && canStandIn(room)) {
     times.push(room.hostLostAt + HOST_GRACE_MS);
   }
   return times.length ? Math.min(...times) : null;

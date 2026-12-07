@@ -4,7 +4,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { OutReason } from '@sus/engine';
-import { answerRejoin, roomCommand, setRoomOptions, useRoomOptions } from '../lib/room';
+import { answerRejoin, forgetToken, roomCommand, setRoomOptions, useRoomOptions } from '../lib/room';
 import { Button, Card, Chip, Screen } from './ui';
 
 type Lang = 'en' | 'bn';
@@ -437,11 +437,7 @@ export function LeaveButton({
           onCancel={() => setOpen(false)}
           onConfirm={() => {
             onLeave(successor ?? undefined);
-            try {
-              localStorage.removeItem(`sus.token.${code}`);
-            } catch {
-              // Nothing to clean up.
-            }
+            forgetToken(code);
             setTimeout(() => location.assign('/'), 150);
           }}
         >
