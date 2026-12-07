@@ -1,6 +1,6 @@
 import { QUEST_ROLES, sideOf, type QuestRole, type Side } from './roles';
 import { effectiveQuestRules, type QuestRuleChoices, type QuestRules } from './rules';
-import { failsNeeded, tableFor, teamSize } from './tables';
+import { failsNeeded, tableFor, teamsFor, type CustomTeams } from './tables';
 
 export type PlayerId = string;
 
@@ -12,6 +12,8 @@ export interface QuestSetup {
   cards: Record<PlayerId, string>;
   rules: QuestRuleChoices;
   firstCommander: number;
+  /** Team sizes the host chose instead of the table's (absent: the table's). */
+  teams?: CustomTeams | null;
 }
 
 export type QuestStep =
@@ -97,7 +99,7 @@ export function questStepProblem(setup: QuestSetup, state: QuestState, step: Que
 
   switch (step.kind) {
     case 'propose': {
-      const size = teamSize(n, state.chapter);
+      const size = teamsFor(n, setup.teams)[state.chapter - 1]!;
       if (new Set(step.team).size !== step.team.length || !step.team.every(known)) return 'Invalid team';
       if (step.team.length !== size) return `The team needs ${size} players`;
       return null;

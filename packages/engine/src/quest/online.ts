@@ -14,7 +14,7 @@ import {
 import { knowledgeOf } from './knowledge';
 import { sideOf, type QuestRole, type Side } from './roles';
 import { type QuestPresetId, type QuestRuleChoices } from './rules';
-import { failsNeeded, MAX_QUEST_PLAYERS, MIN_QUEST_PLAYERS, tableFor } from './tables';
+import { failsNeeded, MAX_QUEST_PLAYERS, MIN_QUEST_PLAYERS, tableFor, teamsFor, validTeams, type CustomTeams } from './tables';
 
 export interface QuestSettings {
   rules: QuestRuleChoices;
@@ -24,6 +24,8 @@ export interface QuestSettings {
   discussionSeconds: number;
   /** Seat index of the first Commander when the host picks; otherwise random. */
   firstCommander: number | null;
+  /** Team sizes per chapter chosen by the host, for the player count they were chosen at; otherwise the table's. */
+  teams?: CustomTeams | null;
 }
 
 export interface QuestAnnouncement {
@@ -292,6 +294,7 @@ export function applyQuest(room: QuestRoom, playerId: PlayerId, cmd: QuestComman
     case 'configure':
       if (!isHost) return 'Only the host can change settings';
       if (room.phase !== 'lobby') return 'The game has started';
+      if (cmd.settings.teams && !validTeams(cmd.settings.teams)) return 'Each team needs 1 to as many players as there are';
       room.settings = { ...room.settings, ...cmd.settings };
       return null;
 
@@ -313,6 +316,7 @@ export function applyQuest(room: QuestRoom, playerId: PlayerId, cmd: QuestComman
       const players = room.members.map((m) => ({ id: m.id, name: m.name }));
       const first = room.settings.firstCommander !== null && room.settings.firstCommander < n ? room.settings.firstCommander : undefined;
       room.setup = dealQuest(players, room.settings.rules, env.random, cardFaces(room.settings.skin), first);
+      if (room.settings.teams?.players === n) room.setup.teams = room.settings.teams;
       room.steps = [];
       room.revealed = [];
       room.pendingVotes = {};
@@ -417,7 +421,7 @@ function admin(room: QuestRoom, action: QuestAdmin, env: Env): string | null {
       else if (state.phase === 'chapter') tryFinishChapter(room, env, true);
       else if (state.phase === 'propose') {
         // The Commander is stuck or away: the app proposes a random team for them.
-        const size = tableFor(room.setup!.players.length).teams[state.chapter - 1]!;
+        const size = teamsFor(room.setup!.players.length, room.setup!.teams)[state.chapter - 1]!;
         const team = shuffleIds(room.setup!.players.map((p) => p.id), env.random).slice(0, size);
         commit(room, { kind: 'propose', team }, env);
       } else if (state.phase === 'spy') {
@@ -597,7 +601,7 @@ export function viewQuest(room: QuestRoom, viewer: PlayerId | 'tv'): QuestRoomVi
     state && setup
       ? {
           chapter: state.chapter,
-          teams: tableFor(n).teams,
+          teams: teamsFor(n, setup.teams),
           doubleFail: [1, 2, 3, 4, 5].map((c) => failsNeeded(n, c) === 2),
           results: state.results.map((r) => ({ winner: r.winner, betrayals: r.betrayals })),
           rejections: state.rejections,

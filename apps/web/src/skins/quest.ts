@@ -279,6 +279,8 @@ export interface UiText {
   timer: string;
   off: string;
   random: string;
+  teamSizes: string;
+  standard: string;
   hostPicks: string;
   firstCommander: string;
   cues: Record<string, string>;
@@ -399,6 +401,8 @@ const en: UiText = {
   timer: 'Discussion timer',
   off: 'Off',
   random: 'Random',
+  teamSizes: 'Team size for each round',
+  standard: 'Standard',
   hostPicks: 'Host picks',
   firstCommander: 'First Commander',
   locked: 'Not available with these settings',
@@ -532,6 +536,8 @@ const bn: UiText = {
   timer: 'আলোচনার সময়',
   off: 'বন্ধ',
   random: 'এলোমেলো',
+  teamSizes: 'প্রতি রাউন্ডে দলের আকার',
+  standard: 'সাধারণ',
   hostPicks: 'হোস্ট বাছবেন',
   firstCommander: 'প্রথম সেনাপতি',
   locked: 'এই সেটিংসে পাওয়া যাবে না',

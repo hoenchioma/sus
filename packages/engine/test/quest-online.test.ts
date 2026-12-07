@@ -189,6 +189,35 @@ describe('fuzz: quest rooms', () => {
   }, 300_000);
 });
 
+describe('quest team sizes', () => {
+  it("uses the host's team sizes for the player count they were set at, and rejects impossible ones", () => {
+    const r = createQuestRoom('TEAM', 0);
+    let n = 0;
+    const env = (): Env => ({ now: 0, random: rng(3), id: () => `t-${++n}` });
+    const members = Array.from({ length: 5 }, (_, i) => joinQuest(r, `P${i}`, env()) as Member);
+    const host = members[0]!.id;
+    expect(applyQuest(r, host, { type: 'configure', settings: { teams: { players: 5, sizes: [2, 2, 2, 6, 2] } } }, env())).not.toBeNull();
+    expect(applyQuest(r, host, { type: 'configure', settings: { teams: { players: 5, sizes: [2, 2, 2, 2] } } }, env())).not.toBeNull();
+    expect(applyQuest(r, host, { type: 'configure', settings: { teams: { players: 5, sizes: [3, 3, 3, 4, 4] } } }, env())).toBeNull();
+    expect(applyQuest(r, host, { type: 'start' }, env())).toBeNull();
+    for (const m of members) applyQuest(r, m.id, { type: 'seenRole' }, env());
+    expect(viewQuest(r, host).board?.teams).toEqual([3, 3, 3, 4, 4]);
+    const commander = questRoomState(r)!.commander;
+    expect(applyQuest(r, commander, { type: 'propose', team: members.slice(0, 2).map((m) => m.id) }, env())).toMatch(/3/);
+    expect(applyQuest(r, commander, { type: 'propose', team: members.slice(0, 3).map((m) => m.id) }, env())).toBeNull();
+  });
+
+  it('falls back to the table when the player count changed since the sizes were set', () => {
+    const r = createQuestRoom('TEAM', 0);
+    let n = 0;
+    const env = (): Env => ({ now: 0, random: rng(4), id: () => `u-${++n}` });
+    const members = Array.from({ length: 6 }, (_, i) => joinQuest(r, `P${i}`, env()) as Member);
+    expect(applyQuest(r, members[0]!.id, { type: 'configure', settings: { teams: { players: 5, sizes: [3, 3, 3, 3, 3] } } }, env())).toBeNull();
+    expect(applyQuest(r, members[0]!.id, { type: 'start' }, env())).toBeNull();
+    expect(viewQuest(r, members[0]!.id).board?.teams).toEqual([2, 3, 4, 3, 4]);
+  });
+});
+
 describe('quest room timers', () => {
   it('gives the host back to the chosen host when their phone returns', () => {
     const { r, members, env, advance } = room(5);

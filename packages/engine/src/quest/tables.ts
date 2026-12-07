@@ -32,6 +32,19 @@ export const tableFor = (players: number): Table => {
 
 export const teamSize = (players: number, chapter: number) => tableFor(players).teams[chapter - 1]!;
 
+/** Team sizes the host chose for a player count: one per chapter, each from 1 to the number of players. */
+export interface CustomTeams {
+  players: number;
+  sizes: number[];
+}
+
+export const validTeams = (t: CustomTeams) =>
+  t.sizes.length === 5 && t.sizes.every((s) => Number.isInteger(s) && s >= 1 && s <= t.players) && !!TABLES[t.players];
+
+/** The team sizes for chapters 1–5: the host's own for this player count if they set some, else the table's. */
+export const teamsFor = (players: number, custom?: CustomTeams | null): number[] =>
+  custom && custom.players === players && validTeams(custom) ? custom.sizes : tableFor(players).teams;
+
 /** Chapter 4 needs two Betrayals from 7 players up. */
 export const failsNeeded = (players: number, chapter: number) => (chapter === 4 && players >= 7 ? 2 : 1);
 
