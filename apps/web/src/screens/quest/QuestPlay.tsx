@@ -389,6 +389,28 @@ function Game({ view, text, send, clockOffset }: { view: View; text: QuestText; 
   const nameOf = (id: string) => view.players.find((p) => p.id === id)?.name ?? '?';
   const [team, setTeam] = useState<string[]>([]);
   const [peek, setPeek] = useState(false);
+  // How many of your Spy results you've read: a new one waits on screen, behind a hold, until you have. Remembered on
+  // the phone (per room, player and game, by the card dealt), so a reload doesn't bring a read one back.
+  const spyKey = `sus.spySeen.${view.code}.${you.id}.${you.card ?? ''}`;
+  const [spySeen, setSpySeen] = useState(() => {
+    try {
+      return Number(localStorage.getItem(spyKey)) || 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [spyHeld, setSpyHeld] = useState(false);
+  const [spyRevealed, setSpyRevealed] = useState(false);
+  const spyNew = you.spyResults.length > spySeen ? you.spyResults[you.spyResults.length - 1]! : null;
+  const spyRead = () => {
+    setSpySeen(you.spyResults.length);
+    setSpyRevealed(false);
+    try {
+      localStorage.setItem(spyKey, String(you.spyResults.length));
+    } catch {
+      // Private mode: it's only remembered until a reload.
+    }
+  };
   const left = useSecondsLeft(view.deadline, clockOffset);
   const size = b.teams[b.chapter - 1]!;
   const isCommander = b.commander === you.id;
@@ -404,6 +426,25 @@ function Game({ view, text, send, clockOffset }: { view: View; text: QuestText; 
           {left !== null && <span className="font-black tabular-nums text-sun">{text.time(left)}</span>}
         </div>
       </Card>
+
+      {spyNew && (
+        <Card>
+          <div className="text-xl font-black">🕵️ {t.spyDone(spyNew.target)}</div>
+          <HoldButton
+            onHold={(h) => {
+              setSpyHeld(h);
+              if (h) setSpyRevealed(true);
+            }}
+            className="mt-3 w-full touch-none rounded-2xl bg-night-800 py-4 font-extrabold"
+          >
+            {spyHeld ? t.spyResult(spyNew.target, terms.sides[spyNew.side]) : t.holdToSeeSpy}
+          </HoldButton>
+          {/* Only once they've held it, so a stray tap can't put the result away unseen. */}
+          <Button className="mt-3 h-12 w-full" disabled={!spyRevealed || spyHeld} onClick={spyRead}>
+            {t.gotIt}
+          </Button>
+        </Card>
+      )}
 
       <HoldButton onHold={setPeek} className="w-full touch-none rounded-2xl bg-night-800 py-2 text-sm font-bold text-mist">
         {peek ? `${cardName(you.card, text.lang)} · ${terms.sides[you.side!]}` : `${t.holdToSee} 👁`}
