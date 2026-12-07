@@ -154,6 +154,16 @@ A murder mystery party for an evening (about 90 minutes), played on everyone's p
 
 **Adding a story.** A story is one data file in [`packages/engine/src/mystery/stories/`](packages/engine/src/mystery/stories/), listed in that folder's `index.ts`; no app code changes. The format is described in [`story.ts`](packages/engine/src/mystery/story.ts): characters (core or optional, with a `fallback` for anything sent to an optional one), three acts with narration, host notes and private directions, clues by act (0 is the briefing) sent to `'public'` or to a character, the solution with its reveal steps, and a detective role. The checker in [`check.ts`](packages/engine/src/mystery/check.ts) runs as part of `npm test` and plays each story at every player count in its range: key clues must reach someone and together point only at the killer, suspicion must be spread after acts 1 and 2, and every character gets something new in at least two acts.
 
+## Test mode
+
+A hidden page, **`/test`** (not linked anywhere), makes a **test room** on the same server as everyone else: pick a game and you're taken to its room. Only a room made there is a test room, and nothing played in one is recorded in the game stats. Its host menu has a **🧪 Test tools** panel (in English or Bangla, like the game):
+
+- **Dummies:** in the lobby, add dummy players (up to 15) or remove them. Dummies always count as here, are never the host, and play on their own: every second or two, one of them makes a random legal move (looking at their role; Mafia night picks and votes; Polashi/Avalon teams, votes and cards; the word game's vote and grid guess, its clues being said out loud; Word Grid clues and team votes; murder-mystery accusations and reports).
+- **Open phone:** opens a dummy's phone in a new tab (`/play/CODE#as=…`), to play its seat yourself; your own seat on your phone stays yours. While that tab is open the dummy waits for you, and when you close it, it plays on.
+- **Skip timer** ends the current countdown; **Finish this step** has every dummy who owes a move make it now; **Jump to…** plays on (everyone, you too, making random moves, with the host's Next and timers pressed for you) to a point ahead: e.g. Mafia's next nights and days or the end, a Polashi/Avalon chapter, the last guess or the end, a word-game round or its scores, a murder mystery's acts through to the scores, a Word Grid turn or the end of the board.
+
+Each game's dummies are its `bot.ts` (the interface is [`core/bots.ts`](packages/engine/src/core/bots.ts)); the server runs them through [`core/dummies.ts`](packages/engine/src/core/dummies.ts), so a new game only registers its bot in `BOTS` in [`apps/server/src/index.ts`](apps/server/src/index.ts).
+
 ## Development
 
 ```bash
@@ -163,7 +173,7 @@ npm run build        # typecheck + production build
 npm run dev          # web app on http://localhost:5173 (Mode 1 works on its own)
 npm run dev:server   # Mode 2: builds the web app and serves it + rooms on http://localhost:8787
 npm run typecheck    # tsc across engine, web and server
-npm run e2e          # simulated games (Mafia, Polashi, Avalon, the hidden-word game, Word Grid and a murder mystery) plus host hand-over, rejoin-by-name and room (offline, kick, leave, ban) checks: starts the local Worker and plays full games with bot phones in Chromium
+npm run e2e          # simulated games (Mafia, Polashi, Avalon, the hidden-word game, Word Grid and a murder mystery) plus host hand-over, rejoin-by-name, room (offline, kick, leave, ban) and test mode checks: starts the local Worker and plays full games with bot phones in Chromium
 ```
 
 For Mode 2 with hot reload, run `npm run dev:server` and `npm run dev` side by side; Vite proxies `/api` to the local Worker.

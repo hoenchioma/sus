@@ -44,7 +44,8 @@ export function TestPage() {
           <p className="mt-2 font-bangla text-mist">
             ডামি খেলোয়াড়দের সঙ্গে খেলা পরখ করুন। খেলা বেছে টেস্ট রুম খুলুন, যোগ দিন, তারপর হোস্ট মেনুর টেস্ট টুলে ডামি যোগ করুন, ডামির ফোন খুলুন বা এগিয়ে যান।
           </p>
-          <p className="mt-3 text-sm font-bold text-sun">Test rooms are never recorded in the game stats. · টেস্ট রুমের খেলা পরিসংখ্যানে যোগ হয় না।</p>
+          <p className="mt-3 text-sm font-bold text-sun">Test rooms are never recorded in the game stats.</p>
+          <p className="font-bangla text-sm font-bold text-sun">টেস্ট রুমের খেলা পরিসংখ্যানে যোগ হয় না।</p>
         </Card>
       </div>
 

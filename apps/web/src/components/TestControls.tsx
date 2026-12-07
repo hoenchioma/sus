@@ -74,10 +74,8 @@ export function TestControls({ lang = 'en', className = '' }: { lang?: Lang; cla
 
   return (
     <section className={`${className} rounded-2xl border-2 border-dashed border-sun/60 bg-night-800/70 p-3 ${lang === 'bn' ? 'font-bangla' : ''}`} aria-label={t.title}>
-      <div className="flex items-baseline justify-between gap-2">
-        <h3 className="font-black text-sun">{t.title}</h3>
-        <span className="text-right text-xs font-bold text-haze">{t.note}</span>
-      </div>
+      <h3 className="font-black text-sun">{t.title}</h3>
+      <p className="text-xs font-bold text-haze">{t.note}</p>
 
       <div className="mt-3 flex items-center justify-between gap-2">
         <span className="text-sm font-bold">{t.dummies(dummies.length, max)}</span>

@@ -10,7 +10,7 @@ export async function wsRoom(base, options = {}) {
    * Opens a phone: with a token it reconnects, otherwise it joins by name with its phone key. Resolves once it's in
    * (joined, with a view), sent to the host (asking), refused (an error), banned, or asked to join (no token match).
    */
-  const open = ({ name, phone = crypto.randomUUID(), token }) =>
+  const open = ({ name, phone = crypto.randomUUID(), token, test = false }) =>
     new Promise((resolve) => {
       const s = new WebSocket(`${ws}/api/rooms/${code}/ws${token ? `?token=${token}` : ''}`);
       sockets.push(s);
@@ -47,7 +47,8 @@ export async function wsRoom(base, options = {}) {
         p.closed = e.code;
         done({ ok: false, closed: e.code });
       };
-      s.onopen = () => !token && s.send(JSON.stringify({ type: 'join', name, phone }));
+      // `test` marks the player like a test phone, so a game they finish is flagged as a test in the stats.
+      s.onopen = () => !token && s.send(JSON.stringify({ type: 'join', name, phone, ...(test ? { test: true } : {}) }));
     });
 
   const send = (p, msg) => p.socket.send(JSON.stringify(msg));

@@ -109,6 +109,8 @@ const BOTS: { [G in GameId]?: GameBot<any, any> } = {
   mafia: mafiaBot,
   quest: quest.questBot,
   words: words.wordsBot,
+  grid: grid.gridBot,
+  mystery: mystery.mysteryBot,
 };
 
 /** A room's game as the test-room code sees it: its bot, and the game's own apply and tick. */
@@ -285,7 +287,9 @@ export class RoomObject extends DurableObject<Env> {
     const room = this.room;
     if (!room) return new Set();
     const bots = new Set(dummiesOf(room).map((m) => m.id));
-    return new Set(this.sockets().flatMap(({ att }) => (att.playerId && bots.has(att.playerId) && !this.isStale(att) ? [att.playerId] : [])));
+    // Only open sockets: while a dummy's tab is closing (webSocketClose), its dummy is already free to play on.
+    const open = this.sockets().filter(({ ws }) => ws.readyState === WebSocket.OPEN);
+    return new Set(open.flatMap(({ att }) => (att.playerId && bots.has(att.playerId) && !this.isStale(att) ? [att.playerId] : [])));
   }
 
   /**
