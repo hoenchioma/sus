@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { quest } from '@sus/engine';
 import { QuestArt } from '../../art/QuestArt';
 import { Card, Chip } from '../../components/ui';
@@ -394,43 +394,96 @@ export function RoundVotes({ chapter, history, result, text }: { chapter: number
 
 /**
  * Drag a list's rows by a handle to reorder them. While dragging, the list shows the new order and the row follows
- * the finger; on release, `onMove(from, to)` is called. Returns the order to show, and props for each row and handle.
+ * the finger; on release, `onMove(key, to)` is called with the dragged row's key and its new index.
+ *
+ * The drag is held as "this row, moved this many places", and the finger is followed on the window, so the list can
+ * change underneath (someone joining or leaving the lobby) without moving the wrong row or losing the release; a row
+ * that disappears ends its drag. After release, the new order stays shown until the list itself changes (or 2 s), so
+ * a list that comes back from a server doesn't flick back first.
  */
-export function useDragOrder<T>(items: T[], onMove: (from: number, to: number) => void) {
-  const [drag, setDrag] = useState<{ from: number; to: number; dy: number } | null>(null);
-  const start = useRef({ y: 0, step: 0 });
-  const shown = drag ? (() => {
-    const copy = [...items];
-    const [moved] = copy.splice(drag.from, 1);
-    copy.splice(drag.to, 0, moved!);
-    return copy;
-  })() : items;
+export function useDragOrder<T>(items: T[], keyOf: (item: T) => string, onMove: (key: string, to: number) => void) {
+  type Drag = { key: string; shift: number; dy: number };
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [settling, setSettling] = useState<{ key: string; to: number; items: T[] } | null>(null);
+  const latest = useRef({ items, keyOf, onMove });
+  latest.current = { items, keyOf, onMove };
+  const current = useRef<Drag | null>(null);
+  const start = useRef({ y: 0, step: 48 });
+  useEffect(() => {
+    if (!settling) return;
+    const t = setTimeout(() => setSettling(null), 2000);
+    return () => clearTimeout(t);
+  }, [settling]);
+
+  const indexIn = (list: T[], key: string) => list.findIndex((x) => latest.current.keyOf(x) === key);
+  const target = (list: T[], d: { key: string; shift: number }) => Math.max(0, Math.min(list.length - 1, indexIn(list, d.key) + d.shift));
+  const set = (d: Drag | null) => {
+    current.current = d;
+    setDrag(d);
+  };
+
+  const from = drag ? indexIn(items, drag.key) : -1;
+  const live = drag && from >= 0 ? drag : null;
+  const planned = live
+    ? { key: live.key, to: target(items, live) }
+    : settling && settling.items === items && indexIn(items, settling.key) >= 0
+      ? settling
+      : null;
+  const shown = planned
+    ? (() => {
+        const copy = [...items];
+        const [moved] = copy.splice(indexIn(items, planned.key), 1);
+        copy.splice(Math.min(planned.to, copy.length), 0, moved!);
+        return copy;
+      })()
+    : items;
+
   const handle = (i: number) => ({
     onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
+      if (current.current) return;
       const row = e.currentTarget.closest('li');
       const next = row?.nextElementSibling ?? row?.previousElementSibling;
       // One row's height plus the gap, measured from the rows themselves.
-      start.current = { y: e.clientY, step: row && next ? Math.abs(next.getBoundingClientRect().top - row.getBoundingClientRect().top) : 48 };
-      e.currentTarget.setPointerCapture(e.pointerId);
-      setDrag({ from: i, to: i, dy: 0 });
+      start.current = { y: e.clientY, step: row && next ? Math.abs(next.getBoundingClientRect().top - row.getBoundingClientRect().top) || 48 : 48 };
+      setSettling(null);
+      set({ key: latest.current.keyOf(shown[i]!), shift: 0, dy: 0 });
+      const move = (ev: PointerEvent) => {
+        const d = current.current;
+        if (!d) return;
+        if (indexIn(latest.current.items, d.key) < 0) return cancel();
+        const dy = ev.clientY - start.current.y;
+        set({ ...d, dy, shift: Math.round(dy / start.current.step) });
+      };
+      const up = () => {
+        const d = current.current;
+        stop();
+        set(null);
+        const list = latest.current.items;
+        if (!d || indexIn(list, d.key) < 0) return;
+        const to = target(list, d);
+        if (to === indexIn(list, d.key)) return;
+        latest.current.onMove(d.key, to);
+        setSettling({ key: d.key, to, items: list });
+      };
+      const cancel = () => {
+        stop();
+        set(null);
+      };
+      const stop = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', cancel);
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', cancel);
     },
-    onPointerMove: (e: ReactPointerEvent<HTMLElement>) => {
-      if (!drag) return;
-      const dy = e.clientY - start.current.y;
-      const to = Math.max(0, Math.min(items.length - 1, drag.from + Math.round(dy / start.current.step)));
-      setDrag({ ...drag, to, dy });
-    },
-    onPointerUp: () => {
-      if (drag && drag.to !== drag.from) onMove(drag.from, drag.to);
-      setDrag(null);
-    },
-    onPointerCancel: () => setDrag(null),
     style: { touchAction: 'none' as const, cursor: 'grab' },
   });
   // The row being dragged follows the finger, from wherever the new order has put it.
   const row = (i: number) =>
-    drag && i === drag.to
-      ? { style: { transform: `translateY(${drag.dy - (drag.to - drag.from) * start.current.step}px)`, zIndex: 10, position: 'relative' as const }, 'data-dragging': true }
+    live && planned && i === planned.to
+      ? { style: { transform: `translateY(${live.dy - (planned.to - from) * start.current.step}px)`, zIndex: 10, position: 'relative' as const }, 'data-dragging': true }
       : {};
-  return { shown, handle, row, dragging: drag !== null };
+  return { shown, handle, row, dragging: live !== null };
 }

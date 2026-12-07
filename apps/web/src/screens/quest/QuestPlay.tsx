@@ -261,7 +261,15 @@ function Lobby({ view, text, send, switchGame }: { view: View; text: QuestText; 
   const url = `${location.origin}/play/${view.code}`;
   const n = view.players.length;
   // The host can drag a player to a new seat by the handle, as well as use the arrows.
-  const seats = useDragOrder(view.players, (from, to) => send({ type: 'seat', player: view.players[from]!.id, by: to - from }));
+  const seats = useDragOrder(
+    view.players,
+    (p) => p.id,
+    (id, to) => {
+      // Worked out from the list as it is now, in case someone joined or left during the drag.
+      const from = view.players.findIndex((p) => p.id === id);
+      if (from >= 0) send({ type: 'seat', player: id, by: to - from });
+    },
+  );
   useEffect(() => {
     QRCode.toString(url, { type: 'svg', margin: 0, color: { dark: '#eef1ff', light: '#00000000' } }).then(setQr);
   }, [url]);
@@ -415,8 +423,10 @@ function Game({ view, text, send, clockOffset }: { view: View; text: QuestText; 
   const nameOf = (id: string) => view.players.find((p) => p.id === id)?.name ?? '?';
   const [team, setTeam] = useState<string[]>([]);
   const [peek, setPeek] = useState(false);
-  // The round whose team votes are open (tap a round, or Past votes).
+  // The round whose team votes are open (tap a round, or Past votes). It closes when the game moves on, so it never
+  // covers a vote or a card that's now waiting.
   const [round, setRound] = useState<number | null>(null);
+  useEffect(() => setRound(null), [b.phase, b.chapter, b.history.length]);
   // How many of your Spy results you've read: a new one waits on screen, behind a hold, until you have. Remembered on
   // the phone (per room, player and game, by the card dealt), so a reload doesn't bring a read one back.
   const spyKey = `sus.spySeen.${view.code}.${you.id}.${you.card ?? ''}`;
@@ -462,12 +472,14 @@ function Game({ view, text, send, clockOffset }: { view: View; text: QuestText; 
         <div className="mt-3 flex items-center justify-between gap-2">
           <RejectionTrack count={b.rejections} text={text} />
           {left !== null && <span className="font-black tabular-nums text-sun">{text.time(left)}</span>}
-          {b.history.length > 0 && (
-            <button type="button" className="rounded-full bg-night-700 px-3 py-1 text-xs font-bold" onClick={() => setRound(b.history.at(-1)!.chapter)}>
+        </div>
+        {b.history.length > 0 && (
+          <div className="mt-2 flex justify-end">
+            <button type="button" className="rounded-full bg-night-700 px-3 py-1 text-xs font-bold" onClick={() => setRound(b.history[b.history.length - 1]!.chapter)}>
               🗳 {t.pastVotes}
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </Card>
       <Sheet open={round !== null} onClose={() => setRound(null)} title={`${terms.chapter} ${text.num(round ?? 0)}`}>
         {round !== null && <RoundVotes chapter={round} history={b.history} result={b.results[round - 1]} text={text} />}

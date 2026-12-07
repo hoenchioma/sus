@@ -94,7 +94,7 @@ function SetupQuest({
     setDraft({ ...draft, names });
   };
   const move = (i: number, by: number) => moveTo(i, i + by);
-  const seats = useDragOrder(draft.names, moveTo);
+  const seats = useDragOrder(draft.names, (name) => name, (name, to) => moveTo(draft.names.indexOf(name), to));
 
   return (
     <Screen className={text.font}>
@@ -376,12 +376,14 @@ function Board({ saved, setSaved, text, onExit }: { saved: Saved; setSaved: (s: 
             👑 {nameOf(state.commander)}
             {state.spy && ` · 🕵️ ${nameOf(state.spy)}`}
           </span>
-          {history.length > 0 && (
-            <button type="button" className="rounded-full bg-night-700 px-3 py-1 text-xs font-bold" onClick={() => setRound(history.at(-1)!.chapter)}>
+        </div>
+        {history.length > 0 && (
+          <div className="mt-2 flex justify-end">
+            <button type="button" className="rounded-full bg-night-700 px-3 py-1 text-xs font-bold" onClick={() => setRound(history[history.length - 1]!.chapter)}>
               🗳 {t.pastVotes}
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </Card>
       <Sheet open={round !== null} onClose={() => setRound(null)} title={`${terms.chapter} ${text.num(round ?? 0)}`}>
         {round !== null && <RoundVotes chapter={round} history={history} result={state.results[round - 1]} text={text} />}
