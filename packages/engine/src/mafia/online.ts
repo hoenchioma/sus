@@ -242,6 +242,8 @@ export function hostIsBack(room: RoomPeople, member: Member): boolean {
     room.hostLostAt = null;
     return false;
   }
+  // Someone out of the game (kicked, left, watching) only takes the room when nobody in the game is here to.
+  if (member.absent && room.members.some((m) => m.id !== member.id && m.connected && !m.absent)) return false;
   if (room.hostId !== null && room.ownerId !== member.id) return false;
   room.hostId = member.id;
   room.ownerId ??= member.id;
@@ -250,19 +252,25 @@ export function hostIsBack(room: RoomPeople, member: Member): boolean {
 }
 
 /**
- * Moves the host on when it's needed: nobody holds it (the first person here takes it), or the host's phone has been
- * gone past the grace period (the next person here in seating order stands in until the chosen host returns).
+ * Moves the host on when it's needed: nobody holds it (the first person here takes it), the host's phone has been
+ * gone past the grace period (the next person here in seating order stands in until the chosen host returns), or the
+ * host is out of the game (they only held it while nobody in the game was here) and someone in the game is back.
  * Returns the new host, if it changed.
  */
 export function tickHost(room: RoomPeople, now: number): Member | null {
   const here = (m: Member) => m.connected && !m.absent;
+  const host = room.members.find((m) => m.id === room.hostId);
+  const after = () => {
+    const start = room.members.findIndex((m) => m.id === room.hostId);
+    return [...room.members.slice(start + 1), ...room.members.slice(0, start)].find(here);
+  };
   let next: Member | undefined;
   if (room.hostId === null) next = room.members.find(here);
-  else if (room.hostLostAt !== null && now >= room.hostLostAt + HOST_GRACE_MS) {
-    const start = room.members.findIndex((m) => m.id === room.hostId);
-    next = [...room.members.slice(start + 1), ...room.members.slice(0, start)].find(here);
-  }
+  else if (host?.absent) next = after();
+  else if (room.hostLostAt !== null && now >= room.hostLostAt + HOST_GRACE_MS) next = after();
   if (!next) return null;
+  // A host out of the game isn't the one the room goes back to.
+  if (host?.absent && room.ownerId === host.id) room.ownerId = next.id;
   room.ownerId ??= room.hostId ?? next.id;
   room.hostId = next.id;
   room.hostLostAt = null;
