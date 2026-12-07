@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { HostRoomControls, ShareRoomLink } from '../components/RoomControls';
 import QRCode from 'qrcode';
 import { effectiveRules, teamOf, type CardView, type Command, type RoleId, type RoomView } from '@sus/engine';
 import { emptyDraft, type Draft } from '../App';
@@ -195,6 +196,11 @@ function MenuSheet({ open, onClose, view, send }: { open: boolean; onClose: () =
 
   return (
     <Sheet open={open} onClose={onClose} title={you.isHost ? 'Host controls' : 'Menu'}>
+      {you.isHost && (
+        <div className="mb-5">
+          <HostRoomControls code={view.code} />
+        </div>
+      )}
       {you.isHost && inGame && (
         <div className="mb-5 grid grid-cols-2 gap-2">
           {view.paused ? (
@@ -355,6 +361,7 @@ function Lobby({ view, send, switchGame }: { view: RoomView; send: Send; switchG
           <div className="truncate text-xs text-mist">{location.host}/play/{view.code}</div>
         </div>
       </Card>
+      {you.isHost && <ShareRoomLink code={view.code} />}
 
       {you.isHost && !view.tvConnected && <ConnectTv room={view.code} text={CONNECT_TV_EN} />}
 

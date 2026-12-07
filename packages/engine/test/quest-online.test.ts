@@ -218,6 +218,24 @@ describe('quest team sizes', () => {
   });
 });
 
+describe('quest removals', () => {
+  it("keeps a removed player out when their old phone reconnects, until a rejoin code; a rematch forgets it", () => {
+    const { r, members, env } = room(5);
+    const host = r.hostId!;
+    const gone = members.find((m) => m.id !== host)!;
+    expect(applyQuest(r, host, { type: 'admin', action: { kind: 'kick', player: gone.id } }, env())).toBeNull();
+    expect(r.kicked).toEqual([gone.id]);
+    setQuestConnected(r, gone.id, true, env().now);
+    expect(gone.absent).toBe(true);
+    expect(gone.connected).toBe(false);
+    applyQuest(r, host, { type: 'admin', action: { kind: 'rejoinCode', player: gone.id } }, env());
+    const code = Object.keys(r.rejoinCodes)[0]!;
+    expect(quest.useQuestRejoinCode(r, code, env())!.id).toBe(gone.id);
+    expect(r.kicked).toEqual([]);
+    expect(gone.absent).toBe(false);
+  });
+});
+
 describe('quest room timers', () => {
   it('gives the host back to the chosen host when their phone returns', () => {
     const { r, members, env, advance } = room(5);

@@ -55,6 +55,10 @@ export interface QuestRoom {
   hostLostAt: number | null;
   /** The host chosen on purpose, who gets the room back when they return (see `chooseHost`). */
   ownerId?: PlayerId | null;
+  /** See `RoomPeople.rejoinByName`. */
+  rejoinByName?: boolean;
+  /** Players the host removed mid-game: only a rejoin code brings them back. */
+  kicked?: PlayerId[];
   settings: QuestSettings;
   phase: 'lobby' | 'reveal' | 'game' | 'over';
   setup: QuestSetup | null;
@@ -178,6 +182,7 @@ export function useQuestRejoinCode(room: QuestRoom, code: string, env: Env): Mem
   member.token = env.id();
   member.absent = false;
   member.connected = true;
+  room.kicked = room.kicked?.filter((id) => id !== member.id);
   if (hostIsBack(room, member)) announce(room, { kind: 'host', hostEvent: 'newHost', name: member.name });
   return member;
 }
@@ -185,6 +190,11 @@ export function useQuestRejoinCode(room: QuestRoom, code: string, env: Env): Mem
 export function setQuestConnected(room: QuestRoom, playerId: PlayerId, connected: boolean, now: number) {
   const member = room.members.find((m) => m.id === playerId);
   if (!member) return;
+  // A removed player only comes back through a rejoin code; their old phone reconnecting mustn't bring them back.
+  if (room.kicked?.includes(playerId)) {
+    member.connected = false;
+    return;
+  }
   member.connected = connected;
   member.lastSeen = now;
   if (!connected) {
@@ -383,7 +393,11 @@ function admin(room: QuestRoom, action: QuestAdmin, env: Env): string | null {
       if (room.phase === 'lobby') room.members = room.members.filter((m) => m.id !== action.player);
       else {
         const m = room.members.find((x) => x.id === action.player);
-        if (m) m.absent = true;
+        if (m && m.id !== room.hostId) {
+          m.absent = true;
+          m.connected = false;
+          if (!room.kicked?.includes(m.id)) room.kicked = [...(room.kicked ?? []), m.id];
+        }
         afterPresenceChange(room, env);
       }
       return null;
@@ -452,6 +466,7 @@ function admin(room: QuestRoom, action: QuestAdmin, env: Env): string | null {
       room.announcement = null;
       room.deadline = null;
       room.members = room.members.filter((m) => !m.absent);
+      room.kicked = [];
       return null;
   }
 }

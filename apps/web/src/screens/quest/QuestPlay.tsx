@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { HostRoomControls, ShareRoomLink } from '../../components/RoomControls';
 import QRCode from 'qrcode';
 import { quest } from '@sus/engine';
 import { CardBack } from '../../art/RoleArt';
@@ -167,6 +168,7 @@ function Menu({ open, onClose, view, text, send }: { open: boolean; onClose: () 
   return (
     <Sheet open={open} onClose={onClose} title={you.isHost ? t.host : '☰'}>
       <div className={`flex flex-col gap-2 ${text.font}`}>
+        {you.isHost && <HostRoomControls code={view.code} lang={text.lang} />}
         {you.isHost && view.phase === 'game' && (
           <div className="grid grid-cols-2 gap-2">
             {view.paused ? <Button tone="ghost" onClick={() => admin({ kind: 'resume' })}>▶ {t.resume}</Button> : <Button tone="ghost" disabled={!view.deadline} onClick={() => admin({ kind: 'pause' })}>⏸ {t.pause}</Button>}
@@ -263,6 +265,7 @@ function Lobby({ view, text, send, switchGame }: { view: View; text: QuestText; 
           <div className="text-xs text-mist">{location.host}/play/{view.code}</div>
         </div>
       </Card>
+      {you.isHost && <ShareRoomLink code={view.code} lang={text.lang} />}
       {you.isHost && !view.tvConnected && <ConnectTv room={view.code} text={text.t.connectTv} />}
       <Card>
         <div className="mb-2 flex justify-between text-xs font-black uppercase tracking-widest text-haze">

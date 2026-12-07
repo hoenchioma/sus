@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { HostRoomControls, ShareRoomLink } from '../../components/RoomControls';
 import QRCode from 'qrcode';
 import { words } from '@sus/engine';
 import { Button, Card, Chip, HoldButton, Screen, Sheet } from '../../components/ui';
@@ -158,6 +159,7 @@ function Menu({ open, onClose, view, text, send }: { open: boolean; onClose: () 
   return (
     <Sheet open={open} onClose={onClose} title={you.isHost ? t.host : '☰'}>
       <div className={`flex flex-col gap-2 ${text.font}`}>
+        {you.isHost && <HostRoomControls code={view.code} lang={text.lang} />}
         {you.isHost && inRound && skipStage && (
           <Button tone="ghost" onClick={() => confirm(`${t.skip[skipStage]}?`) && admin({ kind: 'skip', stage: skipStage })}>
             ⏭ {t.skip[skipStage]}
@@ -303,6 +305,7 @@ function Lobby({ view, text, send, switchGame }: { view: View; text: WordsText; 
           <div className="text-xs text-mist">{location.host}/play/{view.code}</div>
         </div>
       </Card>
+      {you.isHost && <ShareRoomLink code={view.code} lang={text.lang} />}
       {you.isHost && !view.tvConnected && <ConnectTv room={view.code} text={t.connectTv} />}
       <Card>
         <div className="mb-2 flex justify-between text-xs font-black uppercase tracking-widest text-haze">

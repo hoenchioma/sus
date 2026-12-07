@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Command, RoomView } from '@sus/engine';
 import { deviceForJoin, isTestPhone } from './stats';
 import type { GameFamily } from '../config/games';
@@ -27,6 +27,30 @@ export const formatClock = (at: number, lang: 'en' | 'bn' = 'en') =>
   new Date(at).toLocaleTimeString(lang === 'bn' ? 'bn-BD' : [], { hour: 'numeric', minute: '2-digit' });
 
 const tokenKey = (code: string) => `sus.token.${code}`;
+
+/* Room-level options (the same in every game), kept here so any game's host menu can show and change them. */
+export interface RoomOptions {
+  rejoinByName: boolean;
+}
+let options: RoomOptions = { rejoinByName: false };
+let optionsSocket: WebSocket | null = null;
+const optionListeners = new Set<() => void>();
+
+/** The room's options, as the server last sent them. */
+export function useRoomOptions(): RoomOptions {
+  return useSyncExternalStore(
+    (l) => {
+      optionListeners.add(l);
+      return () => optionListeners.delete(l);
+    },
+    () => options,
+  );
+}
+
+/** Changes a room option (host only; the server checks). */
+export function setRoomOptions(change: Partial<RoomOptions>) {
+  if (optionsSocket?.readyState === WebSocket.OPEN) optionsSocket.send(JSON.stringify({ type: 'roomOptions', ...change }));
+}
 
 function readToken(code: string) {
   try {
@@ -92,6 +116,11 @@ export function useRoom<V = RoomView, C = Command>(code: string, as: 'player' | 
         if (msg.type === 'pong') return;
         if (msg.type === 'view') {
           setView(msg.view);
+          if (as === 'player') optionsSocket = ws;
+          if (msg.options && msg.options.rejoinByName !== options.rejoinByName) {
+            options = { ...options, ...msg.options };
+            for (const l of optionListeners) l();
+          }
           setClockOffset(msg.now - Date.now());
           setStorageFullUntil(msg.storageFullUntil ?? null);
           setStatus('live');

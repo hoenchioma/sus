@@ -83,7 +83,8 @@ type ClientMessage =
   | { type: 'rejoin'; code: string; device?: string; test?: boolean }
   | { type: 'ping' }
   | { type: 'command'; command: unknown }
-  | { type: 'switchGame'; game: GameId };
+  | { type: 'switchGame'; game: GameId }
+  | { type: 'roomOptions'; rejoinByName?: boolean };
 
 const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
 /**
@@ -257,6 +258,7 @@ export class RoomObject extends DurableObject<Env> {
       type: 'view',
       now: Date.now(),
       view: games.view(this.room!, att.tv ? 'tv' : att.playerId!),
+      options: { rejoinByName: !!this.room!.rejoinByName },
       storageFullUntil: this.storageFull ? quotaResetsAt() : null,
     };
   }
@@ -371,6 +373,20 @@ export class RoomObject extends DurableObject<Env> {
     games.tick(room, env);
     const fail = (message: string) => ws.send(JSON.stringify({ type: 'error', message }));
 
+    // With rejoin by name on, joining with the name of someone who is offline gives their seat back, the way a rejoin
+    // code does; the name of someone who is here is refused. A player the host removed still needs a code.
+    if (msg.type === 'join' && room.rejoinByName) {
+      const name = String(msg.name ?? '').trim().toLowerCase();
+      const seat = room.members.find((m) => m.name.toLowerCase() === name);
+      if (seat) {
+        if (seat.connected && !seat.absent) return fail('That name is taken by someone who is here now');
+        if ('kicked' in room && room.kicked?.includes(seat.id)) return fail('The host removed that player. Ask the host for a rejoin code.');
+        const code = `NAME${crypto.randomUUID()}`.toUpperCase();
+        room.rejoinCodes[code] = seat.id;
+        msg = { type: 'rejoin', code, device: msg.device, test: msg.test };
+      }
+    }
+
     if (msg.type === 'join' || msg.type === 'rejoin') {
       const result = msg.type === 'join' ? games.join(room, msg.name, env) : games.rejoin(room, String(msg.code ?? ''), env) ?? 'That code is not valid';
       if (typeof result === 'string') {
@@ -394,6 +410,12 @@ export class RoomObject extends DurableObject<Env> {
     }
 
     if (!att.playerId) return fail('Join the room first');
+
+    if (msg.type === 'roomOptions') {
+      if (att.playerId !== room.hostId) return fail('Only the host can change that');
+      if (typeof msg.rejoinByName === 'boolean') room.rejoinByName = msg.rejoinByName;
+      return this.commit();
+    }
 
     if (msg.type === 'switchGame') {
       // One room for the whole evening: the host swaps games between rounds and nobody has to rejoin.

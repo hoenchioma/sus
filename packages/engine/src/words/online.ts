@@ -66,6 +66,8 @@ export interface WordsRoom {
   hostLostAt: number | null;
   /** The host chosen on purpose, who gets the room back when they return (see `chooseHost`). */
   ownerId?: PlayerId | null;
+  /** See `RoomPeople.rejoinByName`. */
+  rejoinByName?: boolean;
   settings: WordsSettings;
   phase: 'lobby' | 'round' | 'over';
   round: WordsRound | null;

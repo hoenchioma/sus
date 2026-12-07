@@ -118,6 +118,8 @@ export interface Room {
   hostLostAt: number | null;
   /** The host chosen on purpose, who gets the room back when they return (see `chooseHost`). */
   ownerId?: PlayerId | null;
+  /** See `RoomPeople.rejoinByName`. */
+  rejoinByName?: boolean;
   settings: RoomSettings;
   phase: 'lobby' | 'reveal' | 'night' | 'day' | 'over';
   setup: Setup | null;
@@ -371,6 +373,11 @@ export interface RoomPeople {
   ownerId?: PlayerId | null;
   rejoinCodes: Record<string, PlayerId>;
   tvConnected: boolean;
+  /**
+   * The host's option: a name identifies a player, so joining with the name of someone who is offline gives their
+   * seat back (no rejoin code), and the name of someone who is here is refused.
+   */
+  rejoinByName?: boolean;
 }
 
 /** The people to carry into the next game: everyone still around, with the host kept if they are. */
@@ -386,6 +393,7 @@ export function peopleOf(room: RoomPeople): RoomPeople {
     ownerId: members.some((m) => m.id === room.ownerId) ? room.ownerId : hostStays ? room.hostId : null,
     rejoinCodes: { ...room.rejoinCodes },
     tvConnected: room.tvConnected,
+    rejoinByName: room.rejoinByName,
   };
 }
 

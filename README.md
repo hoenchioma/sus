@@ -7,6 +7,8 @@ A helper app for in-person social deduction games: Mafia / Werewolf, Polashi / A
 
 In Mode 2 the first person in a room is its host. If the host's phone drops for more than a minute, the next person who's really there stands in (a phone that has said nothing for 35 seconds counts as gone, even if it never disconnected), and the host gets the room back the moment they return. Handing over, or leaving on purpose, passes it on for good.
 
+A phone that drops comes back on its own: it remembers the room. A phone that has lost that (the link reopened in another browser, or the iPhone home-screen app instead of Safari) needs a rejoin code from the host, unless the host turns on **Rejoin by name** in the host menu: then typing the same name gives the player their seat back. A name someone in the room is using right now is refused, and a player the host removed still needs a code. The host menu and the lobby also have **Share room link**, which opens the phone's share sheet (or copies the link) to send in a chat.
+
 ## Games
 
 ### Mafia / Werewolf
@@ -89,7 +91,7 @@ npm run build        # typecheck + production build
 npm run dev          # web app on http://localhost:5173 (Mode 1 works on its own)
 npm run dev:server   # Mode 2: builds the web app and serves it + rooms on http://localhost:8787
 npm run typecheck    # tsc across engine, web and server
-npm run e2e          # simulated games (Mafia, Polashi, Avalon and the hidden-word game) plus a host hand-over check: starts the local Worker and plays full games with bot phones in Chromium
+npm run e2e          # simulated games (Mafia, Polashi, Avalon and the hidden-word game) plus host hand-over and rejoin-by-name checks: starts the local Worker and plays full games with bot phones in Chromium
 ```
 
 For Mode 2 with hot reload, run `npm run dev:server` and `npm run dev` side by side; Vite proxies `/api` to the local Worker.
