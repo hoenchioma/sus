@@ -14,7 +14,7 @@ import {
 import { knowledgeOf } from './knowledge';
 import { sideOf, type QuestRole, type Side } from './roles';
 import { type QuestPresetId, type QuestRuleChoices } from './rules';
-import { failsNeeded, MAX_QUEST_PLAYERS, MIN_QUEST_PLAYERS, tableFor, teamsFor, validTeams, type CustomTeams } from './tables';
+import { failsNeeded, MAX_QUEST_PLAYERS, MIN_QUEST_PLAYERS, setupTeams, tableFor, validTeams, type CustomTeams } from './tables';
 
 export interface QuestSettings {
   rules: QuestRuleChoices;
@@ -147,11 +147,15 @@ function cue(room: QuestRoom, id: string) {
   room.cue = { seq: (room.cue?.seq ?? 0) + 1, id };
 }
 
+/** Paused by the host; a room saved before the flag existed was paused when its timer was. */
+const isPaused = (room: QuestRoom) => room.paused ?? room.pausedRemaining !== null;
+
 function startTimer(room: QuestRoom, now: number) {
   const ms = room.settings.discussionSeconds * 1000;
   // While paused (the host may still skip or undo), the new timer waits, full, for the resume.
-  room.deadline = ms && !room.paused ? now + ms : null;
-  room.pausedRemaining = ms && room.paused ? ms : null;
+  const paused = isPaused(room);
+  room.deadline = ms && !paused ? now + ms : null;
+  room.pausedRemaining = ms && paused ? ms : null;
 }
 
 /* ---------- joining ---------- */
@@ -275,7 +279,7 @@ export function applyQuest(room: QuestRoom, playerId: PlayerId, cmd: QuestComman
   member.lastSeen = env.now;
   const isHost = room.hostId === playerId;
   const state = questRoomState(room);
-  if (room.paused && room.phase === 'game' && ['propose', 'vote', 'play', 'spy', 'guess'].includes(cmd.type)) return 'The host has paused the game';
+  if (isPaused(room) && room.phase === 'game' && ['propose', 'vote', 'play', 'spy', 'guess'].includes(cmd.type)) return 'The host has paused the game';
 
   switch (cmd.type) {
     case 'join':
@@ -430,6 +434,7 @@ function admin(room: QuestRoom, action: QuestAdmin, env: Env): string | null {
       return null;
     case 'extend':
       if (room.deadline) room.deadline += 30_000;
+      else if (room.pausedRemaining !== null) room.pausedRemaining += 30_000;
       return null;
     case 'skip':
       if (room.phase === 'reveal') return startGame(room, env);
@@ -438,7 +443,7 @@ function admin(room: QuestRoom, action: QuestAdmin, env: Env): string | null {
       else if (state.phase === 'chapter') tryFinishChapter(room, env, true);
       else if (state.phase === 'propose') {
         // The Commander is stuck or away: the app proposes a random team for them.
-        const size = teamsFor(room.setup!.players.length, room.setup!.teams)[state.chapter - 1]!;
+        const size = setupTeams(room.setup!)[state.chapter - 1]!;
         const team = shuffleIds(room.setup!.players.map((p) => p.id), env.random).slice(0, size);
         commit(room, { kind: 'propose', team }, env);
       } else if (state.phase === 'spy') {
@@ -492,7 +497,7 @@ function startGame(room: QuestRoom, env: Env) {
 
 function afterPresenceChange(room: QuestRoom, env: Env) {
   if (room.phase === 'reveal' && present(room).every((m) => room.revealed.includes(m.id))) startGame(room, env);
-  if (room.phase !== 'game' || room.paused) return;
+  if (room.phase !== 'game' || isPaused(room)) return;
   const state = questRoomState(room)!;
   if (state.phase === 'vote') tryFinishVote(room, env);
   if (state.phase === 'chapter') tryFinishChapter(room, env);
@@ -621,7 +626,7 @@ export function viewQuest(room: QuestRoom, viewer: PlayerId | 'tv'): QuestRoomVi
     state && setup
       ? {
           chapter: state.chapter,
-          teams: teamsFor(n, setup.teams),
+          teams: setupTeams(setup),
           doubleFail: [1, 2, 3, 4, 5].map((c) => failsNeeded(n, c) === 2),
           results: state.results.map((r) => ({ winner: r.winner, betrayals: r.betrayals })),
           rejections: state.rejections,
@@ -672,7 +677,7 @@ export function viewQuest(room: QuestRoom, viewer: PlayerId | 'tv'): QuestRoomVi
       ? { winner: state?.winner ?? null, reason: state?.reason ?? null, guess: state?.guess ? nameOf(room, state.guess) : null, endedByHost: room.endedByHost }
       : null,
     deadline: room.deadline,
-    paused: room.phase === 'game' && (!!room.paused || room.pausedRemaining !== null),
+    paused: room.phase === 'game' && isPaused(room),
     announcement: room.announcement,
     cue: room.cue,
     host:

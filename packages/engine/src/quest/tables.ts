@@ -43,6 +43,25 @@ export interface CustomTeams {
 export const validTeams = (t: CustomTeams) =>
   t.sizes.length === 5 && t.sizes.every((s) => Number.isInteger(s) && s >= 1 && s <= t.players) && !!TABLES[t.players];
 
+/**
+ * The 11–15 house table before December 2026. A game dealt before team sizes were saved with it keeps these, so a
+ * game in progress (or saved on a phone) at the update still replays as it was played.
+ */
+const TEAMS_BEFORE_2026_12: Record<number, number[]> = {
+  11: [3, 4, 4, 5, 5],
+  12: [3, 4, 4, 5, 5],
+  13: [4, 4, 5, 5, 6],
+  14: [4, 4, 5, 5, 6],
+  15: [4, 4, 5, 5, 6],
+};
+
+/** A dealt game's team sizes: the ones saved with it, or for a game dealt before they were saved, those of its time. */
+export function setupTeams(setup: { players: unknown[]; teams?: CustomTeams | null }): number[] {
+  const n = setup.players.length;
+  if (setup.teams && setup.teams.players === n && validTeams(setup.teams)) return setup.teams.sizes;
+  return TEAMS_BEFORE_2026_12[n] ?? tableFor(n).teams;
+}
+
 /** The team sizes for chapters 1–5: the host's own for this player count if they set some, else the table's. */
 export const teamsFor = (players: number, custom?: CustomTeams | null): number[] =>
   custom && custom.players === players && validTeams(custom) ? custom.sizes : tableFor(players).teams;

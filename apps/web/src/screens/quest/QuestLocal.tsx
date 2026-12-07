@@ -363,7 +363,7 @@ function Board({ saved, setSaved, text, onExit }: { saved: Saved; setSaved: (s: 
 
       <Card className="!p-4">
         <ChapterTrack
-          teams={quest.teamsFor(n, saved.setup.teams)}
+          teams={quest.setupTeams(saved.setup)}
           doubleFail={[1, 2, 3, 4, 5].map((c) => quest.failsNeeded(n, c) === 2)}
           results={state.results}
           chapter={state.chapter}
@@ -410,7 +410,7 @@ interface StepProps {
 }
 
 function Propose({ setup, state, text, onCommit }: StepProps) {
-  const size = quest.teamsFor(setup.players.length, setup.teams)[state.chapter - 1]!;
+  const size = quest.setupTeams(setup)[state.chapter - 1]!;
   const [team, setTeam] = useState<string[]>([]);
   return (
     <Card>

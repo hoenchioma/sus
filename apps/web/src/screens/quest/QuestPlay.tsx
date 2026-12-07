@@ -195,7 +195,11 @@ function Menu({ open, onClose, view, text, send }: { open: boolean; onClose: () 
           <div className="rounded-2xl bg-night-700/60 p-3">
             {view.host.absent.map((p) => (
               <div key={p.id} className="flex items-center justify-between gap-2 py-1">
-                <span className="font-bold">{p.name}</span>
+                <span className="flex-1 font-bold">{p.name}</span>
+                {/* Gone quiet but not removed: removing stops their phone from coming back on its own. */}
+                <Button tone="ghost" className="min-h-9 px-3 text-sm text-mafia" onClick={() => confirm(t.removeAsk(p.name)) && admin({ kind: 'kick', player: p.id })}>
+                  ✕
+                </Button>
                 <Button tone="ghost" className="min-h-9 text-sm" onClick={() => admin({ kind: 'rejoinCode', player: p.id })}>
                   {t.rejoinCode}
                 </Button>

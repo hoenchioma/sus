@@ -290,6 +290,48 @@ describe('quest host controls', () => {
   });
 });
 
+describe('quest games across a table change', () => {
+  it('saves the team sizes with every dealt game', () => {
+    const setup = quest.dealQuest(Array.from({ length: 11 }, (_, i) => ({ id: `p${i}`, name: `P${i}` })), {}, rng(9));
+    expect(setup.teams).toEqual({ players: 11, sizes: [4, 4, 5, 5, 6] });
+  });
+
+  it('replays a game dealt before sizes were saved with the table of its time, and keeps it playable', () => {
+    const setup = quest.dealQuest(Array.from({ length: 11 }, (_, i) => ({ id: `p${i}`, name: `P${i}` })), {}, rng(10), undefined, 0);
+    delete setup.teams; // as saved before December 2026
+    expect(quest.setupTeams(setup)).toEqual([3, 4, 4, 5, 5]);
+    const ids = setup.players.map((p) => p.id);
+    const steps: quest.QuestStep[] = [
+      { kind: 'propose', team: ids.slice(0, 3) },
+      { kind: 'vote', votes: Object.fromEntries(ids.map((id) => [id, true])) },
+      { kind: 'chapter', plays: Object.fromEntries(ids.slice(0, 3).map((id) => [id, 'success' as const])) },
+    ];
+    const replay = quest.replayQuest(setup, steps);
+    expect(replay.invalidFrom).toBeNull();
+    expect(replay.states.at(-1)!.results).toHaveLength(1);
+    // Round 2 still wants 4, as it did then.
+    expect(quest.questStepProblem(setup, replay.states.at(-1)!, { kind: 'propose', team: ids.slice(0, 4) })).toBeNull();
+  });
+});
+
+describe('quest pause, old rooms', () => {
+  it('treats a room paused before the pause flag existed as paused, and +30 s while paused adds to the timer', () => {
+    const { r, members, env } = room(5, { discussionSeconds: 60 });
+    for (const m of members) applyQuest(r, m.id, { type: 'seenRole' }, env());
+    const host = r.hostId!;
+    applyQuest(r, host, { type: 'admin', action: { kind: 'pause' } }, env());
+    delete r.paused; // as saved by the old code, which only kept the timer's remainder
+    const commander = questRoomState(r)!.commander;
+    const team = members.slice(0, 2).map((m) => m.id);
+    expect(applyQuest(r, commander, { type: 'propose', team }, env())).toMatch(/paused/);
+    const left = r.pausedRemaining!;
+    applyQuest(r, host, { type: 'admin', action: { kind: 'extend' } }, env());
+    expect(r.pausedRemaining).toBe(left + 30_000);
+    applyQuest(r, host, { type: 'admin', action: { kind: 'resume' } }, env());
+    expect(applyQuest(r, commander, { type: 'propose', team }, env())).toBeNull();
+  });
+});
+
 describe('quest room timers', () => {
   it('gives the host back to the chosen host when their phone returns', () => {
     const { r, members, env, advance } = room(5);

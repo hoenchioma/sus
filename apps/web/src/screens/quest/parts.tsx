@@ -409,6 +409,9 @@ export function useDragOrder<T>(items: T[], keyOf: (item: T) => string, onMove: 
   latest.current = { items, keyOf, onMove };
   const current = useRef<Drag | null>(null);
   const start = useRef({ y: 0, step: 48 });
+  // Stops following the finger; also run if the list goes away mid-drag.
+  const stopping = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopping.current?.(), []);
   useEffect(() => {
     if (!settling) return;
     const t = setTimeout(() => setSettling(null), 2000);
@@ -447,14 +450,17 @@ export function useDragOrder<T>(items: T[], keyOf: (item: T) => string, onMove: 
       start.current = { y: e.clientY, step: row && next ? Math.abs(next.getBoundingClientRect().top - row.getBoundingClientRect().top) || 48 : 48 };
       setSettling(null);
       set({ key: latest.current.keyOf(shown[i]!), shift: 0, dy: 0 });
+      // Only the finger that started the drag moves it; another finger touching the screen is ignored.
+      const finger = e.pointerId;
       const move = (ev: PointerEvent) => {
         const d = current.current;
-        if (!d) return;
+        if (!d || ev.pointerId !== finger) return;
         if (indexIn(latest.current.items, d.key) < 0) return cancel();
         const dy = ev.clientY - start.current.y;
         set({ ...d, dy, shift: Math.round(dy / start.current.step) });
       };
-      const up = () => {
+      const up = (ev: PointerEvent) => {
+        if (ev.pointerId !== finger) return;
         const d = current.current;
         stop();
         set(null);
@@ -465,7 +471,8 @@ export function useDragOrder<T>(items: T[], keyOf: (item: T) => string, onMove: 
         latest.current.onMove(d.key, to);
         setSettling({ key: d.key, to, items: list });
       };
-      const cancel = () => {
+      const cancel = (ev?: PointerEvent) => {
+        if (ev && ev.pointerId !== finger) return;
         stop();
         set(null);
       };
@@ -473,7 +480,9 @@ export function useDragOrder<T>(items: T[], keyOf: (item: T) => string, onMove: 
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', up);
         window.removeEventListener('pointercancel', cancel);
+        stopping.current = null;
       };
+      stopping.current = stop;
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', up);
       window.addEventListener('pointercancel', cancel);
