@@ -32,7 +32,7 @@ const tokenKey = (code: string) => `sus.token.${code}`;
 export interface RoomOptions {
   rejoinByName: boolean;
 }
-let options: RoomOptions = { rejoinByName: false };
+let options: RoomOptions = { rejoinByName: true };
 let optionsSocket: WebSocket | null = null;
 const optionListeners = new Set<() => void>();
 

@@ -7,7 +7,7 @@ A helper app for in-person social deduction games: Mafia / Werewolf, Polashi / A
 
 In Mode 2 the first person in a room is its host. If the host's phone drops for more than a minute, the next person who's really there stands in (a phone that has said nothing for 35 seconds counts as gone, even if it never disconnected), and the host gets the room back the moment they return. Handing over, or leaving on purpose, passes it on for good.
 
-A phone that drops comes back on its own: it remembers the room. A phone that has lost that (the link reopened in another browser, or the iPhone home-screen app instead of Safari) needs a rejoin code from the host, unless the host turns on **Rejoin by name** in the host menu: then typing the same name gives the player their seat back. A name someone in the room is using right now is refused, and a player the host removed still needs a code. The host menu and the lobby also have **Share room link**, which opens the phone's share sheet (or copies the link) to send in a chat.
+A phone that drops comes back on its own: it remembers the room. A phone that has lost that (the link reopened in another browser, or the iPhone home-screen app instead of Safari) gets their seat back by typing the same name (**Rejoin by name**, on unless the host turns it off in the host menu; with it off, they need a rejoin code from the host). A name someone in the room is using right now is refused, and a player the host removed still needs a code. The host menu and the lobby also have **Share room link**, which opens the phone's share sheet (or copies the link) to send in a chat.
 
 ## Games
 

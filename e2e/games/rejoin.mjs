@@ -46,6 +46,9 @@ export async function play(_browser, base) {
     await until(() => host.view?.phase === 'reveal', 'the game to start');
     const seat = ishan.view.you.id;
 
+    // The option is on unless the host turns it off; turn it off to see the difference.
+    send(host, { type: 'roomOptions', rejoinByName: false });
+    await new Promise((r) => setTimeout(r, 300));
     // Ishan's phone drops, and the token is lost with it.
     ishan.socket.close();
     await until(() => host.view.players.find((x) => x.id === seat)?.connected === false, "Ishan's phone to drop");

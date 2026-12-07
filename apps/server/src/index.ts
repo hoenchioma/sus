@@ -258,7 +258,7 @@ export class RoomObject extends DurableObject<Env> {
       type: 'view',
       now: Date.now(),
       view: games.view(this.room!, att.tv ? 'tv' : att.playerId!),
-      options: { rejoinByName: !!this.room!.rejoinByName },
+      options: { rejoinByName: this.room!.rejoinByName !== false },
       storageFullUntil: this.storageFull ? quotaResetsAt() : null,
     };
   }
@@ -375,7 +375,7 @@ export class RoomObject extends DurableObject<Env> {
 
     // With rejoin by name on, joining with the name of someone who is offline gives their seat back, the way a rejoin
     // code does; the name of someone who is here is refused. A player the host removed still needs a code.
-    if (msg.type === 'join' && room.rejoinByName) {
+    if (msg.type === 'join' && room.rejoinByName !== false) {
       const name = String(msg.name ?? '').trim().toLowerCase();
       const seat = room.members.find((m) => m.name.toLowerCase() === name);
       if (seat) {

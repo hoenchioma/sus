@@ -374,8 +374,8 @@ export interface RoomPeople {
   rejoinCodes: Record<string, PlayerId>;
   tvConnected: boolean;
   /**
-   * The host's option: a name identifies a player, so joining with the name of someone who is offline gives their
-   * seat back (no rejoin code), and the name of someone who is here is refused.
+   * The host's option, on unless they turn it off: a name identifies a player, so joining with the name of someone
+   * who is offline gives their seat back (no rejoin code), and the name of someone who is here is refused.
    */
   rejoinByName?: boolean;
 }
