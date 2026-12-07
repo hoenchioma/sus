@@ -64,6 +64,8 @@ export interface QuestRoom {
   pendingPlays: Record<PlayerId, 'success' | 'betray'>;
   deadline: number | null;
   pausedRemaining: number | null;
+  /** The host paused the game: nobody can propose, vote or play until they resume (the timer, if any, stops too). */
+  paused?: boolean;
   announcement: QuestAnnouncement | null;
   cue: { seq: number; id: string } | null;
   rejoinCodes: Record<string, PlayerId>;
@@ -146,8 +148,10 @@ function cue(room: QuestRoom, id: string) {
 }
 
 function startTimer(room: QuestRoom, now: number) {
-  room.deadline = room.settings.discussionSeconds ? now + room.settings.discussionSeconds * 1000 : null;
-  room.pausedRemaining = null;
+  const ms = room.settings.discussionSeconds * 1000;
+  // While paused (the host may still skip or undo), the new timer waits, full, for the resume.
+  room.deadline = ms && !room.paused ? now + ms : null;
+  room.pausedRemaining = ms && room.paused ? ms : null;
 }
 
 /* ---------- joining ---------- */
@@ -271,6 +275,7 @@ export function applyQuest(room: QuestRoom, playerId: PlayerId, cmd: QuestComman
   member.lastSeen = env.now;
   const isHost = room.hostId === playerId;
   const state = questRoomState(room);
+  if (room.paused && room.phase === 'game' && ['propose', 'vote', 'play', 'spy', 'guess'].includes(cmd.type)) return 'The host has paused the game';
 
   switch (cmd.type) {
     case 'join':
@@ -385,7 +390,13 @@ function admin(room: QuestRoom, action: QuestAdmin, env: Env): string | null {
       if (room.phase === 'lobby') room.members = room.members.filter((m) => m.id !== action.player);
       else {
         const m = room.members.find((x) => x.id === action.player);
-        if (m) m.absent = true;
+        if (m && m.id !== room.hostId) {
+          m.absent = true;
+          m.connected = false;
+          // Their saved token stops working, so their phone can't undo this by reconnecting (the server closes its
+          // sockets); a rejoin code from the host brings them back. Their seat and role stay in the game.
+          m.token = env.id();
+        }
         afterPresenceChange(room, env);
       }
       return null;
@@ -402,16 +413,20 @@ function admin(room: QuestRoom, action: QuestAdmin, env: Env): string | null {
       return null;
     }
     case 'pause':
+      if (room.phase !== 'game') return null;
+      room.paused = true;
       if (room.deadline) {
         room.pausedRemaining = Math.max(0, room.deadline - env.now);
         room.deadline = null;
       }
       return null;
     case 'resume':
+      room.paused = false;
       if (room.pausedRemaining !== null) {
         room.deadline = env.now + room.pausedRemaining;
         room.pausedRemaining = null;
       }
+      afterPresenceChange(room, env);
       return null;
     case 'extend':
       if (room.deadline) room.deadline += 30_000;
@@ -469,6 +484,7 @@ function shuffleIds(ids: PlayerId[], random: () => number) {
 
 function startGame(room: QuestRoom, env: Env) {
   room.phase = 'game';
+  room.paused = false;
   cue(room, 'newCommander');
   startTimer(room, env.now);
   return null;
@@ -476,7 +492,7 @@ function startGame(room: QuestRoom, env: Env) {
 
 function afterPresenceChange(room: QuestRoom, env: Env) {
   if (room.phase === 'reveal' && present(room).every((m) => room.revealed.includes(m.id))) startGame(room, env);
-  if (room.phase !== 'game') return;
+  if (room.phase !== 'game' || room.paused) return;
   const state = questRoomState(room)!;
   if (state.phase === 'vote') tryFinishVote(room, env);
   if (state.phase === 'chapter') tryFinishChapter(room, env);
@@ -656,7 +672,7 @@ export function viewQuest(room: QuestRoom, viewer: PlayerId | 'tv'): QuestRoomVi
       ? { winner: state?.winner ?? null, reason: state?.reason ?? null, guess: state?.guess ? nameOf(room, state.guess) : null, endedByHost: room.endedByHost }
       : null,
     deadline: room.deadline,
-    paused: room.pausedRemaining !== null,
+    paused: room.phase === 'game' && (!!room.paused || room.pausedRemaining !== null),
     announcement: room.announcement,
     cue: room.cue,
     host:

@@ -266,6 +266,9 @@ export interface UiText {
   skipWaiting: string;
   pause: string;
   resume: string;
+  pausedByHost: string;
+  removePlayer: string;
+  removeAsk: (name: string) => string;
   endGame: string;
   leave: string;
   powers: string;
@@ -378,6 +381,9 @@ const en: UiText = {
   skipWaiting: 'Skip waiting',
   pause: 'Pause',
   resume: 'Resume',
+  pausedByHost: '⏸ The host has paused the game',
+  removePlayer: 'Remove',
+  removeAsk: (n) => `Remove ${n}? They leave the game; their character stays in play and they count as approving every team. A rejoin code brings them back.`,
   endGame: 'End game',
   leave: 'Leave room',
   powers: 'Characters and powers',
@@ -519,6 +525,9 @@ const bn: UiText = {
   skipWaiting: 'অপেক্ষা বাদ দিন',
   pause: 'বিরতি',
   resume: 'চালু করুন',
+  pausedByHost: '⏸ হোস্ট খেলা থামিয়েছেন',
+  removePlayer: 'সরান',
+  removeAsk: (n) => `${n}-কে সরাবেন? তিনি খেলা থেকে বেরিয়ে যাবেন; তাঁর চরিত্র খেলায় থাকবে এবং প্রতিটি দলে তাঁর ভোট সমর্থন হিসেবে গণ্য হবে। রিজয়েন কোড দিলে ফিরতে পারবেন।`,
   endGame: 'খেলা শেষ',
   leave: 'রুম ছাড়ুন',
   powers: 'চরিত্র ও ক্ষমতা',

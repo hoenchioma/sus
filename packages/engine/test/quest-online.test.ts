@@ -248,6 +248,48 @@ describe('quest seats and vote history', () => {
   });
 });
 
+describe('quest host controls', () => {
+  it('pauses the whole game, timer or not, until the host resumes', () => {
+    const { r, members, env, advance } = room(5, { discussionSeconds: 60 });
+    const host = r.hostId!;
+    for (const m of members) applyQuest(r, m.id, { type: 'seenRole' }, env());
+    const commander = questRoomState(r)!.commander;
+    const team = members.slice(0, quest.teamsFor(5, r.setup!.teams)[0]!).map((m) => m.id);
+    expect(applyQuest(r, host, { type: 'admin', action: { kind: 'pause' } }, env())).toBeNull();
+    expect(viewQuest(r, members[1]!.id).paused).toBe(true);
+    expect(r.deadline).toBeNull();
+    expect(applyQuest(r, commander, { type: 'propose', team }, env())).toMatch(/paused/);
+    advance(120_000);
+    tickQuest(r, env());
+    expect(questRoomState(r)!.phase).toBe('propose');
+    expect(applyQuest(r, host, { type: 'admin', action: { kind: 'resume' } }, env())).toBeNull();
+    expect(viewQuest(r, members[1]!.id).paused).toBe(false);
+    expect(r.deadline).toBe(env().now + 60_000);
+    expect(applyQuest(r, commander, { type: 'propose', team }, env())).toBeNull();
+  });
+
+  it("removes anyone mid-game for good: their phone can't come back without a rejoin code, and they count as approving", () => {
+    const { r, members, env } = room(5);
+    const host = r.hostId!;
+    for (const m of members) applyQuest(r, m.id, { type: 'seenRole' }, env());
+    const gone = members.find((m) => m.id !== host)!;
+    const token = gone.token;
+    expect(applyQuest(r, host, { type: 'admin', action: { kind: 'kick', player: gone.id } }, env())).toBeNull();
+    expect(gone.absent).toBe(true);
+    expect(gone.token).not.toBe(token);
+    // The host can't remove themselves this way.
+    applyQuest(r, host, { type: 'admin', action: { kind: 'kick', player: host } }, env());
+    expect(r.members.find((m) => m.id === host)!.absent).toBe(false);
+    const commander = questRoomState(r)!.commander === gone.id ? null : questRoomState(r)!.commander;
+    if (commander) {
+      const team = members.slice(0, quest.teamsFor(5, r.setup!.teams)[0]!).map((m) => m.id);
+      applyQuest(r, commander, { type: 'propose', team }, env());
+      for (const m of members) if (m.id !== gone.id) applyQuest(r, m.id, { type: 'vote', approve: false }, env());
+      expect(questRoomState(r)!.votes.at(-1)!.votes[gone.id]).toBe(true);
+    }
+  });
+});
+
 describe('quest room timers', () => {
   it('gives the host back to the chosen host when their phone returns', () => {
     const { r, members, env, advance } = room(5);

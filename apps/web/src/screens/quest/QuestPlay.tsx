@@ -169,10 +169,26 @@ function Menu({ open, onClose, view, text, send }: { open: boolean; onClose: () 
       <div className={`flex flex-col gap-2 ${text.font}`}>
         {you.isHost && view.phase === 'game' && (
           <div className="grid grid-cols-2 gap-2">
-            {view.paused ? <Button tone="ghost" onClick={() => admin({ kind: 'resume' })}>▶ {t.resume}</Button> : <Button tone="ghost" disabled={!view.deadline} onClick={() => admin({ kind: 'pause' })}>⏸ {t.pause}</Button>}
+            {view.paused ? <Button tone="ghost" onClick={() => admin({ kind: 'resume' })}>▶ {t.resume}</Button> : <Button tone="ghost" onClick={() => admin({ kind: 'pause' })}>⏸ {t.pause}</Button>}
             <Button tone="ghost" onClick={() => admin({ kind: 'extend' })}>+{t.secs(30)}</Button>
             <Button tone="ghost" onClick={() => admin({ kind: 'undo' })}>↶ {t.undo}</Button>
             <Button tone="ghost" onClick={() => admin({ kind: 'skip' })}>{t.skipWaiting}</Button>
+          </div>
+        )}
+        {/* The host can remove anyone, at any time; their seat and character stay in the game. */}
+        {you.isHost && view.phase !== 'lobby' && others.length > 0 && (
+          <div className="rounded-2xl bg-night-700/60 p-3">
+            {others.map((p) => (
+              <div key={p.id} className="flex items-center justify-between gap-2 py-1">
+                <span className="flex items-center gap-2 font-bold">
+                  <span className={`h-2 w-2 rounded-full ${p.connected ? 'bg-village' : 'bg-haze'}`} />
+                  {p.name}
+                </span>
+                <Button tone="ghost" className="min-h-9 px-3 text-sm text-mafia" onClick={() => confirm(t.removeAsk(p.name)) && admin({ kind: 'kick', player: p.id })}>
+                  ✕ {t.removePlayer}
+                </Button>
+              </div>
+            ))}
           </div>
         )}
         {you.isHost && view.host && view.host.absent.length > 0 && (
@@ -431,6 +447,16 @@ function Game({ view, text, send, clockOffset }: { view: View; text: QuestText; 
 
   return (
     <>
+      {view.paused && (
+        <Card className="flex items-center justify-between gap-3 !p-4 ring-1 ring-sun/40">
+          <span className="font-black text-sun">{t.pausedByHost}</span>
+          {you.isHost && (
+            <Button className="min-h-10 px-4" onClick={() => send({ type: 'admin', action: { kind: 'resume' } })}>
+              ▶ {t.resume}
+            </Button>
+          )}
+        </Card>
+      )}
       <Card className="!p-4">
         <ChapterTrack teams={b.teams} doubleFail={b.doubleFail} results={b.results} chapter={b.chapter} text={text} onPick={setRound} />
         <div className="mt-3 flex items-center justify-between gap-2">
