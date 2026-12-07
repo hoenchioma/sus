@@ -169,7 +169,11 @@ async function hostMode(browser, base, artifacts, errors) {
 
     const tally = { hit: 0, miss: 0, limit: 0, cancelled: 0, ended: 0, clues: 0 };
     let hidOnce = false;
+    // The host's phone and the TV describe the same moment of the board (on a slow network, one view lands later).
+    const sameBoard = (x, y) =>
+      x?.phase === y?.phase && x?.board?.turn === y?.board?.turn && x?.board?.guesses === y?.board?.guesses && x?.board?.cards.filter((c) => c.revealed).length === y?.board?.cards.filter((c) => c.revealed).length;
     for (let step = 0; step < 90; step++) {
+      await until(() => sameBoard(s.views.get('Hana Host'), s.views.get('tv')), "the host's phone to catch up with the TV");
       const before = s.views.get('tv');
       if (before.phase !== 'play') break;
       const turn = before.board.turn;
@@ -195,6 +199,30 @@ async function hostMode(browser, base, artifacts, errors) {
         await ada.page.getByText('Colours hidden').waitFor();
         if (await ada.page.locator('li[data-card] .text-sun, li[data-card] .ring-mafia').count()) throw new Error('hidden colours still show');
         await ada.page.getByRole('button', { name: /Show colours/ }).click();
+      }
+
+      // A confirm stays open when another word is revealed meanwhile (here from a second phone on the host's seat), and
+      // closes once its own word is revealed.
+      if (step === 2 && hidden(before, kinds, turn).length >= 3) {
+        const [mine, meanwhile] = hidden(before, kinds, turn);
+        const token = await h.evaluate((c) => localStorage.getItem(`sus.token.${c}`), code);
+        const second = new WebSocket(`${base.replace(/^http/, 'ws')}/api/rooms/${code}/ws?token=${token}`);
+        await new Promise((r) => (second.onopen = r));
+        const reveal = async (card) => {
+          second.send(JSON.stringify({ type: 'command', command: { type: 'admin', action: { kind: 'reveal', card, team: turn } } }));
+          await until(() => s.views.get('Hana Host')?.board.cards[card].revealed, `card ${card} to be revealed`);
+          await sleep(300);
+        };
+        await h.locator(`li[data-card="${mine}"] button`).click();
+        const sheet = h.getByRole('button', { name: 'Reveal', exact: true });
+        await sheet.waitFor();
+        await reveal(meanwhile);
+        if (!(await visible(sheet))) throw new Error('the confirm closed when another word was revealed');
+        await reveal(mine);
+        if (await visible(sheet)) throw new Error('the confirm stayed open after its own word was revealed');
+        second.close();
+        tally.kept = 1;
+        continue;
       }
 
       // A mis-tap, cancelled.
@@ -240,7 +268,7 @@ async function hostMode(browser, base, artifacts, errors) {
     if (await ada.page.getByRole('button', { name: 'New board' }).count()) throw new Error('a leader can deal a new board');
     if (!tally.clues) throw new Error('no clue was typed');
     if (s.problems.length) throw new Error(s.problems.slice(0, 3).join(' | '));
-    return `host mode: ${tally.hit ?? 0} right, ${tally.miss ?? 0} wrong, ${tally.limit} clue limits, ${tally.clues} clues, ${tally.ended} turn ended by the host, won by ${end.board.winner}; ${s.frames()} views checked`;
+    return `host mode: ${tally.hit ?? 0} right, ${tally.miss ?? 0} wrong, ${tally.limit} clue limits, ${tally.clues} clues, ${tally.ended} turn ended by the host, ${tally.kept ? 'a confirm kept through another reveal' : 'no confirm overlap (too few words)'}, won by ${end.board.winner}; ${s.frames()} views checked`;
   } catch (error) {
     await saveScreens(artifacts, pages.map(([, page]) => page));
     throw error;
