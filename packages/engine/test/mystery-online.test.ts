@@ -819,6 +819,38 @@ describe('mystery people', () => {
     expect(g.view(g.host).you!.script).toBeNull();
   });
 
+  it("lets someone out of the story host only while nobody in it is here, and they can still set the narration", () => {
+    const g = started(5);
+    toAct(g, 1);
+    const k = g.members[4]!.id;
+    expect(g.run(g.host, { type: 'admin', action: { kind: 'kick', player: k } })).toBeNull();
+    // Every phone in the story goes quiet, and the host leaves without naming anyone.
+    for (const m of g.members.slice(1, 4)) setMysteryConnected(g.r, m.id, false, 0);
+    expect(g.run(g.host, { type: 'leave' })).toBeNull();
+    expect(g.r.hostId).toBeNull();
+    setMysteryConnected(g.r, k, false, 0);
+    setMysteryConnected(g.r, k, true, 0);
+    expect(g.r.hostId).toBe(k);
+    // Hosting, they can run the evening, narration included, though they don't play in it.
+    expect(g.run(k, { type: 'configure', settings: { narration: 'host' } })).toBeNull();
+    expect(g.r.settings.narration).toBe('host');
+    expect(g.run(k, { type: 'ready', ready: true })).toBe("You're not in this game");
+    // Someone in the story is back: the room is theirs.
+    setMysteryConnected(g.r, g.members[2]!.id, true, 0);
+    g.tick();
+    expect(g.r.hostId).toBe(g.members[2]!.id);
+  });
+
+  it('lets a phone marked away by the old absence timer back in (rooms saved before it went)', () => {
+    const g = started(5);
+    toAct(g, 1);
+    const m = g.r.members[3]!;
+    m.absent = true; // as the old timer left it, with no reason
+    setMysteryConnected(g.r, m.id, false, 0);
+    setMysteryConnected(g.r, m.id, true, 0);
+    expect(m.absent).toBe(false);
+  });
+
   it('carries the room options and bans into another game and back', () => {
     const g = lobby(4, 201);
     g.r.rejoinByName = false;

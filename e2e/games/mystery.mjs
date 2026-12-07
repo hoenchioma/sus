@@ -14,6 +14,7 @@
 //
 // MYSTERY_SHOTS=<dir> also saves screenshots of the main screens (phones at 390px, scale 2), for a person to look at.
 import { phone, saveScreens, sleep, tap, visible } from '../lib.mjs';
+import { until as waitUntil } from '../ws.mjs';
 
 const NAMES = ['Ada Lovelace', 'Bram Stoker', 'Clara Oswald', 'Dev Patel', 'Edith Piaf', 'Femi Kuti', 'Grace Hopper'];
 const SHOTS = process.env.MYSTERY_SHOTS;
@@ -360,7 +361,15 @@ export async function play(browser, base, artifacts) {
         if (last(tv).cast.find((c) => c.name === kickedName)?.player !== null) throw new Error('the kicked character is still played');
         // The clues the character had went on: to a fallback's inbox, or (a key clue) to the board.
         const holders = () => [...players.filter((p) => p !== kicked).flatMap((p) => last(p).you.inbox.map((i) => i.text)), ...last(tv).evidence.map((e) => e.text)];
-        rerouted = `${theirs.filter((t) => holders().includes(t)).length} of ${theirs.length}`;
+        // Wait for the other phones' new views, then note how many went on (a clue that isn't key and has no fallback
+        // goes nowhere, by design; the engine tests check which).
+        const handedOn = () => theirs.filter((t) => holders().includes(t)).length;
+        await waitUntil(() => handedOn() === theirs.length, 'the kicked character\'s clues to be handed on', 3000).catch(() => {});
+        rerouted = `${handedOn()} of ${theirs.length}`;
+        // Anything handed on says who it was meant for.
+        for (const p of players.filter((x) => x !== kicked)) {
+          for (const i of last(p).you.inbox) if (theirs.includes(i.text) && i.insteadOf !== kickedName) throw new Error(`${p.name} got ${kickedName}'s clue without "meant for ${kickedName}"`);
+        }
         if (await visible(kicked.page.getByRole('button', { name: "I'm ready" }))) throw new Error('the kicked phone can still act');
 
         // The detective leaves: the confirmation says what it means, and back by name from the same phone, they watch.

@@ -293,6 +293,8 @@ export function setMysteryConnected(
     if (playerId === room.hostId) room.hostLostAt = now;
     return;
   }
+  // Marked away by the old absence timer (rooms saved before it went): back is back.
+  if (member.absent && member.out === undefined) member.absent = false;
   if (hostIsBack(room, member)) syncCasting(room, random, library);
 }
 
@@ -439,8 +441,8 @@ export function applyMystery(room: MysteryRoom, playerId: PlayerId, cmd: Mystery
   if (!member) return 'Unknown player';
   const isHost = room.hostId === playerId;
   // Someone out of this story (taken out, or left and back to watch) can't play in it, from any phone; they can still
-  // leave, and a host can still run the room.
-  if (member.absent && cmd.type !== 'leave' && !(cmd.type === 'admin' && isHost)) return "You're not in this game";
+  // leave, and a host can still run the room (and the narration and act timer).
+  if (member.absent && cmd.type !== 'leave' && !((cmd.type === 'admin' || cmd.type === 'configure') && isHost)) return "You're not in this game";
   member.lastSeen = env.now;
   const story = storyById(room.settings.story, library);
 
