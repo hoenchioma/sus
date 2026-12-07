@@ -169,6 +169,29 @@ describe('Mafia dummies', () => {
     expect(room.phase === 'over' || room.night?.number === 2).toBe(true);
   });
 
+  it("finish step leaves alone a dummy whose phone a person has open", () => {
+    const { room, env } = mafiaRoom(5, 7, CLASSIC);
+    const held = room.members[1]!;
+    finishStep(room, mafiaGame, env, new Set([held.id]));
+    expect(room.revealed).not.toContain(held.id);
+    expect(room.revealed).toHaveLength(6);
+  });
+
+  it('a host who leaves hands over to a person, never a dummy, and the announcement names who it really went to', () => {
+    const env = makeEnv(3);
+    const room = createRoom('TEST', 0);
+    room.test = true;
+    const tester = join(room, 'Tester', env) as Member;
+    for (const name of ['Dummy 1', 'Dummy 2', 'Dummy 3']) (join(room, name, env) as Member).bot = true;
+    const guest = join(room, 'Guest', env) as Member;
+    expect(apply(room, tester.id, { type: 'configure', settings: { counts: { mafia: 1, villager: 4 } } }, env)).toBeNull();
+    expect(apply(room, tester.id, { type: 'start' }, env)).toBeNull();
+    expect(apply(room, tester.id, { type: 'leave' }, env)).toBeNull();
+    expect(room.hostId).toBe(guest.id);
+    expect(JSON.stringify(room)).toContain('Guest is now the host');
+    expect(JSON.stringify(room)).not.toContain('Dummy 1 is now the host');
+  });
+
   it('finish step makes every owed dummy move and nobody else', () => {
     const { room, env } = mafiaRoom(5, 7, CLASSIC);
     const person = room.members[0]!;

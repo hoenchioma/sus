@@ -21,7 +21,7 @@ export const MAX_DUMMIES = 15;
 /** The most moves one "Finish this step" makes. */
 export const FINISH_STEP_CAP = 200;
 /** The most steps (moves, host presses and ended timers) one "Jump to…" takes. */
-export const JUMP_STEP_CAP = 2000;
+export const JUMP_STEP_CAP = 1000;
 
 export const dummiesOf = (room: People) => room.members.filter((m) => m.bot);
 
@@ -49,11 +49,18 @@ export function dummyTurn<R extends People, C>(room: R, game: BotGame<R, C>, env
  * The host's "Finish this step": every dummy who owes a move makes it, again and again until none owes one (each
  * answer can bring the next question, e.g. a second night card). Returns how many moves were made.
  */
-export function finishStep<R extends People, C>(room: R, game: BotGame<R, C>, env: Env, cap = FINISH_STEP_CAP): number {
+export function finishStep<R extends People, C>(
+  room: R,
+  game: BotGame<R, C>,
+  env: Env,
+  busy: ReadonlySet<PlayerId> = new Set(),
+  cap = FINISH_STEP_CAP,
+): number {
   let moves = 0;
   while (moves < cap) {
     const before = JSON.stringify(room);
-    const owed = dummyMoves(room, game, env);
+    // Not a dummy whose phone a person has open: they're playing it.
+    const owed = dummyMoves(room, game, env, busy);
     if (!owed.length) break;
     for (const { id } of owed) {
       if (moves >= cap) break;

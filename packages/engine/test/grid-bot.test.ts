@@ -119,7 +119,7 @@ describe('grid bot', () => {
         finishStep(probe, probe.bots);
         expect(probe.run(probe.host, { type: 'start' })).toBeNull();
         const targets = gridBot.targets(probe.r);
-        expect(targets.map((t) => t.label)).toEqual(['Next turn', 'End of the board']);
+        expect(targets.map((t) => t.label)).toEqual(['Next turn · পরের পালা', 'End of the board · ছকের শেষ']);
         for (const t of targets) {
           // A fresh room in the same state for each target.
           const g = testRoom(4, mode, seed);
@@ -136,7 +136,7 @@ describe('grid bot', () => {
             if (finishStep(g, [g.host, ...g.bots])) continue;
             if (!press(g)) throw new Error(`stuck before ${t.label}`);
           }
-          if (t.label === 'Next turn') expect(g.r.phase === 'over' || g.r.board!.turn !== turn).toBe(true);
+          if (t.label.startsWith('Next turn')) expect(g.r.phase === 'over' || g.r.board!.turn !== turn).toBe(true);
           else expect(g.r.phase).toBe('over');
           expect(gridBot.targets(g.r).some((x) => x.id === id)).toBe(false);
         }

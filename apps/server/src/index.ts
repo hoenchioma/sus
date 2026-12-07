@@ -135,6 +135,8 @@ type TestAction =
 const dummyDelay = () => 1000 + Math.floor(Math.random() * 1500);
 /** Dummy moves in a row the game refused before the dummies stop until something else happens in the room. */
 const MAX_DUMMY_MISSES = 5;
+/** The least time between two "Finish this step" or "Jump to…" in one room. */
+const HEAVY_TEST_GAP_MS = 1500;
 
 /** A fresh lobby of the given game holding the room's people, or why they don't fit. */
 function roomFor(game: GameId, people: AnyRoom): AnyRoom | string {
@@ -219,6 +221,8 @@ export class RoomObject extends DurableObject<Env> {
   private storageFull = false;
   /** Test rooms: when the next dummy moves (memory only; after a restart the next save schedules it again). */
   private dummyAt: number | null = null;
+  /** Until when the last "Finish this step" or "Jump to…" keeps the next one waiting. */
+  private busyUntil = 0;
   /** Test rooms: dummy moves refused in a row (a bot bug); past a few, the dummies wait for something else to happen. */
   private dummyMisses = 0;
 
@@ -299,7 +303,13 @@ export class RoomObject extends DurableObject<Env> {
   private nextDummyMove(): number | null {
     const room = this.room;
     const game = room && isTestRoom(room) ? botGame(room) : null;
-    const waiting = !!game && !this.everyoneGone() && this.dummyMisses < MAX_DUMMY_MISSES && dummyMoves(room!, game, this.gameEnv(), this.heldDummies()).length > 0;
+    let waiting = false;
+    try {
+      waiting = !!game && !this.everyoneGone() && this.dummyMisses < MAX_DUMMY_MISSES && dummyMoves(room!, game, this.gameEnv(), this.heldDummies()).length > 0;
+    } catch (error) {
+      // A dummy that can't decide must never stop the room from saving: it just stops playing on its own.
+      console.error('dummy move failed', { game: room ? gameOf(room) : null, error: String(error) });
+    }
     if (!waiting) this.dummyAt = null;
     else if (this.dummyAt === null || this.dummyAt <= Date.now()) this.dummyAt = Date.now() + dummyDelay();
     return this.dummyAt;
@@ -462,7 +472,8 @@ export class RoomObject extends DurableObject<Env> {
         if (count < 1) return `A test room takes at most ${MAX_DUMMIES} dummies`;
         for (let i = 0; i < count; i++) {
           let n = 1;
-          while (room.members.some((m) => m.name.toLowerCase() === `dummy ${n}`)) n++;
+          // Not a name in the room, nor one the host has banned (a banned dummy keeps its name's ban).
+          while (room.members.some((m) => m.name.toLowerCase() === `dummy ${n}`) || banFor(room, { name: `Dummy ${n}` })) n++;
           const result = games.join(room, `Dummy ${n}`, env);
           if (typeof result === 'string') return result;
           result.bot = true;
@@ -484,10 +495,15 @@ export class RoomObject extends DurableObject<Env> {
         return null;
       case 'finishStep':
         if (!game) return 'No test tools for this game yet';
-        finishStep(room, game, env);
+        if (this.busyUntil > Date.now()) return 'One moment: still busy with the last one';
+        this.busyUntil = Date.now() + HEAVY_TEST_GAP_MS;
+        finishStep(room, game, env, this.heldDummies());
         return null;
       case 'jump': {
         if (!game) return 'No test tools for this game yet';
+        // A jump replays many moves at once; one every couple of seconds per room keeps the server's work bounded.
+        if (this.busyUntil > Date.now()) return 'One moment: still busy with the last one';
+        this.busyUntil = Date.now() + HEAVY_TEST_GAP_MS;
         const target = game.bot.targets(room).find((t) => t.id === action.target);
         if (!target) return 'That point is not ahead any more';
         const result = jumpTo(room, game, target.id, env);
@@ -785,8 +801,13 @@ export class RoomObject extends DurableObject<Env> {
     const game = isTestRoom(room) ? botGame(room) : null;
     if (game && this.dummyAt !== null && this.dummyAt <= Date.now() + 50) {
       this.dummyAt = null;
-      const turn = dummyTurn(room, game, env, this.heldDummies());
-      this.dummyMisses = turn === 'refused' ? this.dummyMisses + 1 : 0;
+      try {
+        const turn = dummyTurn(room, game, env, this.heldDummies());
+        this.dummyMisses = turn === 'refused' ? this.dummyMisses + 1 : 0;
+      } catch (error) {
+        this.dummyMisses = MAX_DUMMY_MISSES;
+        console.error('dummy move failed', { game: gameOf(room), error: String(error) });
+      }
     }
     await this.save({ afterAlarm: true });
     this.broadcast();

@@ -21,7 +21,15 @@ function ask(p, msg, { want = ['error', 'view'] } = {}) {
   });
 }
 
-const test = (p, action, options) => ask(p, { type: 'test', action }, options);
+// One "Finish this step" or "Jump to…" every 1.5 s per room: the server turns a quicker one down.
+let heavyAt = 0;
+const test = async (p, action, options) => {
+  if (action.kind === 'finishStep' || action.kind === 'jump') {
+    await sleep(Math.max(0, heavyAt + 1600 - Date.now()));
+    heavyAt = Date.now();
+  }
+  return ask(p, { type: 'test', action }, options);
+};
 
 /** Sends a test command that must be refused: resolves with the error, or throws if none comes. */
 async function refused(p, action) {
@@ -93,6 +101,12 @@ export async function play(browser, base, artifacts) {
     // Back to six: a smaller table finishes sooner.
     for (const d of host.options.test.dummies.slice(6)) await test(host, { kind: 'removeDummy', player: d.id });
     await until(() => host.options.test.dummies.length === 6 && host.view.players.length === 8, 'six dummies again');
+    // A banned dummy keeps its name's ban; adding another picks a free name instead of being turned away.
+    room.admin(host, { kind: 'ban', player: host.options.test.dummies[0].id });
+    await until(() => host.options.test.dummies.length === 5, 'the banned dummy to go');
+    await test(host, { kind: 'addDummies', count: 1 });
+    await until(() => host.options.test.dummies.length === 6, 'a dummy added after a ban');
+    if (host.errors.some((e) => /banned/i.test(e))) throw new Error('adding a dummy after a ban was refused');
 
     if (await room.attempt(host, { type: 'start' })) throw new Error('the test game did not start');
     await test(host, { kind: 'finishStep' });
@@ -180,6 +194,7 @@ export async function play(browser, base, artifacts) {
     await tools.getByRole('button', { name: '+5' }).click();
     await tools.getByText('Dummy 5').waitFor();
     const link = await tools.getByRole('link', { name: 'Open phone ↗' }).first().getAttribute('href');
+    const link2 = await tools.getByRole('link', { name: 'Open phone ↗' }).nth(1).getAttribute('href');
     if (!/^\/play\/[A-Z]{4}#as=/.test(link)) throw new Error(`dummy phone link: ${link}`);
 
     // The dummy's phone, in another tab of the same browser: it plays Dummy 1, and leaves the tester's own seat alone.
@@ -210,6 +225,20 @@ export async function play(browser, base, artifacts) {
     pages.pop();
     await page.getByText(/Night 1/).first().waitFor({ timeout: 20_000 });
     notes.push('dummy phone paused and resumed');
+
+    // Leave from a dummy's phone: the dummy is out, and the tester's own saved seat in this browser stays.
+    const leaver = await tester.ctx.newPage();
+    pages.push(leaver);
+    await leaver.goto(`${base}${link2}`);
+    await leaver.getByText('Dummy 2 · ').first().waitFor();
+    await leaver.getByRole('button', { name: 'Menu' }).click();
+    await leaver.getByRole('button', { name: '🚪 Leave' }).click();
+    await leaver.getByRole('alertdialog').getByRole('button', { name: 'Leave' }).click();
+    await leaver.waitForURL((u) => !u.pathname.startsWith('/play'));
+    if ((await page.evaluate((c) => localStorage.getItem(`sus.token.${c}`), code)) !== savedToken) throw new Error("leaving from a dummy's phone removed the tester's saved seat");
+    await leaver.close();
+    pages.pop();
+    notes.push("leaving on a dummy's phone kept the tester's seat");
     if (errors.length) throw new Error(`page errors: ${errors.slice(0, 3).join(' | ')}`);
   } catch (error) {
     await saveScreens(artifacts, pages);

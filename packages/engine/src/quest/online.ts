@@ -303,8 +303,8 @@ export function applyQuest(room: QuestRoom, playerId: PlayerId, cmd: QuestComman
       else leaveGame(member, env);
       if (isHost) {
         const next = room.members.find((m) => m.id === cmd.successor && !m.absent) ?? room.members.find((m) => m.connected && !m.absent && m.id !== playerId);
-        handOverHost(room, next, env.now);
-        if (next) announce(room, { kind: 'host', hostEvent: 'newHost', name: next.name });
+        const host = handOverHost(room, next, env.now);
+        if (host) announce(room, { kind: 'host', hostEvent: 'newHost', name: host.name });
       }
       afterPresenceChange(room, env);
       return null;
@@ -423,8 +423,8 @@ function admin(room: QuestRoom, action: QuestAdmin, env: Env): string | null {
     case 'transferHost': {
       const next = room.members.find((m) => m.id === action.player && !m.absent);
       if (!next) return null;
-      handOverHost(room, next, env.now);
-      announce(room, { kind: 'host', hostEvent: 'newHost', name: next.name });
+      const host = handOverHost(room, next, env.now);
+      if (host) announce(room, { kind: 'host', hostEvent: 'newHost', name: host.name });
       return null;
     }
     case 'pause':

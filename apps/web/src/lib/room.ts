@@ -38,6 +38,22 @@ let tabToken: string | null = hashToken;
 /** Whether this tab is playing a dummy's phone (opened from a test room's test tools). */
 export const playingDummy = hashToken !== null;
 
+/**
+ * Forgets this tab's seat after leaving the room: a dummy's tab drops the dummy's token and leaves the saved one (the
+ * tester's own seat) alone; any other tab removes the saved token.
+ */
+export function forgetToken(code: string) {
+  if (tabToken !== null) {
+    tabToken = null;
+    return;
+  }
+  try {
+    localStorage.removeItem(tokenKey(code));
+  } catch {
+    // Nothing to clean up.
+  }
+}
+
 /** A dummy in a test room, as its host sees it. */
 export interface TestDummy {
   id: string;

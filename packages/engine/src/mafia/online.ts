@@ -228,13 +228,14 @@ export function chooseHost(room: RoomPeople, first: Member, now: number) {
 }
 
 /** The host hands over (or leaves, naming who takes over); if the new host's phone is off, the grace timer starts. */
-export function handOverHost(room: RoomPeople, next: Member | undefined, now: number) {
+export function handOverHost(room: RoomPeople, next: Member | undefined, now: number): Member | undefined {
   // A dummy (test rooms) is never the host: the next person who is really here takes it instead.
   if (next?.bot) next = room.members.find((m) => !m.bot && !m.absent && m.connected && m.id !== room.hostId);
   const chosen = room.ownerId == null || room.ownerId === room.hostId;
   room.hostId = next?.id ?? null;
   if (chosen) room.ownerId = room.hostId;
   room.hostLostAt = next && !next.connected ? now : null;
+  return next;
 }
 
 /** A player who leaves or is taken out stops being the host the room goes back to. */
@@ -821,8 +822,8 @@ export function apply(room: Room, playerId: PlayerId, cmd: Command, env: Env): s
       }
       if (isHost) {
         const next = room.members.find((m) => m.id === cmd.successor && !m.absent) ?? room.members.find((m) => m.connected && !m.absent && m.id !== playerId);
-        handOverHost(room, next, env.now);
-        if (next) announce(room, 'host', `${next.name} is now the host`);
+        const host = handOverHost(room, next, env.now);
+        if (host) announce(room, 'host', `${host.name} is now the host`);
       }
       syncCounts(room);
       afterPresenceChange(room, env);
@@ -1072,8 +1073,8 @@ function admin(room: Room, action: AdminAction, env: Env): string | null {
     case 'transferHost': {
       const next = room.members.find((m) => m.id === action.player && !m.absent);
       if (!next) return null;
-      handOverHost(room, next, env.now);
-      announce(room, 'host', `${next.name} is now the host`);
+      const host = handOverHost(room, next, env.now);
+      if (host) announce(room, 'host', `${host.name} is now the host`);
       return null;
     }
 
