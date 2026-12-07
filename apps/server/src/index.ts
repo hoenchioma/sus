@@ -1,8 +1,12 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
   apply,
+  banFor,
+  bannedList,
+  BANNED_MESSAGE,
   createRoom,
   join,
+  mafiaOffline,
   mafiaRoomRecord,
   nextAlarm,
   roomWithPeople,
@@ -11,7 +15,6 @@ import {
   questRoomRecord,
   tick,
   trackerRecord,
-  useRejoinCode,
   viewFor,
   words,
   type Command,
@@ -33,8 +36,8 @@ const gameOf = (room: AnyRoom): GameId => (isQuest(room) ? 'quest' : isWords(roo
 const games = {
   join: (room: AnyRoom, name: string, env: GameEnv): Member | string =>
     isQuest(room) ? quest.joinQuest(room, name, env) : isWords(room) ? words.joinWords(room, name, env) : join(room, name, env),
-  rejoin: (room: AnyRoom, code: string, env: GameEnv) =>
-    isQuest(room) ? quest.useQuestRejoinCode(room, code, env) : isWords(room) ? words.useWordsRejoinCode(room, code, env) : useRejoinCode(room, code, env),
+  /** In-game players whose phones are offline: the game is waiting for them, and the host is told. */
+  offline: (room: AnyRoom) => (isQuest(room) ? quest.questOffline(room) : isWords(room) ? words.wordsOffline(room) : mafiaOffline(room)),
   connected: (room: AnyRoom, id: string, on: boolean, now: number) =>
     isQuest(room) ? quest.setQuestConnected(room, id, on, now) : isWords(room) ? words.setWordsConnected(room, id, on, now) : setConnected(room, id, on, now),
   apply: (room: AnyRoom, id: string, cmd: unknown, env: GameEnv) =>
@@ -68,23 +71,30 @@ interface Env extends StatsEnv {
 interface Attachment {
   playerId: string | null;
   tv: boolean;
-  /** The token the player joined or reconnected with; once the game changes it (a kick, a rejoin code), the socket is closed. */
+  /** The token the player joined or reconnected with; once the game changes it (they left, or were banned), the socket is closed. */
   token?: string;
-  /** Wrong rejoin codes sent on this socket; past the limit it is closed. */
-  rejoinFails?: number;
   /** When this socket last sent anything (phones and TVs ping every 10 seconds). */
   heard?: number;
   /** Closed for going quiet: no longer counted as here. */
   silent?: boolean;
+  /** Waiting for the host to let this phone back into a seat (rejoin by name from another phone). */
+  ask?: { id: string; seat: string; name: string; replace?: boolean };
 }
 
 type ClientMessage =
-  | { type: 'join'; name: string; device?: string; test?: boolean }
-  | { type: 'rejoin'; code: string; device?: string; test?: boolean }
+  | { type: 'join'; name: string; device?: string; phone?: string; test?: boolean }
+  /** From phones on an older version: rejoin codes are gone, so it's only answered with how to come back. */
+  | { type: 'rejoin'; code: string; device?: string; phone?: string; test?: boolean }
+  | { type: 'answerRejoin'; id: string; allow: boolean }
   | { type: 'ping' }
   | { type: 'command'; command: unknown }
-  | { type: 'switchGame'; game: GameId };
+  | { type: 'switchGame'; game: GameId }
+  | { type: 'roomOptions'; rejoinByName?: boolean };
 
+/** A phone's key for this app: a random ID its browser keeps (see apps/web/src/lib/room.ts). */
+const isPhoneKey = (key: unknown): key is string => typeof key === 'string' && /^[0-9a-f-]{16,40}$/i.test(key);
+/** Requests to be let back in that can wait for the host at once. */
+const MAX_REJOIN_ASKS = 4;
 const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
 /**
  * A phone that hasn't sent anything for this long has gone (it pings every 10 seconds), even if its socket never
@@ -92,12 +102,6 @@ const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
  * and could be picked to stand in for a host who dropped.
  */
 const SILENT_MS = 35_000;
-/**
- * Wrong rejoin codes one connection may send before it is closed. Counted per connection, never per room: a
- * room-wide limit would let anyone who knows the room code lock real players out. Codes have about a trillion
- * possibilities, so this only stops a single connection from hammering the room.
- */
-const REJOIN_ATTEMPTS = 5;
 
 /** On Cloudflare's free plan, every storage call throws this once the day's write allowance is used up. */
 const isQuotaError = (e: unknown) => e instanceof Error && /exceeded allowed .* durable objects free tier/i.test(e.message);
@@ -217,8 +221,8 @@ export class RoomObject extends DurableObject<Env> {
   }
 
   /**
-   * A player's socket that no longer speaks for them: they were removed from the room, or their token was
-   * replaced (kicked mid-game, or let back in on another phone with a rejoin code). Same for every game.
+   * A player's socket that no longer speaks for them: they were removed from the room (out of the lobby), or their
+   * seat's token was replaced (they left the game, or were banned). Same for every game.
    */
   private isStale(att: Attachment) {
     if (!att.playerId || !this.room) return false;
@@ -226,11 +230,14 @@ export class RoomObject extends DurableObject<Env> {
     return !member || (att.token !== undefined && member.token !== att.token);
   }
 
-  /** Closes stale sockets; the phone reconnects with its old token and is asked to join again. */
+  /** Closes stale sockets; the phone reconnects with its old token and is asked to join again (or told it's banned). */
   private closeStale() {
     for (const { ws, att } of this.sockets()) {
       if (!this.isStale(att)) continue;
       try {
+        if (!this.room!.members.some((m) => m.id === att.playerId)) {
+          ws.send(JSON.stringify({ type: 'error', message: "You're no longer in this room. Join again to come back." }));
+        }
         ws.close(4004, 'removed');
       } catch {
         // Already closing.
@@ -252,11 +259,51 @@ export class RoomObject extends DurableObject<Env> {
     }
   }
 
+  /**
+   * Puts a phone into a player's seat (rejoin by name): it shares the seat's token, so the player's own phone, if it
+   * comes back, still works too.
+   */
+  private seat(ws: WebSocket, att: Attachment, seatId: string) {
+    const member = this.room!.members.find((m) => m.id === seatId)!;
+    ws.serializeAttachment({ playerId: member.id, tv: false, token: member.token, heard: att.heard } satisfies Attachment);
+    games.connected(this.room!, member.id, true, Date.now());
+    ws.send(JSON.stringify({ type: 'joined', token: member.token }));
+  }
+
+  /** Withdraws a phone's request to be let back in (a newer one for the same seat replaced it). */
+  private dropAsk(ws: WebSocket, att: Attachment) {
+    ws.serializeAttachment({ ...att, ask: undefined } satisfies Attachment);
+    ws.send(JSON.stringify({ type: 'error', message: 'Another phone asked for that seat after you.' }));
+    ws.send(JSON.stringify({ type: 'askDone' }));
+  }
+
+  /** Phones asking the host to let them back into a seat, for the host's screen. */
+  private requests() {
+    return this.sockets().flatMap(({ att }) => (att.ask ? [{ id: att.ask.id, name: att.ask.name, replace: !!att.ask.replace }] : []));
+  }
+
+  /**
+   * Turns away a phone the host banned: it's told so (its screen says it can't join) and its socket is closed. A name
+   * that someone banned had is only refused, so a different person who happens to type it can pick another.
+   */
+  private turnAway(ws: WebSocket, viaName: boolean) {
+    if (viaName) {
+      ws.send(JSON.stringify({ type: 'error', message: 'The host has banned that name from this room.' }));
+      return;
+    }
+    ws.send(JSON.stringify({ type: 'banned', message: BANNED_MESSAGE }));
+    ws.close(4005, 'banned');
+  }
+
   private viewMessage(att: Attachment) {
+    const room = this.room!;
+    const host = !!att.playerId && att.playerId === room.hostId;
     return {
       type: 'view',
       now: Date.now(),
-      view: games.view(this.room!, att.tv ? 'tv' : att.playerId!),
+      view: games.view(room, att.tv ? 'tv' : att.playerId!),
+      // For the host: phones asking to be let back in, in-game players whose phones are offline, and who is banned.
+      options: { rejoinByName: room.rejoinByName !== false, ...(host ? { requests: this.requests(), offline: games.offline(room), banned: bannedList(room) } : {}) },
       storageFullUntil: this.storageFull ? quotaResetsAt() : null,
     };
   }
@@ -315,6 +362,11 @@ export class RoomObject extends DurableObject<Env> {
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment(att);
 
+    // A banned player's phone coming back with the token it had.
+    if (!member && token && banFor(room, { token })) {
+      this.turnAway(server, false);
+      return new Response(null, { status: 101, webSocket: client });
+    }
     if (member) games.connected(room, member.id, true, Date.now());
     if (att.tv || member) {
       await this.commit();
@@ -371,22 +423,48 @@ export class RoomObject extends DurableObject<Env> {
     games.tick(room, env);
     const fail = (message: string) => ws.send(JSON.stringify({ type: 'error', message }));
 
-    if (msg.type === 'join' || msg.type === 'rejoin') {
-      const result = msg.type === 'join' ? games.join(room, msg.name, env) : games.rejoin(room, String(msg.code ?? ''), env) ?? 'That code is not valid';
-      if (typeof result === 'string') {
-        if (msg.type === 'rejoin') {
-          const fails = (att.rejoinFails ?? 0) + 1;
-          ws.serializeAttachment({ ...att, rejoinFails: fails } satisfies Attachment);
-          if (fails >= REJOIN_ATTEMPTS) {
-            fail('Too many wrong codes. Check the code with the host and try again.');
-            ws.close(4008, 'too many wrong codes');
-            return;
-          }
+    if (msg.type === 'rejoin') return fail('Rejoin codes are no longer used: type your name to come back.');
+
+    // Nobody the host banned gets in: not by name, from their phone, with their stats device, or with an old token.
+    if (msg.type === 'join') {
+      const ban = banFor(room, { phone: msg.phone, device: msg.device, token: att.token });
+      if (ban) return this.turnAway(ws, false);
+      if (banFor(room, { name: String(msg.name ?? '') })) return this.turnAway(ws, true);
+    }
+
+    // Rejoin by name: joining with a name already in the room is that player coming back. From the same phone (its
+    // browser's key matches) they go straight back into their seat; from another phone the host is asked first, so
+    // nobody can take a seat (and see its role) just by typing a name. A player out of this game (taken out, or left)
+    // comes back to watch it, and is in the next one.
+    if (msg.type === 'join' && room.rejoinByName !== false) {
+      const name = String(msg.name ?? '').trim().toLowerCase();
+      const seat = room.members.find((m) => m.name.toLowerCase() === name);
+      if (seat) {
+        if (seat.out === 'banned') return this.turnAway(ws, true);
+        if (!isPhoneKey(msg.phone) || seat.phone !== msg.phone) {
+          // A seat whose player is here can only be taken over as a replacement: the host is told they're here, and
+          // if they allow it, the player's current phone is signed out.
+          const replace = seat.connected && !seat.absent;
+          // One request per seat (a newer one replaces it), and only a few at a time, so the host's screen can't be flooded.
+          const asks = this.sockets().filter((s) => s.att.ask);
+          for (const s of asks.filter((x) => x.att.ask!.seat === seat.id)) this.dropAsk(s.ws, s.att);
+          if (this.sockets().filter((s) => s.att.ask).length >= MAX_REJOIN_ASKS) return fail('The host has too many requests waiting. Try again in a moment.');
+          ws.serializeAttachment({ ...att, ask: { id: crypto.randomUUID(), seat: seat.id, name: seat.name, ...(replace ? { replace: true } : {}) } } satisfies Attachment);
+          ws.send(JSON.stringify({ type: 'asking', name: seat.name }));
+          this.broadcast();
+          return;
         }
-        return fail(result);
+        this.seat(ws, att, seat.id);
+        return this.commit();
       }
+    }
+
+    if (msg.type === 'join') {
+      const result = games.join(room, msg.name, env);
+      if (typeof result === 'string') return fail(result);
       // A random ID from the phone, so the same phone can be recognised across games in the stats.
       if (statsReady(this.env) && isDeviceId(msg.device)) result.device = msg.device;
+      if (isPhoneKey(msg.phone)) result.phone = msg.phone;
       if (msg.test === true) result.test = true;
       ws.serializeAttachment({ playerId: result.id, tv: false, token: result.token, heard: att.heard } satisfies Attachment);
       ws.send(JSON.stringify({ type: 'joined', token: result.token }));
@@ -394,6 +472,34 @@ export class RoomObject extends DurableObject<Env> {
     }
 
     if (!att.playerId) return fail('Join the room first');
+
+    if (msg.type === 'roomOptions') {
+      if (att.playerId !== room.hostId) return fail('Only the host can change that');
+      if (typeof msg.rejoinByName !== 'boolean' || msg.rejoinByName === (room.rejoinByName !== false)) return;
+      room.rejoinByName = msg.rejoinByName;
+      return this.commit();
+    }
+
+    if (msg.type === 'answerRejoin') {
+      if (att.playerId !== room.hostId) return fail('Only the host can let someone back in');
+      if (typeof msg.id !== 'string') return;
+      const asker = this.sockets().find((s) => s.att.ask?.id === msg.id);
+      if (!asker) return;
+      const { seat, replace } = asker.att.ask!;
+      const member = room.members.find((m) => m.id === seat);
+      // A seat whose player has since been banned can't be let back into, even by the host.
+      if (msg.allow !== true || !member || member.out === 'banned' || banFor(room, { name: member.name })) {
+        asker.ws.serializeAttachment({ ...asker.att, ask: undefined } satisfies Attachment);
+        asker.ws.send(JSON.stringify({ type: 'error', message: "The host didn't let you back in." }));
+        asker.ws.send(JSON.stringify({ type: 'askDone' }));
+        this.broadcast();
+        return;
+      }
+      // A replacement takes the seat over: the seat gets a new token, so the player's old phone is signed out.
+      if (replace) member.token = crypto.randomUUID();
+      this.seat(asker.ws, asker.att, seat);
+      return this.commit();
+    }
 
     if (msg.type === 'switchGame') {
       // One room for the whole evening: the host swaps games between rounds and nobody has to rejoin.

@@ -5,8 +5,9 @@ import { ROLES, teamOf, type PromptKey, type RoleId, type Team } from './roles';
 import { callDeadRoles, type PresetId, type RoleCounts, type RuleChoices } from './rules';
 import { dealRoles, suggestedRoles, suggestedRules } from './setup';
 import type { Adjustments, DayStep, NightActions, NightStep, PlayerId, Setup, State, Step, Winner } from './types';
+import { banMember, isBanned, BANNED_MESSAGE, leaveGame, nextGameMembers, offlinePlayers, takeOut, unban, type Ban, type OutReason } from '../core/people';
 
-export type { Setup };
+export type { Setup, PlayerId };
 
 export type NightStyle = 'quick' | 'narrated';
 
@@ -26,9 +27,20 @@ export interface Member {
   token: string;
   connected: boolean;
   lastSeen: number;
+  /**
+   * Not in the game being played: the host took them out, they left, or they arrived after it started (`out` says
+   * which). They watch, and they're in the next game. A phone that is merely offline is never absent: the game waits
+   * for it until the host takes them out.
+   */
   absent: boolean;
+  out?: OutReason;
   /** Random per-phone ID for stats, so the same phone can be recognised across games. */
   device?: string;
+  /**
+   * A random key the phone's browser keeps for this app (not for stats): a phone that comes back by name with the
+   * same key is the same phone, and gets its seat back without asking the host.
+   */
+  phone?: string;
   /** Set by the simulated-game tests so their games can be left out of stats. */
   test?: boolean;
 }
@@ -118,6 +130,8 @@ export interface Room {
   hostLostAt: number | null;
   /** The host chosen on purpose, who gets the room back when they return (see `chooseHost`). */
   ownerId?: PlayerId | null;
+  /** See `RoomPeople.rejoinByName`. */
+  rejoinByName?: boolean;
   settings: RoomSettings;
   phase: 'lobby' | 'reveal' | 'night' | 'day' | 'over';
   setup: Setup | null;
@@ -135,8 +149,10 @@ export interface Room {
   pausedRemaining: number | null;
   announcement: Announcement | null;
   cue: { seq: number; id: string } | null;
-  confirmRemove: { player: PlayerId; winner: Winner } | null;
-  rejoinCodes: Record<string, PlayerId>;
+  /** A removal (kick or ban) that would end the game, waiting for the host to confirm it. */
+  confirmRemove: { player: PlayerId; winner: Winner; ban?: boolean } | null;
+  /** See `RoomPeople.banned`. */
+  banned?: Ban[];
   tvConnected: boolean;
   /** Identifies one game in this room for stats; a new one each time roles are dealt. */
   gameId?: string;
@@ -164,10 +180,14 @@ export type Command =
   | { type: 'admin'; action: AdminAction };
 
 export type AdminAction =
-  | { kind: 'kick'; player: PlayerId }
+  /** In the lobby: out of the lobby. In a game: out of this game (their character dies), back for the next one. */
+  | { kind: 'kick'; player: PlayerId; confirm?: boolean }
+  /** The same as a kick in a game; kept for phones on an older version. */
   | { kind: 'remove'; player: PlayerId; confirm?: boolean }
+  /** Out like a kick, and can't come back to the room until unbanned. */
+  | { kind: 'ban'; player: PlayerId; confirm?: boolean }
+  | { kind: 'unban'; player: PlayerId }
   | { kind: 'cancelRemove' }
-  | { kind: 'rejoinCode'; player: PlayerId }
   | { kind: 'transferHost'; player: PlayerId }
   | { kind: 'pause' }
   | { kind: 'resume' }
@@ -185,21 +205,6 @@ export interface Env {
 }
 
 export const HOST_GRACE_MS = 60_000;
-
-/** Letters and digits that can't be mistaken for each other (no I/1, O/0). */
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-
-/**
- * A fresh rejoin code: 8 characters from a 32-character alphabet (about a trillion possibilities), from the
- * platform's secure random source, so nobody can guess one and take over a player.
- */
-export function newRejoinCode(existing: Record<string, string>): string {
-  for (;;) {
-    const bytes = crypto.getRandomValues(new Uint8Array(8));
-    const code = [...bytes].map((b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
-    if (!existing[code]) return code;
-  }
-}
 
 /*
  * The host is whoever was chosen: the first to join, or whoever the host handed over to (`ownerId`). If the host's
@@ -223,13 +228,13 @@ export function handOverHost(room: RoomPeople, next: Member | undefined, now: nu
   room.hostLostAt = next && !next.connected ? now : null;
 }
 
-/** A player who leaves or is removed for good stops being the host the room goes back to. */
+/** A player who leaves or is taken out stops being the host the room goes back to. */
 export function forgetOwner(room: RoomPeople, playerId: PlayerId) {
   if (room.ownerId === playerId) room.ownerId = room.hostId === playerId ? null : room.hostId;
 }
 
 /**
- * A player's phone is back (reconnected, or let back in with a rejoin code). The chosen host takes the room back
+ * A player's phone is back (reconnected, or back in by name). The chosen host takes the room back
  * from whoever stood in, and with nobody hosting, whoever is back first takes it. True when they became host.
  */
 export function hostIsBack(room: RoomPeople, member: Member): boolean {
@@ -237,6 +242,8 @@ export function hostIsBack(room: RoomPeople, member: Member): boolean {
     room.hostLostAt = null;
     return false;
   }
+  // Someone out of the game (kicked, left, watching) only takes the room when nobody in the game is here to.
+  if (member.absent && room.members.some((m) => m.id !== member.id && m.connected && !m.absent)) return false;
   if (room.hostId !== null && room.ownerId !== member.id) return false;
   room.hostId = member.id;
   room.ownerId ??= member.id;
@@ -245,25 +252,31 @@ export function hostIsBack(room: RoomPeople, member: Member): boolean {
 }
 
 /**
- * Moves the host on when it's needed: nobody holds it (the first person here takes it), or the host's phone has been
- * gone past the grace period (the next person here in seating order stands in until the chosen host returns).
+ * Moves the host on when it's needed: nobody holds it (the first person here takes it), the host's phone has been
+ * gone past the grace period (the next person here in seating order stands in until the chosen host returns), or the
+ * host is out of the game (they only held it while nobody in the game was here) and someone in the game is back.
  * Returns the new host, if it changed.
  */
 export function tickHost(room: RoomPeople, now: number): Member | null {
   const here = (m: Member) => m.connected && !m.absent;
+  const host = room.members.find((m) => m.id === room.hostId);
+  const after = () => {
+    const start = room.members.findIndex((m) => m.id === room.hostId);
+    return [...room.members.slice(start + 1), ...room.members.slice(0, start)].find(here);
+  };
   let next: Member | undefined;
   if (room.hostId === null) next = room.members.find(here);
-  else if (room.hostLostAt !== null && now >= room.hostLostAt + HOST_GRACE_MS) {
-    const start = room.members.findIndex((m) => m.id === room.hostId);
-    next = [...room.members.slice(start + 1), ...room.members.slice(0, start)].find(here);
-  }
+  else if (host?.absent) next = after();
+  else if (room.hostLostAt !== null && now >= room.hostLostAt + HOST_GRACE_MS) next = after();
   if (!next) return null;
+  // A host out of the game isn't the one the room goes back to.
+  if (host?.absent && room.ownerId === host.id) room.ownerId = next.id;
   room.ownerId ??= room.hostId ?? next.id;
   room.hostId = next.id;
   room.hostLostAt = null;
   return next;
 }
-export const ABSENT_AFTER_MS = 45_000;
+
 const RESULT_MS = 10_000;
 
 export function createRoom(code: string, now: number): Room {
@@ -297,13 +310,27 @@ export function createRoom(code: string, now: number): Room {
     announcement: null,
     cue: null,
     confirmRemove: null,
-    rejoinCodes: {},
     tvConnected: false,
   };
 }
 
 export const gameState = (room: Room): State | null =>
   room.setup ? replay(room.setup, room.steps).states.at(-1)! : null;
+
+/**
+ * The game as it stands right now: players taken out during this phase count as dead straight away (the step that
+ * records it is only written when the phase ends), so nobody can vote for them, pick them, or wait for them.
+ */
+function liveState(room: Room): State | null {
+  const state = gameState(room);
+  if (!state || !Object.keys(room.pendingAdjust).length) return state;
+  const live = structuredClone(state);
+  for (const [id, alive] of Object.entries(room.pendingAdjust)) live.alive[id] = alive;
+  return live;
+}
+
+/** In the game being played: dealt a role in it, and not taken out. */
+const inGame = (room: Room, m: Member) => !m.absent && !!room.setup && room.setup.roles[m.id] !== undefined;
 
 const isActive = (m: Member) => !m.absent;
 const memberName = (room: Room, id: PlayerId) => room.members.find((m) => m.id === id)?.name ?? '?';
@@ -322,31 +349,22 @@ function livingActive(room: Room, state: State) {
 
 /* ---------- joining & connection ---------- */
 
+/** Joins the lobby; after the game has started, a newcomer watches it and is in the next one. */
 export function join(room: Room, name: string, env: Env): Member | string {
   const clean = name.trim().slice(0, 20);
   if (!clean) return 'Enter a name';
-  if (room.phase !== 'lobby') return 'This game has already started';
+  if (isBanned(room, { name: clean })) return BANNED_MESSAGE;
   if (room.members.some((m) => m.name.toLowerCase() === clean.toLowerCase())) return 'That name is taken';
   if (room.members.length >= 20) return 'The room is full';
   const member: Member = { id: env.id(), name: clean, token: env.id(), connected: true, lastSeen: env.now, absent: false };
+  if (room.phase !== 'lobby') takeOut(member, 'watching');
   room.members.push(member);
   if (room.hostId === null) chooseHost(room, member, env.now);
   syncCounts(room);
   return member;
 }
 
-export function useRejoinCode(room: Room, code: string, env: Env): Member | null {
-  const id = room.rejoinCodes[code.toUpperCase()];
-  const member = room.members.find((m) => m.id === id);
-  if (!member) return null;
-  delete room.rejoinCodes[code.toUpperCase()];
-  member.token = env.id();
-  member.absent = false;
-  member.connected = true;
-  if (hostIsBack(room, member)) announce(room, 'host', `${member.name} is now the host`);
-  return member;
-}
-
+/** A phone opened or closed. Being offline doesn't take anyone out of the game: it waits for them. */
 export function setConnected(room: Room, playerId: PlayerId, connected: boolean, now: number) {
   const member = room.members.find((m) => m.id === playerId);
   if (!member) return;
@@ -356,8 +374,16 @@ export function setConnected(room: Room, playerId: PlayerId, connected: boolean,
     if (playerId === room.hostId) room.hostLostAt = now;
     return;
   }
-  member.absent = false;
+  // A player marked away by the old absence timer (before players were only ever taken out on purpose) is simply back.
+  if (member.absent && member.out === undefined) member.absent = false;
   if (hostIsBack(room, member)) announce(room, 'host', `${member.name} is now the host`);
+}
+
+/** Players the game is waiting on whose phones are offline, for the host's notification. */
+export function mafiaOffline(room: Room) {
+  if (room.phase === 'lobby' || room.phase === 'over') return [];
+  const state = liveState(room);
+  return offlinePlayers(room, (m) => inGame(room, m) && (room.phase === 'reveal' || !!state?.alive[m.id]));
 }
 
 /** Who is in a room, independent of the game being played there. */
@@ -369,13 +395,19 @@ export interface RoomPeople {
   hostLostAt: number | null;
   /** The host chosen on purpose, who gets the room back when they return; absent in rooms saved before it existed. */
   ownerId?: PlayerId | null;
-  rejoinCodes: Record<string, PlayerId>;
   tvConnected: boolean;
+  /**
+   * The host's option, on unless they turn it off: a name identifies a player, so joining with the name of someone
+   * in the room gives their seat back (from another phone, once the host allows it).
+   */
+  rejoinByName?: boolean;
+  /** Players the host banned: none of them can join the room again until unbanned. */
+  banned?: Ban[];
 }
 
-/** The people to carry into the next game: everyone still around, with the host kept if they are. */
+/** The people to carry into the next game (see `nextGameMembers`), with the host kept if they are. */
 export function peopleOf(room: RoomPeople): RoomPeople {
-  const members = room.members.filter((m) => !m.absent).map((m) => ({ ...m, absent: false }));
+  const members = nextGameMembers(room);
   const hostStays = members.some((m) => m.id === room.hostId);
   return {
     code: room.code,
@@ -384,8 +416,9 @@ export function peopleOf(room: RoomPeople): RoomPeople {
     hostId: hostStays ? room.hostId : members.find((m) => m.connected)?.id ?? members[0]?.id ?? null,
     hostLostAt: hostStays ? room.hostLostAt : null,
     ownerId: members.some((m) => m.id === room.ownerId) ? room.ownerId : hostStays ? room.hostId : null,
-    rejoinCodes: { ...room.rejoinCodes },
     tvConnected: room.tvConnected,
+    rejoinByName: room.rejoinByName,
+    banned: room.banned ? [...room.banned] : undefined,
   };
 }
 
@@ -410,7 +443,7 @@ function syncCounts(room: Room) {
 
 function startNight(room: Room, env: Env) {
   const setup = room.setup!;
-  const state = gameState(room)!;
+  const state = liveState(room)!;
   const number = phaseOf(room.steps.length).number;
   room.phase = 'night';
   room.day = null;
@@ -465,10 +498,11 @@ function wakeCurrent(room: Room, env: Env) {
   const night = room.night!;
   const entry = night.queue[night.current];
   if (!entry) return finishNight(room, env);
-  const state = gameState(room)!;
+  const state = liveState(room)!;
   night.stage = 'awake';
   cue(room, `wake:${entry.key}`);
-  if (entry.fake) {
+  // A role whose holder has been taken out since nightfall is called like a dead one, so the timing gives nothing away.
+  if (entry.fake || !holdersAwake(room, entry.key, state).length) {
     room.deadline = env.now + 5000 + Math.floor(env.random() * 5000);
     return;
   }
@@ -604,7 +638,7 @@ function eligibleVoters(room: Room, state: State) {
 }
 
 function dayState(room: Room): State {
-  const state = structuredClone(gameState(room)!);
+  const state = structuredClone(liveState(room)!);
   if (room.day?.mayorRevealed) state.mayorRevealed = true;
   return state;
 }
@@ -745,7 +779,10 @@ export function apply(room: Room, playerId: PlayerId, cmd: Command, env: Env): s
   if (!member) return 'Unknown player';
   member.lastSeen = env.now;
   const isHost = room.hostId === playerId;
-  const state = gameState(room);
+  const state = liveState(room);
+  // Someone out of this game (taken out, left, or watching) can't play in it, from any phone; they can still leave,
+  // and a host can still run the room.
+  if (member.absent && cmd.type !== 'leave' && !(cmd.type === 'admin' && isHost)) return "You're not in this game";
 
   switch (cmd.type) {
     case 'join':
@@ -756,8 +793,8 @@ export function apply(room: Room, playerId: PlayerId, cmd: Command, env: Env): s
       if (room.phase === 'lobby') {
         room.members = room.members.filter((m) => m.id !== playerId);
       } else {
-        member.absent = true;
-        member.connected = false;
+        // Out of this game the same way as a removal (their character dies), without asking the host.
+        removeFromGame(room, member, 'left', env, true);
       }
       if (isHost) {
         const next = room.members.find((m) => m.id === cmd.successor && !m.absent) ?? room.members.find((m) => m.connected && !m.absent && m.id !== playerId);
@@ -805,7 +842,7 @@ export function apply(room: Room, playerId: PlayerId, cmd: Command, env: Env): s
     case 'seenRole': {
       if (room.phase !== 'reveal') return null;
       if (!room.revealed.includes(playerId)) room.revealed.push(playerId);
-      if (room.members.filter(isActive).every((m) => room.revealed.includes(m.id))) startNight(room, env);
+      afterPresenceChange(room, env);
       return null;
     }
 
@@ -821,6 +858,7 @@ export function apply(room: Room, playerId: PlayerId, cmd: Command, env: Env): s
       const night = room.night;
       const card = night?.cards[playerId]?.[cmd.card];
       if (room.phase !== 'night' || !night || !card || night.stage === 'pause' || night.stage === 'sleep') return 'Not now';
+      if (!state!.alive[playerId]) return "You're out";
       if (cmd.target && !state!.alive[cmd.target]) return 'Pick a living player';
       if (card.kind === 'action' && card.key && cmd.target) {
         const problem = actionProblem(room, state!, card.key, cmd.target);
@@ -882,7 +920,86 @@ export function apply(room: Room, playerId: PlayerId, cmd: Command, env: Env): s
     case 'admin':
       if (!isHost) return 'Only the host can do that';
       return admin(room, cmd.action, env);
+
+    default:
+      // E.g. a phone still running an older version of the app.
+      return 'Not now';
   }
+}
+
+/**
+ * Takes a player out of the game being played: kicked, banned or left. A player still alive in it dies, revealed as
+ * the house rules say, as the phase ends. If that would end the game, the host is asked first (not for a player who
+ * leaves).
+ */
+function removeFromGame(room: Room, target: Member, reason: 'kicked' | 'banned' | 'left', env: Env, confirm = false): string | null {
+  const state = liveState(room);
+  const playing = !!state && room.phase !== 'over' && inGame(room, target) && !!state.alive[target.id];
+  let winner: Winner | null = null;
+  if (playing) {
+    const hypothetical = structuredClone(state);
+    hypothetical.alive[target.id] = false;
+    winner = winnerOf(room.setup!, hypothetical, rulesOf(room.setup!));
+    if (winner && !confirm) {
+      room.confirmRemove = { player: target.id, winner, ...(reason === 'banned' ? { ban: true } : {}) };
+      return null;
+    }
+  }
+  // A player leaving doesn't wipe the host's pending confirmation about someone else.
+  if (reason !== 'left' || room.confirmRemove?.player === target.id) room.confirmRemove = null;
+  forgetOwner(room, target.id);
+  if (reason === 'banned') banMember(room, target, env);
+  else if (reason === 'left') leaveGame(target, env);
+  else takeOut(target, reason);
+  if (!playing) return null;
+  room.pendingAdjust[target.id] = false;
+  // Whatever they had picked tonight no longer counts.
+  if (room.night) {
+    const night = room.night;
+    delete night.cards[target.id];
+    delete night.mafiaVotes[target.id];
+    // Picks aimed at them are asked again (the Mafia can choose another victim, the Doctor another player), as long
+    // as their turn is still on: every pick in a quick night, the role that's awake in a narrated one.
+    const quick = room.settings.nightStyle === 'quick';
+    const entry = night.queue[night.current];
+    const askedNow = (id: PlayerId) => quick || (night.stage === 'awake' && !!entry && holdersOf(room.setup!, entry.key).includes(id));
+    for (const [id, cards] of Object.entries(night.cards)) {
+      if (!askedNow(id)) continue;
+      for (const card of cards) {
+        if (card.target !== target.id) continue;
+        card.target = undefined;
+        night.done = night.done.filter((d) => d !== id);
+      }
+    }
+    for (const [voter, choice] of Object.entries(night.mafiaVotes)) if (choice === target.id && askedNow(voter)) delete night.mafiaVotes[voter];
+    // Everyone had answered and the night was about to end: it waits for the new answers instead.
+    if (quick && night.stage === 'pause' && Object.values(night.cards).some((cs) => cs.some((c) => c.target === undefined))) {
+      night.stage = 'awake';
+      room.deadline = null;
+    }
+    // In a narrated night, the role that's awake can't fall asleep the moment its holder is taken out: that would say
+    // whose role it was. Like a role called for nobody, it sleeps after a random while.
+    if (!quick && night.stage === 'awake' && entry && !entry.fake && !holdersAwake(room, entry.key, liveState(room)!).length && !winner) {
+      room.deadline = env.now + 5000 + Math.floor(env.random() * 5000);
+      return null;
+    }
+  }
+  // Their vote no longer counts, and votes for them can be cast again.
+  if (room.day) {
+    delete room.day.votes[target.id];
+    delete room.day.ghostVotes[target.id];
+    for (const [voter, choice] of Object.entries(room.day.votes)) if (choice === target.id) delete room.day.votes[voter];
+    for (const [voter, choice] of Object.entries(room.day.ghostVotes)) if (choice === target.id) delete room.day.ghostVotes[voter];
+  }
+  if (winner) {
+    if (room.phase === 'night') room.steps.push({ kind: 'night', actions: {}, adjust: room.pendingAdjust });
+    else room.steps.push({ kind: 'day', eliminated: [], adjust: room.pendingAdjust });
+    room.pendingAdjust = {};
+    endGame(room, winner);
+    return null;
+  }
+  afterPresenceChange(room, env);
+  return null;
 }
 
 function actionProblem(room: Room, state: State, key: PromptKey, target: PlayerId) {
@@ -903,51 +1020,31 @@ function actionProblem(room: Room, state: State, key: PromptKey, target: PlayerI
 }
 
 function admin(room: Room, action: AdminAction, env: Env): string | null {
-  const state = gameState(room);
   switch (action.kind) {
     case 'kick':
-      if (room.phase !== 'lobby') return admin(room, { kind: 'remove', player: action.player }, env);
-      forgetOwner(room, action.player);
-      room.members = room.members.filter((m) => m.id !== action.player);
-      syncCounts(room);
-      return null;
-
-    case 'remove': {
-      if (!state || !room.setup) return null;
+    case 'remove':
+    case 'ban': {
       const target = room.members.find((m) => m.id === action.player);
       if (!target) return null;
-      const hypothetical = structuredClone(state);
-      hypothetical.alive[action.player] = false;
-      const winner = winnerOf(room.setup, hypothetical, rulesOf(room.setup));
-      if (winner && !action.confirm) {
-        room.confirmRemove = { player: action.player, winner };
+      if (target.id === room.hostId) return "You can't remove yourself";
+      if (room.phase === 'lobby') {
+        // Out of the lobby; a kicked player can join again, a banned one can't.
+        forgetOwner(room, target.id);
+        if (action.kind === 'ban') banMember(room, target, env);
+        room.members = room.members.filter((m) => m.id !== target.id);
+        syncCounts(room);
         return null;
       }
-      room.confirmRemove = null;
-      forgetOwner(room, action.player);
-      target.absent = true;
-      room.pendingAdjust[action.player] = false;
-      if (winner) {
-        if (room.phase === 'night') room.steps.push({ kind: 'night', actions: {}, adjust: room.pendingAdjust });
-        else room.steps.push({ kind: 'day', eliminated: [], adjust: room.pendingAdjust });
-        room.pendingAdjust = {};
-        endGame(room, winner);
-        return null;
-      }
-      afterPresenceChange(room, env);
-      return null;
+      return removeFromGame(room, target, action.kind === 'ban' ? 'banned' : 'kicked', env, action.confirm);
     }
+
+    case 'unban':
+      unban(room, action.player);
+      return null;
 
     case 'cancelRemove':
       room.confirmRemove = null;
       return null;
-
-    case 'rejoinCode': {
-      const code = newRejoinCode(room.rejoinCodes);
-      for (const [existing, id] of Object.entries(room.rejoinCodes)) if (id === action.player) delete room.rejoinCodes[existing];
-      room.rejoinCodes[code] = action.player;
-      return null;
-    }
 
     case 'transferHost': {
       const next = room.members.find((m) => m.id === action.player && !m.absent);
@@ -1003,10 +1100,15 @@ function admin(room: Room, action: AdminAction, env: Env): string | null {
       room.winner = null;
       room.announcement = null;
       room.deadline = null;
-      room.members = room.members.filter((m) => !m.absent);
-      for (const m of room.members) m.absent = false;
+      room.pendingAdjust = {};
+      room.confirmRemove = null;
+      room.members = nextGameMembers(room);
+      if (room.hostId && !room.members.some((m) => m.id === room.hostId)) handOverHost(room, room.members.find((m) => m.connected), env.now);
       syncCounts(room);
       return null;
+
+    default:
+      return 'Not now';
   }
 }
 
@@ -1033,7 +1135,7 @@ function skipWaiting(room: Room, env: Env) {
 }
 
 function afterPresenceChange(room: Room, env: Env) {
-  if (room.phase === 'reveal' && room.members.filter(isActive).every((m) => room.revealed.includes(m.id))) startNight(room, env);
+  if (room.phase === 'reveal' && room.members.filter((m) => inGame(room, m)).every((m) => room.revealed.includes(m.id))) startNight(room, env);
   else if (room.phase === 'night' && room.night) {
     const state = gameState(room)!;
     if (room.night.stage === 'ready' && livingActive(room, state).every((id) => room.night!.ready.includes(id))) wakeCurrent(room, env);
@@ -1049,9 +1151,6 @@ export function nextAlarm(room: Room): number | null {
   if (room.hostId && room.hostLostAt !== null && room.members.some((m) => m.connected && !m.absent && m.id !== room.hostId)) {
     times.push(room.hostLostAt + HOST_GRACE_MS);
   }
-  if (room.phase !== 'lobby' && room.phase !== 'over') {
-    for (const m of room.members) if (!m.connected && !m.absent) times.push(m.lastSeen + ABSENT_AFTER_MS);
-  }
   const valid = times.filter((t): t is number => t !== null);
   return valid.length ? Math.min(...valid) : null;
 }
@@ -1059,17 +1158,6 @@ export function nextAlarm(room: Room): number | null {
 export function tick(room: Room, env: Env) {
   const newHost = tickHost(room, env.now);
   if (newHost) announce(room, 'host', `${newHost.name} is now the host`);
-
-  if (room.phase !== 'lobby' && room.phase !== 'over') {
-    let changed = false;
-    for (const m of room.members) {
-      if (!m.connected && !m.absent && env.now >= m.lastSeen + ABSENT_AFTER_MS) {
-        m.absent = true;
-        changed = true;
-      }
-    }
-    if (changed) afterPresenceChange(room, env);
-  }
 
   if (room.deadline === null || env.now < room.deadline) return;
   room.deadline = null;
@@ -1096,7 +1184,9 @@ export interface PlayerSummary {
   name: string;
   alive: boolean;
   connected: boolean;
+  /** Out of this game (see `Member.absent`); `out` says why. */
   absent: boolean;
+  out?: OutReason;
   isHost: boolean;
   /** Public role info per the death-reveal rule (or everything once the game is over). */
   shownRole?: RoleId;
@@ -1131,8 +1221,13 @@ export interface RoomView {
     isMayor: boolean;
     /** The Detective's own checks so far, by name. */
     checks: { night: number; name: string; result: DetectiveCheck['result'] }[];
+    /** Set when you're out of this game: you watch, with nothing private, and you're in the next one. */
+    out: OutReason | null;
   } | null;
+  /** The people in the game being played (everyone, in the lobby). */
   players: PlayerSummary[];
+  /** People in the room who aren't in this game because they arrived after it started. */
+  watchers: { id: PlayerId; name: string; connected: boolean }[];
   hostName: string | null;
   settings: RoomSettings;
   balance: ReturnType<typeof balance> | null;
@@ -1171,30 +1266,31 @@ export interface RoomView {
   endedByHost: boolean;
   stats: { oracle: string | null; mostSuspected: string | null; pokerFace: string | null } | null;
   host: {
-    confirmRemove: { name: string; player: PlayerId; winner: Winner } | null;
-    absent: { id: PlayerId; name: string }[];
-    rejoinCodes: { code: string; name: string }[];
+    confirmRemove: { name: string; player: PlayerId; winner: Winner; ban?: boolean } | null;
   } | null;
   tvConnected: boolean;
 }
 
 export function viewFor(room: Room, viewer: PlayerId | 'tv'): RoomView {
   const setup = room.setup;
-  const state = gameState(room);
+  const state = liveState(room);
   const rules = setup ? rulesOf(setup) : null;
   const over = room.phase === 'over';
-  const me = viewer === 'tv' ? undefined : room.members.find((m) => m.id === viewer);
+  const found = viewer === 'tv' ? undefined : room.members.find((m) => m.id === viewer);
+  // Someone out of this game sees it as a watcher does: nothing private, nothing to do.
+  const me = found && !found.absent ? found : undefined;
   const myRole = me && setup ? setup.roles[me.id] : undefined;
   const dayState_ = room.phase === 'day' ? dayState(room) : state;
+  const dealt = (m: Member) => !setup || setup.roles[m.id] !== undefined;
 
-  const players: PlayerSummary[] = room.members.map((m) => {
+  const players: PlayerSummary[] = room.members.filter(dealt).map((m) => {
     const alive = state ? !!state.alive[m.id] : true;
     const role = setup?.roles[m.id];
     let shownRole: RoleId | undefined;
     let shownTeam: string | undefined;
     if (role && (over || (!alive && rules?.deathReveal === 'full'))) shownRole = role;
     else if (role && !alive && rules?.deathReveal === 'team') shownTeam = teamOf(role);
-    return { id: m.id, name: m.name, alive, connected: m.connected, absent: m.absent, isHost: room.hostId === m.id, shownRole, shownTeam };
+    return { id: m.id, name: m.name, alive, connected: m.connected, absent: m.absent, out: m.out, isHost: room.hostId === m.id, shownRole, shownTeam };
   });
 
   let you: RoomView['you'] = null;
@@ -1204,7 +1300,7 @@ export function viewFor(room: Room, viewer: PlayerId | 'tv'): RoomView {
     const teammates =
       myRole && teamOf(myRole) === 'mafia' && setup
         ? room.members
-            .filter((m) => m.id !== me.id && teamOf(setup.roles[m.id]!) === 'mafia')
+            .filter((m) => m.id !== me.id && setup.roles[m.id] && teamOf(setup.roles[m.id]!) === 'mafia')
             .map((m) => ({ id: m.id, name: m.name, role: setup.roles[m.id]! }))
         : [];
     you = {
@@ -1220,6 +1316,21 @@ export function viewFor(room: Room, viewer: PlayerId | 'tv'): RoomView {
       myVote: room.day?.votes[me.id] ?? room.day?.ghostVotes[me.id],
       isMayor: myRole === 'mayor',
       checks: myRole === 'detective' ? (room.checks ?? []).map((c) => ({ night: c.night, name: memberName(room, c.target), result: c.result })) : [],
+      out: null,
+    };
+  } else if (found) {
+    you = {
+      id: found.id,
+      name: found.name,
+      isHost: room.hostId === found.id,
+      alive: false,
+      teammates: [],
+      seenRole: true,
+      canVote: false,
+      ghostVote: false,
+      isMayor: false,
+      checks: [],
+      out: found.out ?? 'watching',
     };
   }
 
@@ -1230,7 +1341,7 @@ export function viewFor(room: Room, viewer: PlayerId | 'tv'): RoomView {
     const calling = room.settings.nightStyle === 'narrated' && n.stage !== 'ready' ? entry?.key ?? null : null;
     const awake =
       !!me && (room.settings.nightStyle === 'quick' || (n.stage === 'awake' && !!entry && holdersOf(setup, entry.key).includes(me.id) && !!state.alive[me.id]));
-    const living = room.members.filter((m) => state.alive[m.id]);
+    const living = room.members.filter((m) => dealt(m) && state.alive[m.id]);
       const cards: CardView[] = awake && me
       ? (n.cards[me.id] ?? []).map((card, index) => ({
             ...card,
@@ -1284,13 +1395,11 @@ export function viewFor(room: Room, viewer: PlayerId | 'tv'): RoomView {
     };
   }
 
-  const host = me && room.hostId === me.id
+  const host = found && room.hostId === found.id
     ? {
         confirmRemove: room.confirmRemove
           ? { ...room.confirmRemove, name: memberName(room, room.confirmRemove.player) }
           : null,
-        absent: room.members.filter((m) => m.absent && (!state || state.alive[m.id])).map((m) => ({ id: m.id, name: m.name })),
-        rejoinCodes: Object.entries(room.rejoinCodes).map(([code, id]) => ({ code, name: memberName(room, id) })),
       }
     : null;
 
@@ -1299,6 +1408,7 @@ export function viewFor(room: Room, viewer: PlayerId | 'tv'): RoomView {
     phase: room.phase,
     you,
     players,
+    watchers: room.members.filter((m) => !dealt(m)).map((m) => ({ id: m.id, name: m.name, connected: m.connected })),
     hostName: room.hostId ? memberName(room, room.hostId) : null,
     settings: room.settings,
     balance: room.phase === 'lobby' ? balance(room.settings.counts, room.settings.rules) : null,
@@ -1364,7 +1474,7 @@ function stats(room: Room): RoomView['stats'] {
     const top = [...m].sort((a, b) => b[1] - a[1])[0];
     return top ? memberName(room, top[0]) : null;
   };
-  const mafia = room.members.filter((m) => teamOf(setup.roles[m.id]!) === 'mafia');
+  const mafia = room.members.filter((m) => setup.roles[m.id] && teamOf(setup.roles[m.id]!) === 'mafia');
   const poker = mafia.sort((a, b) => (suspected.get(a.id) ?? 0) - (suspected.get(b.id) ?? 0))[0];
   return { oracle: best(correct), mostSuspected: best(suspected), pokerFace: poker?.name ?? null };
 }

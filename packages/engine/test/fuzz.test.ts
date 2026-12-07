@@ -7,6 +7,7 @@ import {
   gameState,
   goTo,
   join,
+  mafiaOffline,
   mafiaRoomRecord,
   newGame,
   nightPrompts,
@@ -80,12 +81,21 @@ function checkViews(room: Room) {
   const rules = rulesOf(setup);
   for (const m of room.members) {
     const v = viewFor(room, m.id);
+    if (m.absent) {
+      // Out of the game (taken out, left or arrived late): nothing private.
+      expect(v.you?.out).toBeTruthy();
+      expect(v.you?.role).toBeUndefined();
+      expect(v.you?.teammates).toEqual([]);
+      expect(v.night?.cards ?? []).toEqual([]);
+      expect(v.night?.mafiaVotes ?? []).toEqual([]);
+      continue;
+    }
     const myRole = setup.roles[m.id]!;
     expect(v.you?.role).toBe(myRole);
     for (const p of v.players) {
       if (room.phase === 'over') continue;
       if (p.shownRole) {
-        expect(state.alive[p.id]).toBe(false);
+        expect(state.alive[p.id] && room.pendingAdjust[p.id] !== false).toBe(false);
         expect(rules.deathReveal).toBe('full');
       }
     }
@@ -138,7 +148,7 @@ function playOnline(seed: number) {
     tick(room, env());
     expectNoOverdueAlarm(nextAlarm(room), now);
 
-    // Chaos: drops, reconnects, the host leaving, removals and Mayor reveals.
+    // Chaos: drops, reconnects, the host leaving, players leaving, newcomers, removals, bans and Mayor reveals.
     const roll = r();
     const someone = pick(room.members, r);
     if (roll < 0.03 && !someone.absent) {
@@ -152,9 +162,16 @@ function playOnline(seed: number) {
       const successor = pick(room.members.filter((m) => !m.absent && m.id !== host()), r);
       run(host(), { type: 'leave', successor: successor?.id });
     } else if (roll < 0.1 && room.hostId) {
-      const absent = room.members.find((m) => m.absent && gameState(room)?.alive[m.id]);
-      if (absent) run(host(), { type: 'admin', action: { kind: 'remove', player: absent.id, confirm: r() < 0.5 } });
+      // Nobody is taken out automatically: the host removes someone the game is waiting on.
+      const waiting = mafiaOffline(room);
+      if (waiting.length) run(host(), { type: 'admin', action: { kind: r() < 0.2 ? 'ban' : 'kick', player: pick(waiting, r).id, confirm: r() < 0.5 } });
       if (room.confirmRemove && r() < 0.5) run(host(), { type: 'admin', action: { kind: 'cancelRemove' } });
+    } else if (roll < 0.103) {
+      // A newcomer arrives mid-game and watches it.
+      join(room, `New${n}`, env());
+    } else if (roll < 0.106) {
+      const leaver = room.members.find((m) => !m.absent && m.id !== room.hostId && r() < 0.3);
+      if (leaver) run(leaver.id, { type: 'leave' });
     }
     if (!room.hostId) {
       // Everyone the host could hand over to is gone; someone reconnecting picks it back up after the grace period.

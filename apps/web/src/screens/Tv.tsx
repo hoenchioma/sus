@@ -207,7 +207,7 @@ function PlayerStrip({ view, skin }: { view: RoomView; skin: Skin }) {
           {p.name}
           {!p.alive && p.shownRole && <span className="no-underline"> · {skin.roles[p.shownRole].name}</span>}
           {!p.alive && p.shownTeam && <span> · {skin.teams[p.shownTeam as keyof Skin['teams']]}</span>}
-          {p.absent && ' · away'}
+          {p.absent && p.alive && ' · out'}
         </div>
       ))}
     </footer>

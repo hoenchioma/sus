@@ -2,7 +2,8 @@
 // topic; the impostor only knows the topic. Players go round the table saying one clue word each, out loud: the app
 // shows the order but tracks no turns, and the host moves on when everyone has spoken. Then everyone votes in secret
 // for the impostor. A caught impostor gets one guess at the word to escape. Points carry across rounds.
-import { chooseHost, forgetOwner, handOverHost, hostIsBack, newRejoinCode, peopleOf, tickHost, type Env, type Member, type RoomPeople } from '../mafia/online';
+import { chooseHost, forgetOwner, handOverHost, hostIsBack, peopleOf, tickHost, type Env, type Member, type RoomPeople } from '../mafia/online';
+import { banMember, BANNED_MESSAGE, isBanned, leaveGame, nextGameMembers, offlinePlayers, takeOut, unban, type Ban, type OutReason } from '../core/people';
 import { TOPICS, topicById, type Word, type WordLang } from './topics';
 
 type PlayerId = string;
@@ -11,7 +12,6 @@ export const MIN_WORDS_PLAYERS = 3;
 export const MAX_WORDS_PLAYERS = 12;
 
 const HOST_GRACE_MS = 60_000;
-const ABSENT_AFTER_MS = 45_000;
 
 export interface WordsSettings {
   /** Language the words are dealt in. Each phone can still show its own interface language. */
@@ -66,6 +66,8 @@ export interface WordsRoom {
   hostLostAt: number | null;
   /** The host chosen on purpose, who gets the room back when they return (see `chooseHost`). */
   ownerId?: PlayerId | null;
+  /** See `RoomPeople.rejoinByName`. */
+  rejoinByName?: boolean;
   settings: WordsSettings;
   phase: 'lobby' | 'round' | 'over';
   round: WordsRound | null;
@@ -75,10 +77,9 @@ export interface WordsRoom {
   deadline: number | null;
   pausedRemaining: number | null;
   cue: { seq: number; id: string } | null;
-  rejoinCodes: Record<string, PlayerId>;
   tvConnected: boolean;
-  /** Players the host removed mid-game. They stay away until the host gives them a rejoin code. */
-  kicked?: PlayerId[];
+  /** See `RoomPeople.banned`. */
+  banned?: Ban[];
   /** Identifies one game (a run of rounds) in this room for stats. */
   gameId?: string;
   startedAt?: number;
@@ -96,8 +97,11 @@ export type WordsCommand =
   | { type: 'admin'; action: WordsAdmin };
 
 export type WordsAdmin =
+  /** In the lobby: out of the lobby. In a game: sits out the rest of it, back for the next one. */
   | { kind: 'kick'; player: PlayerId }
-  | { kind: 'rejoinCode'; player: PlayerId }
+  /** Out like a kick, and can't come back to the room until unbanned. */
+  | { kind: 'ban'; player: PlayerId }
+  | { kind: 'unban'; player: PlayerId }
   | { kind: 'transferHost'; player: PlayerId }
   /**
    * Moves the round on from `stage`: also how the host ends the clues. It says which stage it was sent for, so a
@@ -124,7 +128,6 @@ export function createWordsRoom(code: string, now: number): WordsRoom {
     deadline: null,
     pausedRemaining: null,
     cue: null,
-    rejoinCodes: {},
     tvConnected: false,
   };
 }
@@ -158,8 +161,8 @@ export function wordsRoomWithPeople(people: RoomPeople): WordsRoom | string {
 export function joinWords(room: WordsRoom, name: string, env: Env): Member | string {
   const clean = name.trim().slice(0, 20);
   if (!clean) return 'Enter a name';
-  // Newcomers can join in the lobby or between rounds; they're dealt in from the next round.
-  if (room.phase === 'round' && room.round?.stage !== 'result') return 'Wait for this round to finish';
+  if (isBanned(room, { name: clean })) return BANNED_MESSAGE;
+  // Newcomers can join at any time: in the middle of a round they watch it, and they're dealt in from the next one.
   if (room.members.some((m) => m.name.toLowerCase() === clean.toLowerCase())) return 'That name is taken';
   if (room.members.length >= MAX_WORDS_PLAYERS) return 'The room is full';
   const member: Member = { id: env.id(), name: clean, token: env.id(), connected: true, lastSeen: env.now, absent: false };
@@ -168,35 +171,26 @@ export function joinWords(room: WordsRoom, name: string, env: Env): Member | str
   return member;
 }
 
-export function useWordsRejoinCode(room: WordsRoom, code: string, env: Env): Member | null {
-  const id = room.rejoinCodes[code.toUpperCase()];
-  const member = room.members.find((m) => m.id === id);
-  if (!member) return null;
-  delete room.rejoinCodes[code.toUpperCase()];
-  member.token = env.id();
-  member.absent = false;
-  member.connected = true;
-  room.kicked = room.kicked?.filter((id) => id !== member.id);
-  hostIsBack(room, member);
-  return member;
-}
-
+/** A phone opened or closed. Being offline doesn't take anyone out of the round: it waits for them. */
 export function setWordsConnected(room: WordsRoom, playerId: PlayerId, connected: boolean, now: number) {
   const member = room.members.find((m) => m.id === playerId);
   if (!member) return;
-  // A removed player only comes back through a rejoin code; an old socket or token mustn't bring them back.
-  if (room.kicked?.includes(playerId)) {
-    member.connected = false;
-    return;
-  }
   member.connected = connected;
   member.lastSeen = now;
   if (!connected) {
     if (playerId === room.hostId) room.hostLostAt = now;
     return;
   }
-  member.absent = false;
+  // A player marked away by the old absence timer (before players were only ever taken out on purpose) is simply back.
+  if (member.absent && member.out === undefined) member.absent = false;
   hostIsBack(room, member);
+}
+
+/** Players the round is waiting on whose phones are offline, for the host's notification. */
+export function wordsOffline(room: WordsRoom) {
+  const r = room.round;
+  if (room.phase !== 'round' || !r || r.stage === 'result') return [];
+  return offlinePlayers(room, (m) => r.order.includes(m.id));
 }
 
 /* ---------- rounds ---------- */
@@ -304,10 +298,11 @@ function finishRound(room: WordsRoom) {
 export function applyWords(room: WordsRoom, playerId: PlayerId, cmd: WordsCommand, env: Env): string | null {
   const member = room.members.find((m) => m.id === playerId);
   if (!member) return 'Unknown player';
-  // Someone who left or was removed comes back by reconnecting (or with a rejoin code), never by sending commands.
-  if (member.absent) return "You're not in this game";
-  member.lastSeen = env.now;
   const isHost = room.hostId === playerId;
+  // Someone out of this game (taken out, or left and back to watch) can't play in it, from any phone; they can still
+  // leave, and a host can still run the room.
+  if (member.absent && cmd.type !== 'leave' && !(cmd.type === 'admin' && isHost)) return "You're not in this game";
+  member.lastSeen = env.now;
   // Round commands only count while a round is being played; once the host ends the game, the round is frozen.
   const r = room.phase === 'round' ? room.round : null;
 
@@ -318,10 +313,8 @@ export function applyWords(room: WordsRoom, playerId: PlayerId, cmd: WordsComman
     case 'leave': {
       forgetOwner(room, playerId);
       if (room.phase === 'lobby') room.members = room.members.filter((m) => m.id !== playerId);
-      else {
-        member.absent = true;
-        member.connected = false;
-      }
+      // Out of this game: they sit out the rest of it, and their score stays on the board.
+      else leaveGame(member, env);
       if (isHost) {
         const next = room.members.find((m) => m.id === cmd.successor && !m.absent) ?? room.members.find((m) => m.connected && !m.absent && m.id !== playerId);
         handOverHost(room, next, env.now);
@@ -355,7 +348,7 @@ export function applyWords(room: WordsRoom, playerId: PlayerId, cmd: WordsComman
     }
 
     case 'seen': {
-      if (!r || r.stage !== 'reveal') return null;
+      if (!r || r.stage !== 'reveal' || !r.order.includes(playerId)) return null;
       if (!r.seen.includes(playerId)) r.seen.push(playerId);
       afterPresenceChange(room);
       return null;
@@ -393,30 +386,22 @@ export function applyWords(room: WordsRoom, playerId: PlayerId, cmd: WordsComman
 function admin(room: WordsRoom, action: WordsAdmin, env: Env): string | null {
   const r = room.phase === 'round' ? room.round : null;
   switch (action.kind) {
-    case 'kick': {
-      if (action.player === room.hostId) return null;
-      forgetOwner(room, action.player);
-      if (room.phase === 'lobby') room.members = room.members.filter((m) => m.id !== action.player);
-      else {
-        const m = room.members.find((x) => x.id === action.player);
-        if (m) {
-          m.absent = true;
-          m.connected = false;
-          // Their saved token stops working, so reconnecting can't undo this, and the server closes their sockets.
-          // The host can still let them back in with a rejoin code.
-          m.token = env.id();
-          if (!room.kicked?.includes(m.id)) room.kicked = [...(room.kicked ?? []), m.id];
-        }
-      }
+    case 'kick':
+    case 'ban': {
+      const m = room.members.find((x) => x.id === action.player);
+      if (!m) return null;
+      if (m.id === room.hostId) return "You can't remove yourself";
+      forgetOwner(room, m.id);
+      if (action.kind === 'ban') banMember(room, m, env);
+      if (room.phase === 'lobby') room.members = room.members.filter((x) => x.id !== m.id);
+      // Out of this game: they sit out the rest of it, watching; their phone stays connected.
+      else takeOut(m, action.kind === 'ban' ? 'banned' : 'kicked');
       afterPresenceChange(room);
       return null;
     }
-    case 'rejoinCode': {
-      const code = newRejoinCode(room.rejoinCodes);
-      for (const [existing, id] of Object.entries(room.rejoinCodes)) if (id === action.player) delete room.rejoinCodes[existing];
-      room.rejoinCodes[code] = action.player;
+    case 'unban':
+      unban(room, action.player);
       return null;
-    }
     case 'transferHost': {
       const next = room.members.find((m) => m.id === action.player && !m.absent);
       if (!next) return null;
@@ -448,15 +433,19 @@ function admin(room: WordsRoom, action: WordsAdmin, env: Env): string | null {
       room.history = [];
       room.scores = {};
       room.deadline = null;
-      room.members = room.members.filter((m) => !m.absent);
-      room.kicked = [];
+      room.members = nextGameMembers(room);
+      if (room.hostId && !room.members.some((m) => m.id === room.hostId)) handOverHost(room, room.members.find((m) => m.connected), env.now);
       return null;
+    default:
+      return 'Not now';
   }
 }
 
 function afterPresenceChange(room: WordsRoom) {
   const r = room.round;
   if (room.phase !== 'round' || !r) return;
+  // A vote from someone who is out of the game no longer counts.
+  if (r.stage === 'vote') for (const m of room.members) if (m.absent) delete r.votes[m.id];
   if (r.stage === 'reveal' && present(room).every((m) => !r.order.includes(m.id) || r.seen.includes(m.id))) startClues(room);
   else if (r.stage === 'vote') tryCloseVote(room);
   else if (r.stage === 'guess' && !isPresent(room, r.impostor)) finishRound(room);
@@ -471,24 +460,11 @@ export function wordsNextAlarm(room: WordsRoom): number | null {
   if (room.hostId && room.hostLostAt !== null && room.members.some((m) => m.connected && !m.absent && m.id !== room.hostId)) {
     times.push(room.hostLostAt + HOST_GRACE_MS);
   }
-  if (room.phase === 'round') {
-    for (const m of room.members) if (!m.connected && !m.absent) times.push(m.lastSeen + ABSENT_AFTER_MS);
-  }
   return times.length ? Math.min(...times) : null;
 }
 
 export function tickWords(room: WordsRoom, env: Env) {
   tickHost(room, env.now);
-  if (room.phase === 'round') {
-    let changed = false;
-    for (const m of room.members) {
-      if (!m.connected && !m.absent && env.now >= m.lastSeen + ABSENT_AFTER_MS) {
-        m.absent = true;
-        changed = true;
-      }
-    }
-    if (changed) afterPresenceChange(room);
-  }
   if (room.deadline !== null && env.now >= room.deadline) {
     room.deadline = null;
     if (room.round?.stage === 'discuss') startVote(room);
@@ -507,11 +483,15 @@ export interface WordsRoomView {
   phase: WordsRoom['phase'];
   settings: WordsSettings;
   hostName: string | null;
-  players: { id: PlayerId; name: string; connected: boolean; absent: boolean; isHost: boolean; score: number }[];
+  /** `absent`: out of this game (kicked or left); `out` says why. */
+  players: { id: PlayerId; name: string; connected: boolean; absent: boolean; out?: OutReason; isHost: boolean; score: number }[];
   you: {
     id: PlayerId;
     name: string;
     isHost: boolean;
+    /** Set when you're out of this game: you watch, with nothing private, and you're in the next one. */
+    out: OutReason | null;
+    /** Dealt into this round (and not taken out since). */
     inRound: boolean;
     /** Only the impostor's own phone ever learns this. */
     impostor: boolean;
@@ -566,7 +546,6 @@ export interface WordsRoomView {
   deadline: number | null;
   rounds: number;
   cue: WordsRoom['cue'];
-  rejoinCodes: { code: string; name: string }[] | null;
   tvConnected: boolean;
 }
 
@@ -584,7 +563,8 @@ function wordAt(topic: string, index: number): Word {
 export function viewWords(room: WordsRoom, viewer: PlayerId | 'tv'): WordsRoomView {
   const me = viewer === 'tv' ? undefined : room.members.find((m) => m.id === viewer);
   const r = room.round;
-  const inRound = !!me && !!r && r.order.includes(me.id);
+  // Someone taken out of the game sees nothing private, even for a round they were dealt into.
+  const inRound = !!me && !me.absent && !!r && r.order.includes(me.id);
   const over = r?.stage === 'result';
   const grid = r ? gridOf(r) : [];
   const gridWords = r ? grid.map((id) => ({ id, ...wordAt(r.topic, id) })) : [];
@@ -596,19 +576,20 @@ export function viewWords(room: WordsRoom, viewer: PlayerId | 'tv'): WordsRoomVi
     phase: room.phase,
     settings: room.settings,
     hostName: room.hostId ? nameOf(room, room.hostId) : null,
-    players: room.members.map((m) => ({ id: m.id, name: m.name, connected: m.connected, absent: m.absent, isHost: m.id === room.hostId, score: room.scores[m.id] ?? 0 })),
+    players: room.members.map((m) => ({ id: m.id, name: m.name, connected: m.connected, absent: m.absent, out: m.out, isHost: m.id === room.hostId, score: room.scores[m.id] ?? 0 })),
     you: me
       ? {
           id: me.id,
           name: me.name,
           isHost: me.id === room.hostId,
+          out: me.absent ? me.out ?? 'kicked' : null,
           inRound,
           impostor: inRound && r!.impostor === me.id,
           word: inRound && r!.impostor !== me.id ? wordAt(r!.topic, r!.word) : null,
           wordCell: inRound && r!.impostor !== me.id ? cellOf(r!.word) : null,
           seen: !!r?.seen.includes(me.id),
-          myVote: r?.votes[me.id],
-          choices: r?.stage === 'guess' && r.impostor === me.id ? gridWords : [],
+          myVote: inRound ? r?.votes[me.id] : undefined,
+          choices: inRound && r?.stage === 'guess' && r.impostor === me.id ? gridWords : [],
         }
       : null,
     round: r
@@ -641,7 +622,6 @@ export function viewWords(room: WordsRoom, viewer: PlayerId | 'tv'): WordsRoomVi
     deadline: room.deadline,
     rounds: room.history.length,
     cue: room.cue,
-    rejoinCodes: me && me.id === room.hostId ? Object.entries(room.rejoinCodes).map(([code, id]) => ({ code, name: nameOf(room, id) })) : null,
     tvConnected: room.tvConnected,
   };
 }
