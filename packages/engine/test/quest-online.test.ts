@@ -190,6 +190,17 @@ describe('fuzz: quest rooms', () => {
 });
 
 describe('quest room timers', () => {
+  it('gives the host back to the chosen host when their phone returns', () => {
+    const { r, members, env, advance } = room(5);
+    const host = r.hostId!;
+    setQuestConnected(r, host, false, env().now);
+    advance(60_000);
+    tickQuest(r, env());
+    expect(r.hostId).toBe(members[1]!.id);
+    setQuestConnected(r, host, true, env().now);
+    expect(r.hostId).toBe(host);
+  });
+
   it('finds a new host when the host leaves while everyone else is briefly disconnected', () => {
     const { r, members, env } = room(5);
     const host = r.hostId!;

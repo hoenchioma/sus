@@ -28,6 +28,18 @@ function room(players: number, seed = 1, discussionSeconds = 0) {
   return { r, members, host, run, env, advance: (ms: number) => (now += ms) };
 }
 
+describe('word game host', () => {
+  it('gives the host back to the chosen host when their phone returns', () => {
+    const { r, members, host, env, advance } = room(5);
+    setWordsConnected(r, host, false, env().now);
+    advance(60_000);
+    tickWords(r, env());
+    expect(r.hostId).toBe(members[1]!.id);
+    setWordsConnected(r, host, true, env().now);
+    expect(r.hostId).toBe(host);
+  });
+});
+
 /** The host's skip, for the stage the room is on now. During the clues, it's the host's "Clues done" button. */
 const skip = (r: WordsRoom): words.WordsCommand => ({ type: 'admin', action: { kind: 'skip', stage: r.round!.stage } });
 /** The host's "Clues done" button, as sent while the clues are on. */
