@@ -50,6 +50,9 @@ export function QuestTv({ code }: { code: string }) {
           {text.t.quotaBanner(formatClock(storageFullUntil, text.lang))}
         </p>
       )}
+      {view.paused && (
+        <p className="rounded-2xl bg-sun/15 px-[2vw] py-[0.8vw] text-center text-[2vw] font-black text-sun">{text.t.pausedByHost}</p>
+      )}
       <main className="flex flex-1 flex-col items-center justify-center">
         {view.phase === 'lobby' && <Lobby view={view} text={text} />}
         {view.phase === 'reveal' && <h1 className="text-[5vw] font-black">{text.t.holdToSee}</h1>}

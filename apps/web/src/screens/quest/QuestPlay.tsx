@@ -11,7 +11,7 @@ import { ConnectTv } from '../../components/ConnectTv';
 import { GamePicker } from '../../components/GamePicker';
 import { useWakeLock } from '../../lib/wakeLock';
 import { cardName } from '../../skins/quest';
-import { ChapterTrack, CharacterReveal, LangToggle, QuestSettingsPanel, RejectionTrack, SeatList, TeamSizes, useQuestText, type QuestText } from './parts';
+import { ChapterTrack, CharacterReveal, LangToggle, QuestSettingsPanel, RejectionTrack, RoundVotes, SeatList, TeamSizes, useDragOrder, useQuestText, type QuestText } from './parts';
 import { FullscreenButton } from '../../components/FullscreenButton';
 import { familyLabel, type GameFamily } from '../../config/games';
 
@@ -169,17 +169,37 @@ function Menu({ open, onClose, view, text, send }: { open: boolean; onClose: () 
       <div className={`flex flex-col gap-2 ${text.font}`}>
         {you.isHost && view.phase === 'game' && (
           <div className="grid grid-cols-2 gap-2">
-            {view.paused ? <Button tone="ghost" onClick={() => admin({ kind: 'resume' })}>▶ {t.resume}</Button> : <Button tone="ghost" disabled={!view.deadline} onClick={() => admin({ kind: 'pause' })}>⏸ {t.pause}</Button>}
+            {view.paused ? <Button tone="ghost" onClick={() => admin({ kind: 'resume' })}>▶ {t.resume}</Button> : <Button tone="ghost" onClick={() => admin({ kind: 'pause' })}>⏸ {t.pause}</Button>}
             <Button tone="ghost" onClick={() => admin({ kind: 'extend' })}>+{t.secs(30)}</Button>
             <Button tone="ghost" onClick={() => admin({ kind: 'undo' })}>↶ {t.undo}</Button>
             <Button tone="ghost" onClick={() => admin({ kind: 'skip' })}>{t.skipWaiting}</Button>
+          </div>
+        )}
+        {/* The host can remove anyone, at any time; their seat and character stay in the game. */}
+        {you.isHost && view.phase !== 'lobby' && others.length > 0 && (
+          <div className="rounded-2xl bg-night-700/60 p-3">
+            {others.map((p) => (
+              <div key={p.id} className="flex items-center justify-between gap-2 py-1">
+                <span className="flex items-center gap-2 font-bold">
+                  <span className={`h-2 w-2 rounded-full ${p.connected ? 'bg-village' : 'bg-haze'}`} />
+                  {p.name}
+                </span>
+                <Button tone="ghost" className="min-h-9 px-3 text-sm text-mafia" onClick={() => confirm(t.removeAsk(p.name)) && admin({ kind: 'kick', player: p.id })}>
+                  ✕ {t.removePlayer}
+                </Button>
+              </div>
+            ))}
           </div>
         )}
         {you.isHost && view.host && view.host.absent.length > 0 && (
           <div className="rounded-2xl bg-night-700/60 p-3">
             {view.host.absent.map((p) => (
               <div key={p.id} className="flex items-center justify-between gap-2 py-1">
-                <span className="font-bold">{p.name}</span>
+                <span className="flex-1 font-bold">{p.name}</span>
+                {/* Gone quiet but not removed: removing stops their phone from coming back on its own. */}
+                <Button tone="ghost" className="min-h-9 px-3 text-sm text-mafia" onClick={() => confirm(t.removeAsk(p.name)) && admin({ kind: 'kick', player: p.id })}>
+                  ✕
+                </Button>
                 <Button tone="ghost" className="min-h-9 text-sm" onClick={() => admin({ kind: 'rejoinCode', player: p.id })}>
                   {t.rejoinCode}
                 </Button>
@@ -244,6 +264,16 @@ function Lobby({ view, text, send, switchGame }: { view: View; text: QuestText; 
   const [qr, setQr] = useState('');
   const url = `${location.origin}/play/${view.code}`;
   const n = view.players.length;
+  // The host can drag a player to a new seat by the handle, as well as use the arrows.
+  const seats = useDragOrder(
+    view.players,
+    (p) => p.id,
+    (id, to) => {
+      // Worked out from the list as it is now, in case someone joined or left during the drag.
+      const from = view.players.findIndex((p) => p.id === id);
+      if (from >= 0) send({ type: 'seat', player: id, by: to - from });
+    },
+  );
   useEffect(() => {
     QRCode.toString(url, { type: 'svg', margin: 0, color: { dark: '#eef1ff', light: '#00000000' } }).then(setQr);
   }, [url]);
@@ -270,8 +300,13 @@ function Lobby({ view, text, send, switchGame }: { view: View; text: QuestText; 
           <span>{text.num(n)}</span>
         </div>
         <ol className="flex flex-col gap-1.5">
-          {view.players.map((p, i) => (
-            <li key={p.id} className="flex items-center gap-2 rounded-2xl bg-night-800 px-3 py-2 font-bold">
+          {seats.shown.map((p, i) => (
+            <li key={p.id} {...seats.row(i)} className="flex items-center gap-2 rounded-2xl bg-night-800 px-3 py-2 font-bold data-[dragging]:shadow-[0_10px_30px_-8px_rgba(0,0,0,0.9)] data-[dragging]:ring-1 data-[dragging]:ring-sky/50">
+              {you.isHost && (
+                <span {...seats.handle(i)} role="button" aria-label={`${text.t.dragToMove}: ${p.name}`} className="-ml-1 select-none px-1 text-lg leading-none text-haze">
+                  ⠿
+                </span>
+              )}
               <span className="w-5 text-xs text-haze">{text.num(i + 1)}</span>
               <span className={`h-2 w-2 rounded-full ${p.connected ? 'bg-village' : 'bg-haze'}`} />
               <span className="flex-1">
@@ -392,6 +427,10 @@ function Game({ view, text, send, clockOffset }: { view: View; text: QuestText; 
   const nameOf = (id: string) => view.players.find((p) => p.id === id)?.name ?? '?';
   const [team, setTeam] = useState<string[]>([]);
   const [peek, setPeek] = useState(false);
+  // The round whose team votes are open (tap a round, or Past votes). It closes when the game moves on, so it never
+  // covers a vote or a card that's now waiting.
+  const [round, setRound] = useState<number | null>(null);
+  useEffect(() => setRound(null), [b.phase, b.chapter, b.history.length]);
   // How many of your Spy results you've read: a new one waits on screen, behind a hold, until you have. Remembered on
   // the phone (per room, player and game, by the card dealt), so a reload doesn't bring a read one back.
   const spyKey = `sus.spySeen.${view.code}.${you.id}.${you.card ?? ''}`;
@@ -422,13 +461,33 @@ function Game({ view, text, send, clockOffset }: { view: View; text: QuestText; 
 
   return (
     <>
+      {view.paused && (
+        <Card className="flex items-center justify-between gap-3 !p-4 ring-1 ring-sun/40">
+          <span className="font-black text-sun">{t.pausedByHost}</span>
+          {you.isHost && (
+            <Button className="min-h-10 px-4" onClick={() => send({ type: 'admin', action: { kind: 'resume' } })}>
+              ▶ {t.resume}
+            </Button>
+          )}
+        </Card>
+      )}
       <Card className="!p-4">
-        <ChapterTrack teams={b.teams} doubleFail={b.doubleFail} results={b.results} chapter={b.chapter} text={text} />
-        <div className="mt-3 flex items-center justify-between">
+        <ChapterTrack teams={b.teams} doubleFail={b.doubleFail} results={b.results} chapter={b.chapter} text={text} onPick={setRound} />
+        <div className="mt-3 flex items-center justify-between gap-2">
           <RejectionTrack count={b.rejections} text={text} />
           {left !== null && <span className="font-black tabular-nums text-sun">{text.time(left)}</span>}
         </div>
+        {b.history.length > 0 && (
+          <div className="mt-2 flex justify-end">
+            <button type="button" className="rounded-full bg-night-700 px-3 py-1 text-xs font-bold" onClick={() => setRound(b.history[b.history.length - 1]!.chapter)}>
+              🗳 {t.pastVotes}
+            </button>
+          </div>
+        )}
       </Card>
+      <Sheet open={round !== null} onClose={() => setRound(null)} title={`${terms.chapter} ${text.num(round ?? 0)}`}>
+        {round !== null && <RoundVotes chapter={round} history={b.history} result={b.results[round - 1]} text={text} />}
+      </Sheet>
 
       {spyNew && (
         <Card>

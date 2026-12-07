@@ -1,6 +1,6 @@
 import { QUEST_ROLES, sideOf, type QuestRole, type Side } from './roles';
 import { effectiveQuestRules, type QuestRuleChoices, type QuestRules } from './rules';
-import { failsNeeded, tableFor, teamsFor, type CustomTeams } from './tables';
+import { failsNeeded, setupTeams, tableFor, type CustomTeams } from './tables';
 
 export type PlayerId = string;
 
@@ -92,14 +92,13 @@ export function initialQuestState(setup: QuestSetup): QuestState {
 
 /** Returns why a step can't be applied in this state, or null when it's legal. */
 export function questStepProblem(setup: QuestSetup, state: QuestState, step: QuestStep): string | null {
-  const n = setup.players.length;
   const known = (id: PlayerId) => indexOf(setup, id) >= 0;
   if (state.phase === 'over') return 'The game is over';
   if (step.kind !== state.phase) return `Expected ${state.phase}, got ${step.kind}`;
 
   switch (step.kind) {
     case 'propose': {
-      const size = teamsFor(n, setup.teams)[state.chapter - 1]!;
+      const size = setupTeams(setup)[state.chapter - 1]!;
       if (new Set(step.team).size !== step.team.length || !step.team.every(known)) return 'Invalid team';
       if (step.team.length !== size) return `The team needs ${size} players`;
       return null;
@@ -269,6 +268,8 @@ export function dealQuest(
     cards: cardFaces(roles, random),
     rules: chosen,
     firstCommander: firstCommander ?? Math.floor(random() * players.length),
+    // Saved with the game, so a later change to the table can't change a game already being played.
+    teams: { players: players.length, sizes: [...tableFor(players.length).teams] },
   };
 }
 

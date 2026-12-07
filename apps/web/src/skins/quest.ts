@@ -247,6 +247,12 @@ export interface UiText {
   guessPrompt: string;
   rejections: string;
   twoNeeded: string;
+  pastVotes: string;
+  teamOf: (commander: string) => string;
+  tally: (approved: boolean, yes: number, no: number) => string;
+  noVotesYet: string;
+  secretVotes: string;
+  dragToMove: string;
   wins: Record<Side, string>;
   reason: Record<'chapters' | 'rejections' | 'guessed' | 'missed', (guesser: string, target: string) => string>;
   endedByHost: string;
@@ -260,6 +266,9 @@ export interface UiText {
   skipWaiting: string;
   pause: string;
   resume: string;
+  pausedByHost: string;
+  removePlayer: string;
+  removeAsk: (name: string) => string;
   endGame: string;
   leave: string;
   powers: string;
@@ -349,6 +358,12 @@ const en: UiText = {
   guessPrompt: 'Who is protected by the other side? Point them out.',
   rejections: 'Rejected teams',
   twoNeeded: '2 needed',
+  pastVotes: 'Past votes',
+  teamOf: (c) => `${c}'s team`,
+  tally: (ok, yes, no) => `${ok ? '✅ Approved' : '❌ Rejected'} ${yes}–${no}`,
+  noVotesYet: 'No team votes in this round yet.',
+  secretVotes: 'Votes are secret until the game ends.',
+  dragToMove: 'Drag to move',
   wins: { good: 'wins', evil: 'wins' },
   reason: {
     chapters: () => 'Three chapters fell.',
@@ -366,6 +381,9 @@ const en: UiText = {
   skipWaiting: 'Skip waiting',
   pause: 'Pause',
   resume: 'Resume',
+  pausedByHost: '⏸ The host has paused the game',
+  removePlayer: 'Remove',
+  removeAsk: (n) => `Remove ${n}? They leave the game; their character stays in play and they count as approving every team. A rejoin code brings them back.`,
   endGame: 'End game',
   leave: 'Leave room',
   powers: 'Characters and powers',
@@ -484,6 +502,12 @@ const bn: UiText = {
   guessPrompt: 'অন্য পক্ষ কাকে রক্ষা করছে? তাকে দেখিয়ে দিন।',
   rejections: 'প্রত্যাখ্যাত দল',
   twoNeeded: '২টি লাগবে',
+  pastVotes: 'আগের ভোট',
+  teamOf: (c) => `${c}-এর দল`,
+  tally: (ok, yes, no) => `${ok ? '✅ সমর্থিত' : '❌ প্রত্যাখ্যাত'} ${formatNumber(yes, 'bn')}–${formatNumber(no, 'bn')}`,
+  noVotesYet: 'এই রাউন্ডে এখনো দলের ভোট হয়নি।',
+  secretVotes: 'খেলা শেষ না হওয়া পর্যন্ত ভোট গোপন।',
+  dragToMove: 'টেনে সরান',
   wins: { good: 'জয়ী', evil: 'জয়ী' },
   reason: {
     chapters: () => 'তিনটি অধ্যায় হাতছাড়া হয়েছে।',
@@ -501,6 +525,9 @@ const bn: UiText = {
   skipWaiting: 'অপেক্ষা বাদ দিন',
   pause: 'বিরতি',
   resume: 'চালু করুন',
+  pausedByHost: '⏸ হোস্ট খেলা থামিয়েছেন',
+  removePlayer: 'সরান',
+  removeAsk: (n) => `${n}-কে সরাবেন? তিনি খেলা থেকে বেরিয়ে যাবেন; তাঁর চরিত্র খেলায় থাকবে এবং প্রতিটি দলে তাঁর ভোট সমর্থন হিসেবে গণ্য হবে। রিজয়েন কোড দিলে ফিরতে পারবেন।`,
   endGame: 'খেলা শেষ',
   leave: 'রুম ছাড়ুন',
   powers: 'চরিত্র ও ক্ষমতা',

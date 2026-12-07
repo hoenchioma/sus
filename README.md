@@ -34,7 +34,7 @@ House rules cover what a death reveals, whether protectors must switch targets, 
 
 ### Polashi / Avalon
 
-The game runs over up to five rounds: *chapters* in Polashi, *quests* in Avalon. Each round a commander (Avalon's leader) proposes a team and everyone votes on it. If the team is approved, its members secretly play Success or Betrayal (Avalon: Fail). One Betrayal sinks the round, or two in round 4 with 7+ players. Three successful rounds win it for the good side, unless Mir Jafar / the Assassin then names Mir Madan / Merlin. Three failed rounds, or five rejected teams in a row, win it for evil. For 5–15 players (11–15 use a house table).
+The game runs over up to five rounds: *chapters* in Polashi, *quests* in Avalon. Each round a commander (Avalon's leader) proposes a team and everyone votes on it. If the team is approved, its members secretly play Success or Betrayal (Avalon: Fail). One Betrayal sinks the round, or two in round 4 with 7+ players. Three successful rounds win it for the good side, unless Mir Jafar / the Assassin then names Mir Madan / Merlin. Three failed rounds, or five rejected teams in a row, win it for evil. For 5–15 players. 11–15 use a house table, tuned from simulated games to put more of a big group on each team while staying as balanced as the official 10-player game: 11: 4/4/5/5/6, 12: 4/4/4/5/6, 13: 4/4/5/5/6, 14–15: 4/5/5/6/6 (see [docs/quest-balance.md](docs/quest-balance.md)).
 
 **Polashi** retells the 1757 Battle of Plassey: the Nawab's loyalists against the East India Company (EIC) and its conspirators, in English or Bangla. **Avalon** is the classic Arthurian version. Each role is listed below as **Polashi name / Avalon name**.
 
@@ -58,6 +58,8 @@ Optional rules:
 - **Anonymous votes:** hides who voted for or against each team.
 - **Choosing the first commander:** host's pick or random.
 - **Team sizes:** each round's team size follows the table for the player count; the host can change any of them before dealing (from 1 to the number of players), in the phone lobby or on the one-phone setup screen, or go back to the standard sizes.
+- **Past votes:** tap a round number on the track, or **Past votes**, to see each team proposed in that round, who voted which way, and how the round went (with secret votes, only the counts until the game ends). On phones and in one-phone mode.
+- **Seating:** in the lobby (and the one-phone setup), drag a player by the ⠿ handle to a new seat, or use the ↑↓ arrows.
 
 Presets: First game, Classic and Full.
 

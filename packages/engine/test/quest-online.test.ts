@@ -218,6 +218,120 @@ describe('quest team sizes', () => {
   });
 });
 
+describe('quest seats and vote history', () => {
+  it('moves a player several seats at once, shifting the others', () => {
+    const r = createQuestRoom('SEAT', 0);
+    let n = 0;
+    const env = (): Env => ({ now: 0, random: rng(5), id: () => `s-${++n}` });
+    const members = Array.from({ length: 6 }, (_, i) => joinQuest(r, `P${i}`, env()) as Member);
+    const host = members[0]!.id;
+    expect(applyQuest(r, host, { type: 'seat', player: members[1]!.id, by: 3 }, env())).toBeNull();
+    expect(r.members.map((m) => m.name)).toEqual(['P0', 'P2', 'P3', 'P4', 'P1', 'P5']);
+    expect(applyQuest(r, host, { type: 'seat', player: members[5]!.id, by: -10 }, env())).toBeNull();
+    expect(r.members.map((m) => m.name)).toEqual(['P5', 'P0', 'P2', 'P3', 'P4', 'P1']);
+    expect(applyQuest(r, members[2]!.id, { type: 'seat', player: host, by: 1 }, env())).not.toBeNull();
+  });
+
+  it('shows every team vote so far, with only the counts while votes are secret', () => {
+    for (const secret of [false, true]) {
+      const { r, members, env } = room(5, { rules: { anonymousVotes: secret } });
+      for (const m of members) applyQuest(r, m.id, { type: 'seenRole' }, env());
+      const state = questRoomState(r)!;
+      const team = members.slice(0, quest.teamsFor(5, r.setup!.teams)[0]!).map((m) => m.id);
+      applyQuest(r, state.commander, { type: 'propose', team }, env());
+      members.forEach((m, i) => applyQuest(r, m.id, { type: 'vote', approve: i < 2 }, env()));
+      const history = viewQuest(r, members[0]!.id).board!.history;
+      expect(history).toHaveLength(1);
+      expect(history[0]).toMatchObject({ chapter: 1, approved: false, yes: 2, no: 3 });
+      expect(history[0]!.votes).toEqual(secret ? null : members.map((m, i) => ({ name: m.name, approve: i < 2 })));
+    }
+  });
+});
+
+describe('quest host controls', () => {
+  it('pauses the whole game, timer or not, until the host resumes', () => {
+    const { r, members, env, advance } = room(5, { discussionSeconds: 60 });
+    const host = r.hostId!;
+    for (const m of members) applyQuest(r, m.id, { type: 'seenRole' }, env());
+    const commander = questRoomState(r)!.commander;
+    const team = members.slice(0, quest.teamsFor(5, r.setup!.teams)[0]!).map((m) => m.id);
+    expect(applyQuest(r, host, { type: 'admin', action: { kind: 'pause' } }, env())).toBeNull();
+    expect(viewQuest(r, members[1]!.id).paused).toBe(true);
+    expect(r.deadline).toBeNull();
+    expect(applyQuest(r, commander, { type: 'propose', team }, env())).toMatch(/paused/);
+    advance(120_000);
+    tickQuest(r, env());
+    expect(questRoomState(r)!.phase).toBe('propose');
+    expect(applyQuest(r, host, { type: 'admin', action: { kind: 'resume' } }, env())).toBeNull();
+    expect(viewQuest(r, members[1]!.id).paused).toBe(false);
+    expect(r.deadline).toBe(env().now + 60_000);
+    expect(applyQuest(r, commander, { type: 'propose', team }, env())).toBeNull();
+  });
+
+  it("removes anyone mid-game for good: their phone can't come back without a rejoin code, and they count as approving", () => {
+    const { r, members, env } = room(5);
+    const host = r.hostId!;
+    for (const m of members) applyQuest(r, m.id, { type: 'seenRole' }, env());
+    const gone = members.find((m) => m.id !== host)!;
+    const token = gone.token;
+    expect(applyQuest(r, host, { type: 'admin', action: { kind: 'kick', player: gone.id } }, env())).toBeNull();
+    expect(gone.absent).toBe(true);
+    expect(gone.token).not.toBe(token);
+    // The host can't remove themselves this way.
+    applyQuest(r, host, { type: 'admin', action: { kind: 'kick', player: host } }, env());
+    expect(r.members.find((m) => m.id === host)!.absent).toBe(false);
+    const commander = questRoomState(r)!.commander === gone.id ? null : questRoomState(r)!.commander;
+    if (commander) {
+      const team = members.slice(0, quest.teamsFor(5, r.setup!.teams)[0]!).map((m) => m.id);
+      applyQuest(r, commander, { type: 'propose', team }, env());
+      for (const m of members) if (m.id !== gone.id) applyQuest(r, m.id, { type: 'vote', approve: false }, env());
+      expect(questRoomState(r)!.votes.at(-1)!.votes[gone.id]).toBe(true);
+    }
+  });
+});
+
+describe('quest games across a table change', () => {
+  it('saves the team sizes with every dealt game', () => {
+    const setup = quest.dealQuest(Array.from({ length: 11 }, (_, i) => ({ id: `p${i}`, name: `P${i}` })), {}, rng(9));
+    expect(setup.teams).toEqual({ players: 11, sizes: [4, 4, 5, 5, 6] });
+  });
+
+  it('replays a game dealt before sizes were saved with the table of its time, and keeps it playable', () => {
+    const setup = quest.dealQuest(Array.from({ length: 11 }, (_, i) => ({ id: `p${i}`, name: `P${i}` })), {}, rng(10), undefined, 0);
+    delete setup.teams; // as saved before December 2026
+    expect(quest.setupTeams(setup)).toEqual([3, 4, 4, 5, 5]);
+    const ids = setup.players.map((p) => p.id);
+    const steps: quest.QuestStep[] = [
+      { kind: 'propose', team: ids.slice(0, 3) },
+      { kind: 'vote', votes: Object.fromEntries(ids.map((id) => [id, true])) },
+      { kind: 'chapter', plays: Object.fromEntries(ids.slice(0, 3).map((id) => [id, 'success' as const])) },
+    ];
+    const replay = quest.replayQuest(setup, steps);
+    expect(replay.invalidFrom).toBeNull();
+    expect(replay.states.at(-1)!.results).toHaveLength(1);
+    // Round 2 still wants 4, as it did then.
+    expect(quest.questStepProblem(setup, replay.states.at(-1)!, { kind: 'propose', team: ids.slice(0, 4) })).toBeNull();
+  });
+});
+
+describe('quest pause, old rooms', () => {
+  it('treats a room paused before the pause flag existed as paused, and +30 s while paused adds to the timer', () => {
+    const { r, members, env } = room(5, { discussionSeconds: 60 });
+    for (const m of members) applyQuest(r, m.id, { type: 'seenRole' }, env());
+    const host = r.hostId!;
+    applyQuest(r, host, { type: 'admin', action: { kind: 'pause' } }, env());
+    delete r.paused; // as saved by the old code, which only kept the timer's remainder
+    const commander = questRoomState(r)!.commander;
+    const team = members.slice(0, 2).map((m) => m.id);
+    expect(applyQuest(r, commander, { type: 'propose', team }, env())).toMatch(/paused/);
+    const left = r.pausedRemaining!;
+    applyQuest(r, host, { type: 'admin', action: { kind: 'extend' } }, env());
+    expect(r.pausedRemaining).toBe(left + 30_000);
+    applyQuest(r, host, { type: 'admin', action: { kind: 'resume' } }, env());
+    expect(applyQuest(r, commander, { type: 'propose', team }, env())).toBeNull();
+  });
+});
+
 describe('quest room timers', () => {
   it('gives the host back to the chosen host when their phone returns', () => {
     const { r, members, env, advance } = room(5);
