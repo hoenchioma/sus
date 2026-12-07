@@ -310,3 +310,40 @@ export function SeatList({
     </ul>
   );
 }
+
+/** The host can change how many go on each round's team; the table's sizes for this many players are the default. */
+export function TeamSizes({ players, custom, text, onChange }: { players: number; custom: quest.CustomTeams | null; text: QuestText; onChange: (t: quest.CustomTeams | null) => void }) {
+  const standard = quest.tableFor(players).teams;
+  const sizes = quest.teamsFor(players, custom);
+  const isStandard = sizes.every((s, i) => s === standard[i]);
+  const set = (i: number, by: number) => {
+    const next = sizes.map((s, j) => (j === i ? Math.min(players, Math.max(1, s + by)) : s));
+    onChange(next.every((s, j) => s === standard[j]) ? null : { players, sizes: next });
+  };
+  return (
+    <div className="rounded-2xl bg-night-800/70 p-4">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="font-extrabold">{text.t.teamSizes}</span>
+        {!isStandard && (
+          <Chip active={false} onClick={() => onChange(null)}>
+            {text.t.standard}
+          </Chip>
+        )}
+      </div>
+      <div className="grid grid-cols-5 gap-1.5">
+        {sizes.map((s, i) => (
+          <div key={i} className="flex flex-col items-center rounded-xl bg-night-900/60 py-1.5">
+            <span className="text-[11px] font-bold text-haze">{text.num(i + 1)}</span>
+            <button aria-label={`More on team ${i + 1}`} className="h-8 w-full text-lg font-black text-mist disabled:opacity-30" disabled={s >= players} onClick={() => set(i, 1)}>
+              +
+            </button>
+            <span className={`text-xl font-black tabular-nums ${s === standard[i] ? '' : 'text-sun'}`}>{text.num(s)}</span>
+            <button aria-label={`Fewer on team ${i + 1}`} className="h-8 w-full text-lg font-black text-mist disabled:opacity-30" disabled={s <= 1} onClick={() => set(i, -1)}>
+              −
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
