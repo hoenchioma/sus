@@ -133,9 +133,9 @@ function Header({ view, text, send, sound, setSound }: { view: View; text: GridT
         <div className="truncate text-lg font-black">{view.board && view.phase !== 'lobby' ? text.t.board(view.board.number) : text.t.game}</div>
         <div className="truncate text-xs font-bold text-mist">
           {you.name}
-          {you.isHost && ` · ${text.t.host}`}
-          {role && <span className={myTeam ? TEAM_STYLE[myTeam].text : ''}> · {role}</span>} · {view.code}
+          {you.isHost && ` · ${text.t.host}`} · {view.code}
         </div>
+        {role && <div className={`truncate text-xs font-black ${myTeam ? TEAM_STYLE[myTeam].text : ''}`}>{role}</div>}
       </div>
       <LangToggle text={text} />
       {you.isHost && !view.tvConnected && (
@@ -427,13 +427,13 @@ function VoteTeams({ view, text, send }: { view: View; text: GridText; send: Sen
                 .filter((p) => p.team === team)
                 .map((p) => (
                   <li key={p.id} className="flex items-center gap-1 rounded-xl bg-night-800/80 py-1 pl-2 pr-1 text-sm font-bold">
-                    <span className="min-w-0 flex-1 truncate">
-                      {p.leader && <span className={TEAM_STYLE[team].text}>★ </span>}
+                    <span className="min-w-0 flex-1 break-words leading-tight">
                       {p.name}
+                      {p.leader && <span className={`block text-[0.65rem] font-black uppercase tracking-wider ${TEAM_STYLE[team].text}`}>★ {t.leader}</span>}
                     </span>
                     {you.isHost && !p.leader && (
-                      <button aria-label={`${t.makeLeader}: ${p.name}`} className={`h-8 w-7 shrink-0 rounded-lg ${TEAM_STYLE[team].text}`} onClick={() => admin({ kind: 'leader', team, player: p.id })}>
-                        ★
+                      <button aria-label={`${t.makeLeader}: ${p.name}`} className="h-8 w-7 shrink-0 rounded-lg text-mist" onClick={() => admin({ kind: 'leader', team, player: p.id })}>
+                        ☆
                       </button>
                     )}
                     {you.isHost && (

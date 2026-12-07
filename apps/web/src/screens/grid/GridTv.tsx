@@ -165,9 +165,8 @@ function Play({ view, text }: { view: View; text: GridText }) {
               <div data-left={team} className={`text-[4.5vw] font-black leading-none tabular-nums ${TEAM_STYLE[team].text}`}>
                 {text.num(b.left[team])}
               </div>
-              <div className="mt-[0.3vw] text-[1.2vw] font-bold leading-tight text-mist">
-                {t.team[team]} · {t.wordsLeft}
-              </div>
+              <div className={`mt-[0.4vw] text-[1.5vw] font-black leading-tight ${TEAM_STYLE[team].text}`}>{t.team[team]}</div>
+              <div className="text-[1.2vw] font-bold leading-tight text-mist">{t.wordsLeft}</div>
             </div>
           ))}
         </div>

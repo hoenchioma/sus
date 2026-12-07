@@ -60,7 +60,7 @@ export function CardGrid({
         const marks = votes?.get(i) ?? [];
         const keyed = !card.revealed && showKey && card.kind !== null;
         const cell = `relative flex h-full w-full items-center justify-center text-center font-extrabold leading-tight ring-2 break-words hyphens-auto transition ${
-          big ? 'min-h-[10.5vh] rounded-[0.9vw] px-[0.4vw] text-[1.75vw]' : 'min-h-12 rounded-lg px-0.5 py-1 text-[0.6875rem]'
+          big ? 'min-h-[14vh] rounded-[0.9vw] px-[0.4vw] text-[2.1vw]' : 'min-h-12 rounded-lg px-0.5 py-1 text-[0.6875rem]'
         } ${toneOf(card, showKey)} ${selected === i ? 'ring-4 !ring-sky scale-[1.04]' : ''} ${last === i && big ? 'animate-flip' : ''} ${scriptClass(card.word)}`;
         const body = (
           <>
@@ -90,9 +90,9 @@ export function CardGrid({
 function VoteMarks({ names, big }: { names: string[]; big: boolean }) {
   if (big) {
     return (
-      <span data-votes={names.length} className="absolute right-[0.4vw] top-[0.4vw] flex gap-[0.25vw]">
+      <span data-votes={names.length} className="absolute right-[0.5vw] top-[0.5vw] flex gap-[0.3vw]">
         {names.map((_, i) => (
-          <span key={i} className="h-[0.9vw] w-[0.9vw] rounded-full bg-sky ring-2 ring-night-950" />
+          <span key={i} className="h-[1.3vw] w-[1.3vw] rounded-full bg-sky ring-[0.2vw] ring-night-950" />
         ))}
       </span>
     );
