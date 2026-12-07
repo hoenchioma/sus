@@ -1,4 +1,5 @@
-import { chooseHost, forgetOwner, handOverHost, hostIsBack, newRejoinCode, peopleOf, tickHost, type Env, type Member, type RoomPeople } from '../mafia/online';
+import { chooseHost, forgetOwner, handOverHost, hostIsBack, peopleOf, tickHost, type Env, type Member, type RoomPeople } from '../mafia/online';
+import { banMember, BANNED_MESSAGE, isBanned, leaveGame, nextGameMembers, offlinePlayers, takeOut, unban, type Ban, type OutReason } from '../core/people';
 import { questBalance, type QuestBalance } from './balance';
 import { cardFaces, type QuestSkinId } from './cards';
 import {
@@ -55,6 +56,10 @@ export interface QuestRoom {
   hostLostAt: number | null;
   /** The host chosen on purpose, who gets the room back when they return (see `chooseHost`). */
   ownerId?: PlayerId | null;
+  /** See `RoomPeople.rejoinByName`. */
+  rejoinByName?: boolean;
+  /** See `RoomPeople.banned`. */
+  banned?: Ban[];
   settings: QuestSettings;
   phase: 'lobby' | 'reveal' | 'game' | 'over';
   setup: QuestSetup | null;
@@ -66,7 +71,6 @@ export interface QuestRoom {
   pausedRemaining: number | null;
   announcement: QuestAnnouncement | null;
   cue: { seq: number; id: string } | null;
-  rejoinCodes: Record<string, PlayerId>;
   tvConnected: boolean;
   endedByHost: boolean;
   /** Identifies one game in this room for stats; a new one each time roles are dealt. */
@@ -91,8 +95,11 @@ export type QuestCommand =
   | { type: 'admin'; action: QuestAdmin };
 
 export type QuestAdmin =
+  /** In the lobby: out of the lobby. In a game: out of this game (the seat stays), back for the next one. */
   | { kind: 'kick'; player: PlayerId }
-  | { kind: 'rejoinCode'; player: PlayerId }
+  /** Out like a kick, and can't come back to the room until unbanned. */
+  | { kind: 'ban'; player: PlayerId }
+  | { kind: 'unban'; player: PlayerId }
   | { kind: 'transferHost'; player: PlayerId }
   | { kind: 'pause' }
   | { kind: 'resume' }
@@ -103,7 +110,6 @@ export type QuestAdmin =
   | { kind: 'rematch' };
 
 const HOST_GRACE_MS = 60_000;
-const ABSENT_AFTER_MS = 45_000;
 
 export function createQuestRoom(code: string, now: number, skin: QuestSkinId = 'polashi'): QuestRoom {
   return {
@@ -124,15 +130,17 @@ export function createQuestRoom(code: string, now: number, skin: QuestSkinId = '
     pausedRemaining: null,
     announcement: null,
     cue: null,
-    rejoinCodes: {},
     tvConnected: false,
     endedByHost: false,
   };
 }
 
 const nameOf = (room: QuestRoom, id: PlayerId) => room.members.find((m) => m.id === id)?.name ?? '?';
+/** Everyone the game waits for: not taken out, and dealt in (people who arrived mid-game watch). Offline counts. */
 const present = (room: QuestRoom) => room.members.filter((m) => !m.absent);
 const isPresent = (room: QuestRoom, id: PlayerId) => !room.members.find((m) => m.id === id)?.absent;
+/** Dealt a seat in the game being played (or anyone, before one is dealt). */
+const seated = (room: QuestRoom, id: PlayerId) => !room.setup || room.setup.roles[id] !== undefined;
 
 export const questRoomState = (room: QuestRoom): QuestState | null => (room.setup ? questState(room.setup, room.steps) : null);
 
@@ -158,30 +166,21 @@ export function questRoomWithPeople(people: RoomPeople, skin: QuestSkinId = 'pol
   return Object.assign(createQuestRoom(people.code, people.createdAt, skin), carried);
 }
 
+/** Joins the lobby; after the game has started, a newcomer watches it and is in the next one. */
 export function joinQuest(room: QuestRoom, name: string, env: Env): Member | string {
   const clean = name.trim().slice(0, 20);
   if (!clean) return 'Enter a name';
-  if (room.phase !== 'lobby') return 'This game has already started';
+  if (isBanned(room, { name: clean })) return BANNED_MESSAGE;
   if (room.members.some((m) => m.name.toLowerCase() === clean.toLowerCase())) return 'That name is taken';
   if (room.members.length >= MAX_QUEST_PLAYERS) return 'The room is full';
   const member: Member = { id: env.id(), name: clean, token: env.id(), connected: true, lastSeen: env.now, absent: false };
+  if (room.phase !== 'lobby') takeOut(member, 'watching');
   room.members.push(member);
   if (room.hostId === null) chooseHost(room, member, env.now);
   return member;
 }
 
-export function useQuestRejoinCode(room: QuestRoom, code: string, env: Env): Member | null {
-  const id = room.rejoinCodes[code.toUpperCase()];
-  const member = room.members.find((m) => m.id === id);
-  if (!member) return null;
-  delete room.rejoinCodes[code.toUpperCase()];
-  member.token = env.id();
-  member.absent = false;
-  member.connected = true;
-  if (hostIsBack(room, member)) announce(room, { kind: 'host', hostEvent: 'newHost', name: member.name });
-  return member;
-}
-
+/** A phone opened or closed. Being offline doesn't take anyone out of the game: it waits for them. */
 export function setQuestConnected(room: QuestRoom, playerId: PlayerId, connected: boolean, now: number) {
   const member = room.members.find((m) => m.id === playerId);
   if (!member) return;
@@ -191,8 +190,15 @@ export function setQuestConnected(room: QuestRoom, playerId: PlayerId, connected
     if (playerId === room.hostId) room.hostLostAt = now;
     return;
   }
-  member.absent = false;
+  // A player marked away by the old absence timer (before players were only ever taken out on purpose) is simply back.
+  if (member.absent && member.out === undefined) member.absent = false;
   if (hostIsBack(room, member)) announce(room, { kind: 'host', hostEvent: 'newHost', name: member.name });
+}
+
+/** Players the game is waiting on whose phones are offline, for the host's notification. */
+export function questOffline(room: QuestRoom) {
+  if (room.phase !== 'reveal' && room.phase !== 'game') return [];
+  return offlinePlayers(room, (m) => seated(room, m.id));
 }
 
 /* ---------- steps ---------- */
@@ -270,6 +276,9 @@ export function applyQuest(room: QuestRoom, playerId: PlayerId, cmd: QuestComman
   member.lastSeen = env.now;
   const isHost = room.hostId === playerId;
   const state = questRoomState(room);
+  // Someone out of this game (taken out, left, or watching) can't play in it, from any phone; they can still leave,
+  // and a host can still run the room.
+  if (member.absent && cmd.type !== 'leave' && !(cmd.type === 'admin' && isHost)) return "You're not in this game";
 
   switch (cmd.type) {
     case 'join':
@@ -278,10 +287,8 @@ export function applyQuest(room: QuestRoom, playerId: PlayerId, cmd: QuestComman
     case 'leave': {
       forgetOwner(room, playerId);
       if (room.phase === 'lobby') room.members = room.members.filter((m) => m.id !== playerId);
-      else {
-        member.absent = true;
-        member.connected = false;
-      }
+      // Out of this game: their seat stays, approving teams and playing Success.
+      else leaveGame(member, env);
       if (isHost) {
         const next = room.members.find((m) => m.id === cmd.successor && !m.absent) ?? room.members.find((m) => m.connected && !m.absent && m.id !== playerId);
         handOverHost(room, next, env.now);
@@ -372,6 +379,10 @@ export function applyQuest(room: QuestRoom, playerId: PlayerId, cmd: QuestComman
     case 'admin':
       if (!isHost) return 'Only the host can do that';
       return admin(room, cmd.action, env);
+
+    default:
+      // E.g. a phone still running an older version of the app.
+      return 'Not now';
   }
 }
 
@@ -379,19 +390,23 @@ function admin(room: QuestRoom, action: QuestAdmin, env: Env): string | null {
   const state = questRoomState(room);
   switch (action.kind) {
     case 'kick':
-      forgetOwner(room, action.player);
-      if (room.phase === 'lobby') room.members = room.members.filter((m) => m.id !== action.player);
+    case 'ban': {
+      const m = room.members.find((x) => x.id === action.player);
+      if (!m) return null;
+      if (m.id === room.hostId) return "You can't remove yourself";
+      forgetOwner(room, m.id);
+      if (action.kind === 'ban') banMember(room, m, env);
+      if (room.phase === 'lobby') room.members = room.members.filter((x) => x.id !== m.id);
       else {
-        const m = room.members.find((x) => x.id === action.player);
-        if (m) m.absent = true;
+        // Out of this game; their phone stays connected and watches. The seat stays: it approves and plays Success.
+        takeOut(m, action.kind === 'ban' ? 'banned' : 'kicked');
         afterPresenceChange(room, env);
       }
       return null;
-    case 'rejoinCode': {
-      for (const [code, id] of Object.entries(room.rejoinCodes)) if (id === action.player) delete room.rejoinCodes[code];
-      room.rejoinCodes[newRejoinCode(room.rejoinCodes)] = action.player;
-      return null;
     }
+    case 'unban':
+      unban(room, action.player);
+      return null;
     case 'transferHost': {
       const next = room.members.find((m) => m.id === action.player && !m.absent);
       if (!next) return null;
@@ -427,6 +442,10 @@ function admin(room: QuestRoom, action: QuestAdmin, env: Env): string | null {
       } else if (state.phase === 'spy') {
         const options = room.setup!.players.map((p) => p.id).filter((id) => !state.pastSpies.includes(id));
         if (options.length) commit(room, { kind: 'spy', target: options[Math.floor(env.random() * options.length)]! }, env);
+      } else if (state.phase === 'guess') {
+        // Nobody on the evil side is there to name Merlin (or they're stuck): the app guesses at random for them.
+        const good = room.setup!.players.map((p) => p.id).filter((id) => sideOf(room.setup!.roles[id]!) === 'good');
+        if (good.length) commit(room, { kind: 'guess', target: good[Math.floor(env.random() * good.length)]! }, env);
       }
       return null;
     case 'undo': {
@@ -451,8 +470,11 @@ function admin(room: QuestRoom, action: QuestAdmin, env: Env): string | null {
       room.steps = [];
       room.announcement = null;
       room.deadline = null;
-      room.members = room.members.filter((m) => !m.absent);
+      room.members = nextGameMembers(room);
+      if (room.hostId && !room.members.some((m) => m.id === room.hostId)) handOverHost(room, room.members.find((m) => m.connected), env.now);
       return null;
+    default:
+      return 'Not now';
   }
 }
 
@@ -488,25 +510,12 @@ export function questNextAlarm(room: QuestRoom): number | null {
   if (room.hostId && room.hostLostAt !== null && room.members.some((m) => m.connected && !m.absent && m.id !== room.hostId)) {
     times.push(room.hostLostAt + HOST_GRACE_MS);
   }
-  if (room.phase === 'reveal' || room.phase === 'game') {
-    for (const m of room.members) if (!m.connected && !m.absent) times.push(m.lastSeen + ABSENT_AFTER_MS);
-  }
   return times.length ? Math.min(...times) : null;
 }
 
 export function tickQuest(room: QuestRoom, env: Env) {
   const newHost = tickHost(room, env.now);
   if (newHost) announce(room, { kind: 'host', hostEvent: 'newHost', name: newHost.name });
-  if (room.phase === 'reveal' || room.phase === 'game') {
-    let changed = false;
-    for (const m of room.members) {
-      if (!m.connected && !m.absent && env.now >= m.lastSeen + ABSENT_AFTER_MS) {
-        m.absent = true;
-        changed = true;
-      }
-    }
-    if (changed) afterPresenceChange(room, env);
-  }
 }
 
 /* ---------- views ---------- */
@@ -518,11 +527,16 @@ export interface QuestRoomView {
   settings: QuestSettings;
   balance: QuestBalance | null;
   hostName: string | null;
-  players: { id: PlayerId; name: string; connected: boolean; absent: boolean; isHost: boolean; role?: QuestRole; card?: string }[];
+  /** The seats of the game being played (everyone, in the lobby). `absent`: out of this game, the seat stays. */
+  players: { id: PlayerId; name: string; connected: boolean; absent: boolean; out?: OutReason; isHost: boolean; role?: QuestRole; card?: string }[];
+  /** People in the room who aren't in this game because they arrived after it started. */
+  watchers: { id: PlayerId; name: string; connected: boolean }[];
   you: {
     id: PlayerId;
     name: string;
     isHost: boolean;
+    /** Set when you're out of this game: you watch, with nothing private, and you're in the next one. */
+    out: OutReason | null;
     role?: QuestRole;
     card?: string;
     side?: Side;
@@ -553,7 +567,6 @@ export interface QuestRoomView {
   paused: boolean;
   announcement: QuestAnnouncement | null;
   cue: QuestRoom['cue'];
-  host: { absent: { id: PlayerId; name: string }[]; rejoinCodes: { code: string; name: string }[] } | null;
   tvConnected: boolean;
 }
 
@@ -561,12 +574,25 @@ export function viewQuest(room: QuestRoom, viewer: PlayerId | 'tv'): QuestRoomVi
   const setup = room.setup;
   const state = questRoomState(room);
   const over = room.phase === 'over';
-  const me = viewer === 'tv' ? undefined : room.members.find((m) => m.id === viewer);
-  const n = room.members.length;
+  const found = viewer === 'tv' ? undefined : room.members.find((m) => m.id === viewer);
+  // Someone out of this game sees it as a watcher does: nothing private, nothing to do.
+  const me = found && !found.absent ? found : undefined;
+  const n = setup ? setup.players.length : room.members.length;
   const anonymous = !!setup?.rules.anonymousVotes;
 
   let you: QuestRoomView['you'] = null;
-  if (me) {
+  if (found && !me) {
+    you = {
+      id: found.id,
+      name: found.name,
+      isHost: room.hostId === found.id,
+      out: found.out ?? 'watching',
+      knows: { kind: 'none', players: [] },
+      seenRole: true,
+      canGuess: false,
+      spyResults: [],
+    };
+  } else if (me) {
     const role = setup?.roles[me.id];
     const k = setup && role ? knowledgeOf(setup, me.id) : { kind: 'none' as const };
     const evilGuessing = state?.phase === 'guess' && role && sideOf(role) === 'evil';
@@ -575,13 +601,14 @@ export function viewQuest(room: QuestRoom, viewer: PlayerId | 'tv'): QuestRoomVi
       id: me.id,
       name: me.name,
       isHost: room.hostId === me.id,
+      out: null,
       role,
       card: setup?.cards[me.id],
       side: role ? sideOf(role) : undefined,
       knows: {
         kind: evilGuessing ? 'team' : k.kind,
         players: (evilGuessing
-          ? room.members.filter((m) => m.id !== me.id && sideOf(setup!.roles[m.id]!) === 'evil').map((m) => m.id)
+          ? room.members.filter((m) => m.id !== me.id && setup!.roles[m.id] && sideOf(setup!.roles[m.id]!) === 'evil').map((m) => m.id)
           : k.kind === 'none' ? [] : k.players
         ).map((id) => ({
           name: nameOf(room, id),
@@ -625,15 +652,17 @@ export function viewQuest(room: QuestRoom, viewer: PlayerId | 'tv'): QuestRoomVi
     settings: room.settings,
     balance: room.phase === 'lobby' && n >= MIN_QUEST_PLAYERS ? questBalance(room.settings.rules, n) : null,
     hostName: room.hostId ? nameOf(room, room.hostId) : null,
-    players: room.members.map((m) => ({
+    players: room.members.filter((m) => seated(room, m.id)).map((m) => ({
       id: m.id,
       name: m.name,
       connected: m.connected,
       absent: m.absent,
+      out: m.out,
       isHost: room.hostId === m.id,
       role: over && setup ? setup.roles[m.id] : undefined,
       card: over && setup ? setup.cards[m.id] : undefined,
     })),
+    watchers: room.members.filter((m) => !seated(room, m.id)).map((m) => ({ id: m.id, name: m.name, connected: m.connected })),
     you,
     board,
     outcome: over
@@ -643,13 +672,6 @@ export function viewQuest(room: QuestRoom, viewer: PlayerId | 'tv'): QuestRoomVi
     paused: room.pausedRemaining !== null,
     announcement: room.announcement,
     cue: room.cue,
-    host:
-      me && room.hostId === me.id
-        ? {
-            absent: room.members.filter((m) => m.absent).map((m) => ({ id: m.id, name: m.name })),
-            rejoinCodes: Object.entries(room.rejoinCodes).map(([code, id]) => ({ code, name: nameOf(room, id) })),
-          }
-        : null,
     tvConnected: room.tvConnected,
   };
 }

@@ -1,3 +1,4 @@
+import { RoomNotices } from './components/RoomControls';
 import { useEffect, useState } from 'react';
 import { newGame, type Game, type PresetId, type RoleCounts, type RoleId, type RuleChoices } from '@sus/engine';
 import { Sky } from './components/ui';
@@ -121,12 +122,24 @@ function RoomGate({ code, tv }: { code: string; tv: boolean }) {
     );
   }
   if (game === undefined) return null;
-  if (game === 'quest') return tv ? <QuestTv code={code} /> : <QuestPlay code={code} />;
-  if (game === 'words') return tv ? <WordsTv code={code} /> : <WordsPlay code={code} />;
-  if (game === 'grid') return tv ? <GridTv code={code} /> : <GridPlay code={code} />;
-  if (game === 'mafia' || game === null) return tv ? <Tv code={code} /> : <Play code={code} />;
+  if (tv) {
+    if (game === 'quest') return <QuestTv code={code} />;
+    if (game === 'words') return <WordsTv code={code} />;
+    if (game === 'grid') return <GridTv code={code} />;
+    if (game === 'mafia' || game === null) return <Tv code={code} />;
+    // A game this version of the app doesn't know yet (it was added since this copy was loaded): ask for a reload.
+    return <UpdateNotice />;
+  }
+  const screen =
+    game === 'quest' ? <QuestPlay code={code} /> : game === 'words' ? <WordsPlay code={code} /> : game === 'grid' ? <GridPlay code={code} /> : game === 'mafia' || game === null ? <Play code={code} /> : null;
   // A game this version of the app doesn't know yet (it was added since this copy was loaded): ask for a reload.
-  return <UpdateNotice />;
+  if (!screen) return <UpdateNotice />;
+  return (
+    <>
+      {screen}
+      <RoomNotices />
+    </>
+  );
 }
 
 function LocalApp() {

@@ -9,10 +9,6 @@ export interface WordsUi {
   game: string;
   join: string;
   yourName: string;
-  rejoinCode: string;
-  rejoinHint: string;
-  useRejoinCode: string;
-  joinNew: string;
   roomMissing: (code: string) => string;
   home: string;
   quotaTitle: string;
@@ -97,8 +93,6 @@ export interface WordsUi {
   skip: Record<'reveal' | 'clues' | 'discuss' | 'vote' | 'guess', string>;
   remove: string;
   makeHost: string;
-  leave: string;
-  away: string;
   cues: Record<string, string>;
 }
 
@@ -109,10 +103,6 @@ const en: WordsUi = {
   game: gameName('words', 'en'),
   join: 'Join',
   yourName: 'Your name',
-  rejoinCode: 'Rejoin code',
-  rejoinHint: 'Enter it on the new phone under "Use a rejoin code".',
-  useRejoinCode: 'Already in this game? Use a rejoin code',
-  joinNew: 'Join as a new player',
   roomMissing: (code) => `Room ${code} not found`,
   home: 'Home',
   quotaTitle: 'Phone games are paused',
@@ -203,8 +193,6 @@ const en: WordsUi = {
   },
   remove: 'Remove',
   makeHost: 'Make host',
-  leave: 'Leave room',
-  away: 'away',
   cues: {
     reveal: 'Look at your word.',
     clues: 'Time for clues. One word each.',
@@ -224,10 +212,6 @@ const bn: WordsUi = {
   game: gameName('words', 'bn'),
   join: bnQuest.join,
   yourName: bnQuest.yourName,
-  rejoinCode: bnQuest.rejoinCode,
-  rejoinHint: bnQuest.rejoinHint,
-  useRejoinCode: bnQuest.useRejoinCode,
-  joinNew: bnQuest.joinNew,
   roomMissing: bnQuest.roomMissing,
   home: bnQuest.home,
   quotaTitle: bnQuest.quotaTitle,
@@ -318,8 +302,6 @@ const bn: WordsUi = {
   },
   remove: 'বাদ দিন',
   makeHost: 'হোস্ট করুন',
-  leave: bnQuest.leave,
-  away: 'অনুপস্থিত',
   cues: {
     reveal: 'নিজের শব্দটা দেখে নিন।',
     clues: 'এবার সূত্র বলার পালা। একেকজন একটা করে শব্দ।',
