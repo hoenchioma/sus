@@ -15,7 +15,7 @@ import {
 import { knowledgeOf } from './knowledge';
 import { sideOf, type QuestRole, type Side } from './roles';
 import { type QuestPresetId, type QuestRuleChoices } from './rules';
-import { failsNeeded, MAX_QUEST_PLAYERS, MIN_QUEST_PLAYERS, tableFor, teamsFor, validTeams, type CustomTeams } from './tables';
+import { failsNeeded, MAX_QUEST_PLAYERS, MIN_QUEST_PLAYERS, setupTeams, tableFor, validTeams, type CustomTeams } from './tables';
 
 export interface QuestSettings {
   rules: QuestRuleChoices;
@@ -69,6 +69,8 @@ export interface QuestRoom {
   pendingPlays: Record<PlayerId, 'success' | 'betray'>;
   deadline: number | null;
   pausedRemaining: number | null;
+  /** The host paused the game: nobody can propose, vote or play until they resume (the timer, if any, stops too). */
+  paused?: boolean;
   announcement: QuestAnnouncement | null;
   cue: { seq: number; id: string } | null;
   tvConnected: boolean;
@@ -84,7 +86,8 @@ export type QuestCommand =
   | { type: 'join'; name: string }
   | { type: 'leave'; successor?: PlayerId }
   | { type: 'configure'; settings: Partial<QuestSettings> }
-  | { type: 'seat'; player: PlayerId; by: -1 | 1 }
+  /** Moves a player `by` seats along (negative is up), shifting the others: the ↑↓ buttons and dragging. */
+  | { type: 'seat'; player: PlayerId; by: number }
   | { type: 'start' }
   | { type: 'seenRole' }
   | { type: 'propose'; team: PlayerId[] }
@@ -152,9 +155,15 @@ function cue(room: QuestRoom, id: string) {
   room.cue = { seq: (room.cue?.seq ?? 0) + 1, id };
 }
 
+/** Paused by the host; a room saved before the flag existed was paused when its timer was. */
+const isPaused = (room: QuestRoom) => room.paused ?? room.pausedRemaining !== null;
+
 function startTimer(room: QuestRoom, now: number) {
-  room.deadline = room.settings.discussionSeconds ? now + room.settings.discussionSeconds * 1000 : null;
-  room.pausedRemaining = null;
+  const ms = room.settings.discussionSeconds * 1000;
+  // While paused (the host may still skip or undo), the new timer waits, full, for the resume.
+  const paused = isPaused(room);
+  room.deadline = ms && !paused ? now + ms : null;
+  room.pausedRemaining = ms && paused ? ms : null;
 }
 
 /* ---------- joining ---------- */
@@ -279,6 +288,7 @@ export function applyQuest(room: QuestRoom, playerId: PlayerId, cmd: QuestComman
   // Someone out of this game (taken out, left, or watching) can't play in it, from any phone; they can still leave,
   // and a host can still run the room.
   if (member.absent && cmd.type !== 'leave' && !(cmd.type === 'admin' && isHost)) return "You're not in this game";
+  if (isPaused(room) && room.phase === 'game' && ['propose', 'vote', 'play', 'spy', 'guess'].includes(cmd.type)) return 'The host has paused the game';
 
   switch (cmd.type) {
     case 'join':
@@ -308,9 +318,10 @@ export function applyQuest(room: QuestRoom, playerId: PlayerId, cmd: QuestComman
     case 'seat': {
       if (!isHost || room.phase !== 'lobby') return 'Only the host can change seats in the lobby';
       const i = room.members.findIndex((m) => m.id === cmd.player);
-      const j = i + cmd.by;
-      if (i < 0 || j < 0 || j >= room.members.length) return null;
-      [room.members[i], room.members[j]] = [room.members[j]!, room.members[i]!];
+      if (i < 0 || !Number.isInteger(cmd.by)) return null;
+      const j = Math.max(0, Math.min(room.members.length - 1, i + cmd.by));
+      const [moved] = room.members.splice(i, 1);
+      room.members.splice(j, 0, moved!);
       return null;
     }
 
@@ -415,19 +426,24 @@ function admin(room: QuestRoom, action: QuestAdmin, env: Env): string | null {
       return null;
     }
     case 'pause':
+      if (room.phase !== 'game') return null;
+      room.paused = true;
       if (room.deadline) {
         room.pausedRemaining = Math.max(0, room.deadline - env.now);
         room.deadline = null;
       }
       return null;
     case 'resume':
+      room.paused = false;
       if (room.pausedRemaining !== null) {
         room.deadline = env.now + room.pausedRemaining;
         room.pausedRemaining = null;
       }
+      afterPresenceChange(room, env);
       return null;
     case 'extend':
       if (room.deadline) room.deadline += 30_000;
+      else if (room.pausedRemaining !== null) room.pausedRemaining += 30_000;
       return null;
     case 'skip':
       if (room.phase === 'reveal') return startGame(room, env);
@@ -436,7 +452,7 @@ function admin(room: QuestRoom, action: QuestAdmin, env: Env): string | null {
       else if (state.phase === 'chapter') tryFinishChapter(room, env, true);
       else if (state.phase === 'propose') {
         // The Commander is stuck or away: the app proposes a random team for them.
-        const size = teamsFor(room.setup!.players.length, room.setup!.teams)[state.chapter - 1]!;
+        const size = setupTeams(room.setup!)[state.chapter - 1]!;
         const team = shuffleIds(room.setup!.players.map((p) => p.id), env.random).slice(0, size);
         commit(room, { kind: 'propose', team }, env);
       } else if (state.phase === 'spy') {
@@ -489,6 +505,7 @@ function shuffleIds(ids: PlayerId[], random: () => number) {
 
 function startGame(room: QuestRoom, env: Env) {
   room.phase = 'game';
+  room.paused = false;
   cue(room, 'newCommander');
   startTimer(room, env.now);
   return null;
@@ -496,7 +513,7 @@ function startGame(room: QuestRoom, env: Env) {
 
 function afterPresenceChange(room: QuestRoom, env: Env) {
   if (room.phase === 'reveal' && present(room).every((m) => room.revealed.includes(m.id))) startGame(room, env);
-  if (room.phase !== 'game') return;
+  if (room.phase !== 'game' || isPaused(room)) return;
   const state = questRoomState(room)!;
   if (state.phase === 'vote') tryFinishVote(room, env);
   if (state.phase === 'chapter') tryFinishChapter(room, env);
@@ -561,6 +578,8 @@ export interface QuestRoomView {
     votesIn: number;
     playsIn: number;
     lastVote: QuestState['votes'][number] | null;
+    /** Every team vote so far, oldest first; with secret votes, only the counts until the game is over. */
+    history: { chapter: number; commander: string; team: string[]; approved: boolean; yes: number; no: number; votes: { name: string; approve: boolean }[] | null }[];
   } | null;
   outcome: { winner: Side | null; reason: QuestState['reason']; guess: string | null; endedByHost: boolean } | null;
   deadline: number | null;
@@ -628,7 +647,7 @@ export function viewQuest(room: QuestRoom, viewer: PlayerId | 'tv'): QuestRoomVi
     state && setup
       ? {
           chapter: state.chapter,
-          teams: teamsFor(n, setup.teams),
+          teams: setupTeams(setup),
           doubleFail: [1, 2, 3, 4, 5].map((c) => failsNeeded(n, c) === 2),
           results: state.results.map((r) => ({ winner: r.winner, betrayals: r.betrayals })),
           rejections: state.rejections,
@@ -642,6 +661,18 @@ export function viewQuest(room: QuestRoom, viewer: PlayerId | 'tv'): QuestRoomVi
           lastVote: state.votes.at(-1)
             ? { ...state.votes.at(-1)!, votes: anonymous && !over ? {} : state.votes.at(-1)!.votes }
             : null,
+          history: state.votes.map((v) => {
+            const ballots = Object.values(v.votes);
+            return {
+              chapter: v.chapter,
+              commander: nameOf(room, v.commander),
+              team: v.team.map((id) => nameOf(room, id)),
+              approved: v.approved,
+              yes: ballots.filter(Boolean).length,
+              no: ballots.filter((x) => !x).length,
+              votes: anonymous && !over ? null : setup!.players.map((p) => ({ name: p.name, approve: v.votes[p.id]! })),
+            };
+          }),
         }
       : null;
 
@@ -669,7 +700,7 @@ export function viewQuest(room: QuestRoom, viewer: PlayerId | 'tv'): QuestRoomVi
       ? { winner: state?.winner ?? null, reason: state?.reason ?? null, guess: state?.guess ? nameOf(room, state.guess) : null, endedByHost: room.endedByHost }
       : null,
     deadline: room.deadline,
-    paused: room.pausedRemaining !== null,
+    paused: room.phase === 'game' && isPaused(room),
     announcement: room.announcement,
     cue: room.cue,
     tvConnected: room.tvConnected,
