@@ -562,14 +562,6 @@ function Board({ view, text, send }: { view: View; text: GridText; send: Send })
   const [showKey, setShowKey] = useState(true);
   const [hostPick, setHostPick] = useState(false);
   const [pending, setPending] = useState<Pending>(null);
-  // A confirm waiting for a word that has since been revealed, or from a turn or board that has moved on, goes away;
-  // another word revealed meanwhile doesn't touch it (that update can land just as the host taps).
-  const pendingCard = pending && pending.kind !== 'end' ? pending.card : null;
-  const pendingGone = pendingCard !== null && !!b.cards[pendingCard]?.revealed;
-  useEffect(() => setPending(null), [b.turn, b.number]);
-  useEffect(() => {
-    if (pendingGone) setPending(null);
-  }, [pendingGone]);
 
   const vote = view.settings.mode === 'vote';
   const leading = you.leader !== null;
@@ -578,6 +570,15 @@ function Board({ view, text, send }: { view: View; text: GridText; send: Send })
   const myVote = you.vote;
   // The vote that would reveal a word asks first, like the host's tap: it can't be taken back.
   const decides = (card: number) => b.votes.filter((v) => v.choice === card && v.voter !== you.id).length + 1 >= b.needed;
+  // A confirm waiting for a word that has since been revealed, or from a turn or board that has moved on, goes away;
+  // another word revealed meanwhile doesn't touch the host's (that update can land just as they tap). A guesser's
+  // confirm promises their vote reveals the word, so it goes once that's no longer true (a reveal clears every vote).
+  const pendingGone =
+    pending !== null && pending.kind !== 'end' && (!!b.cards[pending.card]?.revealed || (pending.kind === 'vote' && !decides(pending.card)));
+  useEffect(() => setPending(null), [b.turn, b.number]);
+  useEffect(() => {
+    if (pendingGone) setPending(null);
+  }, [pendingGone]);
   const onPick = hostReveals
     ? (card: number) => setPending({ kind: 'reveal', card })
     : you.canVote
