@@ -1,9 +1,12 @@
 // A murder mystery evening on bot-driven phones plus a TV. Six phones join and the host picks the first story that
 // fits six players exactly (min ≤ 6 ≤ max), re-rolls and swaps the casting, and starts. Everyone reads their sheet
 // (exactly one phone holds the killer's truth) and is ready; the intro and three acts follow, with the host switching to
-// reading the script for act 2. One phone reloads in act 1; another is away from act 1 until act 3 and must find
-// everything that arrived meanwhile; a seventh phone arrives in act 2 and plays a detective. Then the secret
-// accusation, the honest report, the stepped reveal and the scores, which must follow the scoring rules.
+// reading the script for act 2. One phone reloads in act 1; another is away from act 1 until act 3 (the host is told
+// it's offline, it keeps its character) and must find everything that arrived meanwhile; a seventh phone arrives in
+// act 2 and plays a detective. In act 3 the host kicks a character from the host menu (their phone stays, out of the
+// story, with nothing private; the character goes unplayed) and the detective leaves, then comes back by name from the
+// same phone to watch. Then the secret accusation, the honest report, the stepped reveal and the scores, which must
+// follow the scoring rules (nobody out of the story is scored, or counted).
 //
 // Throughout, every view any phone or the TV receives is checked: no phone gets another character's private material
 // (sheet, secrets, goals, what they know, inbox), the TV gets none, and nobody learns who accused whom. Each act's items
@@ -22,7 +25,10 @@ function track(p) {
     ws.on('framereceived', (f) => {
       try {
         const msg = JSON.parse(f.payload);
-        if (msg.type === 'view') p.views.push(msg.view);
+        if (msg.type === 'view') {
+          p.views.push(msg.view);
+          p.options = msg.options;
+        }
       } catch {
         // Not JSON: nothing to record.
       }
@@ -240,14 +246,23 @@ export async function play(browser, base, artifacts) {
     const seenActs = (p) => new Set(p.views.flatMap((v) => (v.you?.inbox ?? []).map((i) => i.act)));
     const away = players[4];
     const late = { name: NAMES[6] };
+    let kicked = null;
+    let rerouted = '0 of 0';
+    /** Still in the story: not kicked, not left. */
+    const inStory = (p) => p !== kicked && p !== late;
     const deliveredPerAct = [0, 0, 0, 0];
 
     for (const act of [1, 2, 3]) {
       for (const p of players) if (p !== away && seenActs(p).has(act)) throw new Error(`${p.name} got act ${act} items before it began`);
       if (act === 2) {
-        // A phone goes away from act 1 to act 3: everything sent meanwhile must be waiting when it's back.
+        // A phone goes away from act 1 to act 3: everything sent meanwhile must be waiting when it's back. The host is
+        // told it's offline; it stays in the story.
         away.before = (last(away).you.inbox ?? []).length;
         await away.page.close();
+        await waitFor(() => host.options?.offline?.some((o) => o.name === away.name), "the host's offline notice");
+        if (players.some((p) => p !== host && p !== away && p.options?.offline)) throw new Error("a player who isn't host sees the offline notice");
+        await host.page.getByText(`📵 ${away.name} is offline`).waitFor();
+        await host.page.getByRole('button', { name: 'Keep waiting' }).click();
       }
       await next(`act:${act}`);
       const live = players.filter((p) => p !== away || act === 1);
@@ -307,14 +322,57 @@ export async function play(browser, base, artifacts) {
         await tabButton(host.page, 'Me').click();
       }
       if (act === 3) {
+        if (last(host).players.find((p) => p.name === away.name)?.absent) throw new Error('an offline player was taken out');
         await reopen(away, base, code, errors);
         await waitFor(() => last(away)?.you?.sheet?.id === away.character, `${away.name} to come back`);
+        await waitFor(() => !host.options?.offline?.length, 'the offline notice to go');
         const inbox = last(away).you.inbox;
         const later = inbox.filter((i) => i.act >= 2);
         // Every character gets new private material in at least two of the three acts, so some came while away.
         if (!later.length) throw new Error(`${away.name} came back to nothing from acts 2 and 3`);
         if (inbox.length < away.before + later.length) throw new Error(`${away.name} lost items while away`);
         await readInbox(away);
+
+        // The host kicks a character from the host menu: their phone stays, out of the story, with nothing private.
+        kicked = [players[5], players[3], players[2]].find((p) => p !== killer);
+        const kickedName = last(kicked).you.sheet.name;
+        const theirs = last(kicked).you.inbox.filter((i) => i.kind === 'clue').map((i) => i.text);
+        await host.page.getByRole('button', { name: 'Menu' }).click();
+        await host.page.getByRole('button', { name: '🚪 Leave' }).waitFor();
+        await shot(host.page, 'phone-host-menu-top');
+        const row =host.page.locator('li', { hasText: kicked.name }).filter({ has: host.page.getByRole('button', { name: 'Kick' }) });
+        await row.scrollIntoViewIfNeeded();
+        await shot(host.page, 'phone-host-menu');
+        await row.getByRole('button', { name: 'Kick' }).click();
+        const dialog = host.page.getByRole('alertdialog');
+        await dialog.getByText('Their character goes unplayed').waitFor();
+        await shot(host.page, 'phone-kick-confirm');
+        await dialog.getByRole('button', { name: 'Kick' }).click();
+        await host.page.getByRole('button', { name: 'Close' }).click({ position: { x: 20, y: 20 } });
+        await kicked.page.getByText('The host took you out of this game').waitFor();
+        const out = last(kicked);
+        if (out.you.out !== 'kicked' || out.you.sheet || out.you.inbox.length || out.you.part !== 'none') throw new Error(`the kicked phone still has ${JSON.stringify(out.you).slice(0, 200)}`);
+        if (await visible(tabButton(kicked.page, 'Inbox'))) throw new Error('the kicked phone has an inbox tab');
+        await shot(kicked.page, 'phone-kicked');
+        await tabButton(kicked.page, 'Cast').click();
+        await kicked.page.getByText(kickedName).first().waitFor();
+        if (last(tv).cast.find((c) => c.name === kickedName)?.player !== null) throw new Error('the kicked character is still played');
+        // The clues the character had went on: to a fallback's inbox, or (a key clue) to the board.
+        const holders = () => [...players.filter((p) => p !== kicked).flatMap((p) => last(p).you.inbox.map((i) => i.text)), ...last(tv).evidence.map((e) => e.text)];
+        rerouted = `${theirs.filter((t) => holders().includes(t)).length} of ${theirs.length}`;
+        if (await visible(kicked.page.getByRole('button', { name: "I'm ready" }))) throw new Error('the kicked phone can still act');
+
+        // The detective leaves: the confirmation says what it means, and back by name from the same phone, they watch.
+        await late.page.getByRole('button', { name: 'Menu' }).click();
+        await late.page.getByRole('button', { name: '🚪 Leave' }).click();
+        await late.page.getByRole('alertdialog').getByText('your character goes unplayed, and its clues go to others').waitFor();
+        await late.page.getByRole('alertdialog').getByRole('button', { name: 'Leave' }).click();
+        await late.page.waitForURL((u) => !u.pathname.startsWith('/play'));
+        await late.page.goto(`${base}/play/${code}`);
+        await late.page.getByPlaceholder('Your name').fill(late.name);
+        await late.page.getByRole('button', { name: 'Join', exact: true }).click();
+        await late.page.getByText('You left this game').waitFor();
+        if (last(late).you.out !== 'left' || last(late).you.part !== 'none') throw new Error(`the detective came back as ${JSON.stringify(last(late).you).slice(0, 200)}`);
       }
     }
     if (deliveredPerAct.slice(1).some((n) => n === 0)) throw new Error(`no private items in some act: ${deliveredPerAct.join(', ')}`);
@@ -324,7 +382,7 @@ export async function play(browser, base, artifacts) {
     const owned = (s) => players.filter((p) => privates.get(p).includes(s));
     for (const p of players) {
       let text = '';
-      for (const t of ['Me', 'Inbox', 'Evidence', 'Cast']) {
+      for (const t of inStory(p) ? ['Me', 'Inbox', 'Evidence', 'Cast'] : ['Evidence', 'Cast']) {
         await tabButton(p.page, t).click();
         const closed = p.page.locator('section > button[aria-expanded="false"]');
         while (t === 'Me' && (await closed.count())) await closed.first().click();
@@ -334,7 +392,7 @@ export async function play(browser, base, artifacts) {
         if (q === p) continue;
         for (const s of list) if (!owned(s).includes(p) && text.includes(s)) throw new Error(`${p.name}'s phone shows ${q.name}'s "${s.slice(0, 50)}"`);
       }
-      await tabButton(p.page, 'Me').click();
+      if (inStory(p)) await tabButton(p.page, 'Me').click();
     }
 
     /* ---------- accusation ---------- */
@@ -343,6 +401,10 @@ export async function play(browser, base, artifacts) {
     const killerChar = killer.character;
     const accusedBy = new Map();
     for (const p of players) {
+      if (!inStory(p)) {
+        await p.page.getByText('Everyone is choosing in secret').waitFor();
+        continue;
+      }
       await p.page.getByText(/^Who killed/).waitFor();
       const card = p.page.locator('div.rounded-card', { has: p.page.getByText(/^Who killed/) });
       const choices = card.locator('button[aria-pressed]');
@@ -358,13 +420,14 @@ export async function play(browser, base, artifacts) {
       accusedBy.set(p, chosen);
       if (p === players[1]) await shot(p.page, 'phone-accusation');
     }
-    await waitFor(() => last(tv).progress.accused === players.length, `the TV to count ${players.length} accusations`);
+    const playing = players.filter(inStory);
+    await waitFor(() => last(tv).progress.accused === playing.length && last(tv).progress.of === playing.length, `the TV to count ${playing.length} accusations`);
     await shot(tv.page, 'tv-accusation');
 
     /* ---------- report ---------- */
     await next('report');
     for (const p of players) {
-      if (p === late) {
+      if (!inStory(p)) {
         await p.page.getByText('The characters are adding up their points').waitFor();
         continue;
       }
@@ -375,7 +438,7 @@ export async function play(browser, base, artifacts) {
       await p.page.getByRole('button', { name: 'Done' }).click();
       await waitFor(() => last(p).you.report?.done, `${p.name}'s report`);
     }
-    await waitFor(() => last(tv).progress.reported === 6, 'every report');
+    await waitFor(() => last(tv).progress.reported === 5 && last(tv).progress.characters === 5, 'every report');
 
     /* ---------- reveal ---------- */
     await next('reveal:0');
@@ -401,11 +464,11 @@ export async function play(browser, base, artifacts) {
     /* ---------- scores ---------- */
     await next('scores');
     await waitFor(() => players.every((p) => last(p)?.phase === 'scores'), 'the scores');
-    const others = players.filter((p) => p !== killer && accusedBy.has(p));
+    const others = playing.filter((p) => p !== killer && accusedBy.has(p));
     const onKiller = others.filter((p) => accusedBy.get(p) === killerChar).length;
     const escaped = onKiller * 2 < others.length || others.length === 0;
     const expected = new Map();
-    for (const p of players) {
+    for (const p of playing) {
       const v = last(p);
       const sheet = p.views.findLast((x) => x.you?.sheet)?.you.sheet;
       const report = v.you.report;
@@ -423,9 +486,9 @@ export async function play(browser, base, artifacts) {
         return { label: spans[0]?.textContent ?? '', total: Number(spans[1]?.textContent ?? NaN) };
       }),
     );
-    if (rows.length !== players.length) throw new Error(`the scoreboard has ${rows.length} rows for ${players.length} players`);
+    if (rows.length !== playing.length) throw new Error(`the scoreboard has ${rows.length} rows for ${playing.length} players`);
     for (const row of rows) {
-      const name = NAMES.find((n) => row.label.replace(/^★ /, '').startsWith(`${n} ·`));
+      const name = playing.map((p) => p.name).find((n) => row.label.replace(/^★ /, '').startsWith(`${n} ·`));
       if (!name) throw new Error(`unknown scoreboard row ${row.label}`);
       if (expected.get(name) !== row.total) throw new Error(`${name} scored ${row.total}, expected ${expected.get(name)}`);
     }
@@ -467,7 +530,7 @@ export async function play(browser, base, artifacts) {
     // Every view a phone or the TV got was sane, and nothing crashed.
     if (errors.length) throw new Error(`page errors: ${errors.slice(0, 3).join(' | ')}`);
     const counted = players.reduce((n, p) => n + p.views.length, 0) + tv.views.length;
-    return `${story.title}: ${players.length} phones, ${deliveredPerAct.slice(1).join('/')} private items in acts 1/2/3, ${onKiller} of ${others.length} named the killer${escaped ? ' (got away)' : ''}; ${counted} views checked for leaks`;
+    return `${story.title}: ${players.length} phones, ${deliveredPerAct.slice(1).join('/')} private items in acts 1/2/3, ${onKiller} of ${others.length} named the killer${escaped ? ' (got away)' : ''}; offline player waited for, a kick (${rerouted} of its clues handed on) and a leave; ${counted} views checked for leaks`;
   } catch (error) {
     await saveScreens(artifacts, all().map((p) => p.page));
     throw error;

@@ -5,6 +5,18 @@ import { Button, Card, Chip, HoldButton, Screen, Sheet } from '../../components/
 import { speakPassage, stopSpeaking, unlockAudio } from '../../lib/audio';
 import { formatClock, useRoom } from '../../lib/room';
 import { QuotaNotice, StorageBanner } from '../../components/Quota';
+import {
+  BannedScreen,
+  HostRoomControls,
+  JoinNameHint,
+  LeaveButton,
+  OutOfGame,
+  PeopleControls,
+  ShareRoomLink,
+  usePeopleActions,
+  type Moment,
+  type Stage,
+} from '../../components/RoomControls';
 import { CONNECT_TV_EN, ConnectTv } from '../../components/ConnectTv';
 import { GamePicker } from '../../components/GamePicker';
 import { FullscreenButton } from '../../components/FullscreenButton';
@@ -65,7 +77,8 @@ export function MysteryPlay({ code }: { code: string }) {
       />
     );
   }
-  if (status === 'needJoin') return <Join code={code} onJoin={room.join} onRejoin={room.rejoin} error={room.error} />;
+  if (status === 'banned') return <BannedScreen />;
+  if (status === 'needJoin') return <Join code={code} onJoin={room.join} error={room.error} />;
   if (!view?.you) {
     return (
       <Screen className="items-center justify-center">
@@ -94,9 +107,8 @@ export function MysteryPlay({ code }: { code: string }) {
   );
 }
 
-function Join({ code, onJoin, onRejoin, error }: { code: string; onJoin: (n: string) => void; onRejoin: (c: string) => void; error: string | null }) {
+function Join({ code, onJoin, error }: { code: string; onJoin: (n: string) => void; error: string | null }) {
   const [name, setName] = useState('');
-  const [rejoin, setRejoin] = useState(false);
   return (
     <Screen className="justify-center">
       <div className="text-center animate-rise">
@@ -108,23 +120,21 @@ function Join({ code, onJoin, onRejoin, error }: { code: string; onJoin: (n: str
         className="mt-8 flex flex-col gap-3"
         onSubmit={(e) => {
           e.preventDefault();
-          if (name.trim()) (rejoin ? onRejoin : onJoin)(name.trim());
+          if (name.trim()) onJoin(name.trim());
         }}
       >
         <input
           autoFocus
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder={rejoin ? 'Rejoin code' : 'Your name'}
+          placeholder="Your name"
           maxLength={20}
           className="min-h-14 rounded-2xl bg-night-700 px-5 text-lg font-bold text-ink outline-none ring-1 ring-white/10 placeholder:text-haze focus:ring-sky"
         />
         <Button type="submit" className="h-14 text-lg" disabled={!name.trim()}>
           Join
         </Button>
-        <button type="button" className="text-sm font-bold text-sky" onClick={() => setRejoin(!rejoin)}>
-          {rejoin ? 'Join as someone new' : 'I have a rejoin code'}
-        </button>
+        <JoinNameHint />
         {error && <p className="text-center font-bold text-mafia">{error}</p>}
       </form>
     </Screen>
@@ -167,15 +177,32 @@ function Header({ view, send, sound, setSound, hostReads }: { view: View; send: 
   );
 }
 
+/**
+ * Where a leave or a kick happens. The story is told once the reveal begins: from then on, as after the scores, leaving
+ * or a ban only takes someone out of the room's next story (there is no Kick, as in the other games once they're over).
+ */
+const momentOf = (view: View): Moment =>
+  view.phase === 'lobby' ? 'lobby' : view.you?.out ? 'out' : view.phase === 'reveal' || view.phase === 'scores' ? 'over' : 'playing';
+const stageOfRoom = (view: View): Stage => (view.phase === 'lobby' ? 'lobby' : view.phase === 'reveal' || view.phase === 'scores' ? 'over' : 'game');
+
 function Menu({ open, onClose, view, send }: { open: boolean; onClose: () => void; view: View; send: Send }) {
   const you = view.you!;
   const admin: Admin = (action) => send({ type: 'admin', action });
   const others = view.players.filter((p) => p.id !== you.id && !p.absent);
-  const away = view.players.filter((p) => p.absent);
   const [successor, setSuccessor] = useState<string | null>(null);
   return (
     <Sheet open={open} onClose={onClose} title={you.isHost ? 'Host' : '☰'}>
       <div className="flex flex-col gap-2">
+        <LeaveButton
+          code={view.code}
+          game="mystery"
+          moment={momentOf(view)}
+          isHost={you.isHost}
+          others={others}
+          onLeave={(next) => send({ type: 'leave', successor: next })}
+          className="mb-3"
+        />
+        {you.isHost && <HostRoomControls code={view.code} />}
         {you.isHost && view.phase === 'lobby' && (
           <p className="text-sm text-mist">
             TV: <span className="font-bold text-ink">{location.host}/tv/{view.code}</span>
@@ -194,42 +221,9 @@ function Menu({ open, onClose, view, send }: { open: boolean; onClose: () => voi
             </div>
           </div>
         )}
-        {you.isHost && view.phase !== 'lobby' && (others.length > 0 || away.length > 0) && (
-          <div className="rounded-2xl bg-night-700/60 p-3">
-            <Label className="mb-1">Players</Label>
-            {[...others, ...away].map((p) => (
-              <div key={p.id} className="flex items-center justify-between gap-2 py-1">
-                <span className={`min-w-0 flex-1 truncate font-bold ${p.absent ? 'text-mist' : ''}`}>
-                  <span className={`mr-1.5 inline-block h-2 w-2 rounded-full ${p.connected ? 'bg-village' : 'bg-haze'}`} />
-                  {p.name}
-                  {p.absent && ' (away)'}
-                </span>
-                <Button tone="ghost" className="min-h-9 px-3 text-sm" onClick={() => admin({ kind: 'rejoinCode', player: p.id })}>
-                  Rejoin code
-                </Button>
-                {/* Away players can be removed too: whatever their character was handed goes on to someone who's here. */}
-                {p.part !== null && (
-                  <Button
-                    tone="ghost"
-                    aria-label={`Remove ${p.name}`}
-                    className="min-h-9 px-3 text-sm text-mafia"
-                    onClick={() =>
-                      confirm(`Remove ${p.name}? Their character goes unplayed, and its clues go to someone still here.`) &&
-                      admin({ kind: 'kick', player: p.id })
-                    }
-                  >
-                    ✕
-                  </Button>
-                )}
-              </div>
-            ))}
-            {(view.rejoinCodes ?? []).map((c) => (
-              <div key={c.code} className="mt-1 flex justify-between font-bold">
-                <span>{c.name}</span>
-                <span className="tracking-widest text-sky">{c.code}</span>
-              </div>
-            ))}
-            {(view.rejoinCodes ?? []).length > 0 && <p className="mt-1 text-xs text-mist">They open the room link, tap "I have a rejoin code" and type it in.</p>}
+        {you.isHost && (
+          <div className="my-2">
+            <PeopleControls people={view.players} you={you.id} game="mystery" stage={stageOfRoom(view)} admin={admin} />
           </div>
         )}
         {you.isHost && others.length > 0 && (
@@ -254,20 +248,6 @@ function Menu({ open, onClose, view, send }: { open: boolean; onClose: () => voi
             Back to the lobby
           </Button>
         )}
-        <Button
-          tone="danger"
-          onClick={() => {
-            send({ type: 'leave', successor: successor ?? undefined });
-            try {
-              localStorage.removeItem(`sus.token.${view.code}`);
-            } catch {
-              // Nothing to clean up.
-            }
-            setTimeout(() => location.assign('/'), 150);
-          }}
-        >
-          Leave the room
-        </Button>
       </div>
     </Sheet>
   );
@@ -360,9 +340,11 @@ function Lobby({ view, send, switchGame }: { view: View; send: Send; switchGame:
   const n = playingCount(view);
   const story = view.story;
   const canStart = !!story && fits(story, n);
+  const people = usePeopleActions({ game: 'mystery', stage: 'lobby', admin: (action) => send({ type: 'admin', action }) });
 
   return (
     <>
+      {people.dialog}
       {you.isHost && (
         <Card>
           <GamePicker current="mystery" onPick={switchGame} label="Game" />
@@ -377,6 +359,7 @@ function Lobby({ view, send, switchGame }: { view: View; send: Send; switchGame:
           </div>
         </div>
       </Card>
+      {you.isHost && <ShareRoomLink code={view.code} />}
       {you.isHost && !view.tvConnected && <ConnectTv room={view.code} text={CONNECT_TV_EN} />}
 
       <Card>
@@ -430,7 +413,7 @@ function Lobby({ view, send, switchGame }: { view: View; send: Send; switchGame:
         </>
       )}
 
-      <Casting view={view} admin={admin} />
+      <Casting view={view} admin={admin} kick={(p) => people.ask('kick', p)} />
       <HowToPlay />
 
       {you.isHost ? (
@@ -447,7 +430,7 @@ function Lobby({ view, send, switchGame }: { view: View; send: Send; switchGame:
 }
 
 /** Who plays whom. The host can redraw it, or tap two players to swap their parts. */
-function Casting({ view, admin }: { view: View; admin: Admin }) {
+function Casting({ view, admin, kick }: { view: View; admin: Admin; kick: (p: View['players'][number]) => void }) {
   const you = view.you!;
   const [picked, setPicked] = useState<string | null>(null);
   const narrator = view.settings.narration === 'host' && !view.settings.hostPlays ? view.players.find((p) => p.isHost) : undefined;
@@ -509,7 +492,7 @@ function Casting({ view, admin }: { view: View; admin: Admin }) {
                 <div className="flex min-w-0 flex-1 items-center gap-2 rounded-2xl bg-night-800 px-3 py-2">{inner}</div>
               )}
               {you.isHost && p.id !== you.id && (
-                <button aria-label={`Remove ${p.name}`} className="h-8 w-8 shrink-0 rounded-full text-mafia" onClick={() => admin({ kind: 'kick', player: p.id })}>
+                <button aria-label={`Remove ${p.name}`} className="h-8 w-8 shrink-0 rounded-full text-mafia" onClick={() => kick(p)}>
                   ✕
                 </button>
               )}
@@ -564,17 +547,19 @@ function Game({ view, send, switchGame, clockOffset }: { view: View; send: Send;
   const [read, markRead] = useReadItems(view.code, view.gameId);
   const unread = you.inbox.filter((i) => !read.has(i.id)).length;
   const showTabs = view.phase !== 'scores';
+  // Out of the story (taken out, left, or arrived to watch): only what everyone sees, the evidence and the cast.
+  const out = you.out;
   const tabs: { id: Tab; icon: string; label: string; badge?: number }[] = [
     ...(you.isHost ? [{ id: 'script' as const, icon: '📜', label: 'Script' }] : []),
-    { id: 'me', icon: '🎭', label: 'Me' },
-    { id: 'inbox', icon: '📬', label: 'Inbox', badge: unread },
+    ...(out ? [] : [{ id: 'me' as const, icon: '🎭', label: 'Me' }, { id: 'inbox' as const, icon: '📬', label: 'Inbox', badge: unread }]),
     { id: 'evidence', icon: '🔎', label: 'Evidence' },
     { id: 'cast', icon: '👥', label: 'Cast' },
   ];
-  const current = tabs.some((t) => t.id === tab) ? tab : 'me';
+  const current = tabs.some((t) => t.id === tab) ? tab : tabs[0]!.id;
 
   return (
     <>
+      {out && view.phase !== 'scores' && <OutOfGame reason={out} />}
       <StageCard view={view} send={send} clockOffset={clockOffset} unread={unread} openInbox={() => setTab('inbox')} />
       {view.phase === 'briefing' && <Briefing view={view} send={send} />}
       {view.phase === 'accusation' && <Accusation view={view} send={send} />}
@@ -641,7 +626,7 @@ function StageCard({ view, send, clockOffset, unread, openInbox }: { view: View;
     <Card className="p-4">
       <Label>{view.phase === 'act' ? actLabel(view.act) : 'Now'}</Label>
       <div className="mt-0.5 text-2xl font-black leading-tight">{view.phase === 'act' ? view.story?.acts[view.act - 1] : stageTitle(view)}</div>
-      {hint[view.phase] && <p className="mt-1 text-sm text-mist">{hint[view.phase]}</p>}
+      {hint[view.phase] && !you.out && <p className="mt-1 text-sm text-mist">{hint[view.phase]}</p>}
       {timer && <p className="mt-2 text-xs font-bold text-sun/90">⏳ {timer}</p>}
       {unread > 0 && (
         <button type="button" onClick={openInbox} className="mt-3 w-full rounded-2xl bg-mafia/15 px-3 py-2 text-left text-sm font-extrabold text-mafia ring-1 ring-mafia/30">

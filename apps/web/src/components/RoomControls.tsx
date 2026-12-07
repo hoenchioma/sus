@@ -8,7 +8,7 @@ import { answerRejoin, roomCommand, setRoomOptions, useRoomOptions } from '../li
 import { Button, Card, Chip, Screen } from './ui';
 
 type Lang = 'en' | 'bn';
-export type GameKind = 'mafia' | 'quest' | 'words';
+export type GameKind = 'mafia' | 'quest' | 'words' | 'mystery';
 
 /** Someone the host can kick or ban. */
 export interface Person {
@@ -69,6 +69,7 @@ const TEXT = {
       mafia: 'Their character dies, revealed as the house rules say.',
       quest: 'Their seat stays: their votes count as approve and their cards as Success.',
       words: 'They sit out the rest of this game; their score stays.',
+      mystery: 'Their character goes unplayed: its clues, even ones they already have, go to other players. They watch the rest of this story.',
     } as Record<GameKind, string>,
     leave: '🚪 Leave',
     leaveTitle: 'Leave?',
@@ -83,6 +84,7 @@ const TEXT = {
         mafia: `Your character dies and you're out of this game. ${COME_BACK_EN}`,
         quest: `You're out of this game: your votes count as approve and your cards as Success. ${COME_BACK_EN}`,
         words: `You sit out the rest of this game; your score stays. ${COME_BACK_EN}`,
+        mystery: `You're out of this story: your character goes unplayed, and its clues go to others. ${COME_BACK_EN}`,
       } as Record<GameKind, string>,
     },
     outTitle: {
@@ -133,6 +135,7 @@ const TEXT = {
       mafia: 'তাঁর চরিত্র মারা যাবে, ঘরের নিয়ম অনুযায়ী প্রকাশ হবে।',
       quest: 'তাঁর আসন থাকবে: তাঁর ভোট সমর্থন আর তাঁর কার্ড সফল হিসেবে গোনা হবে।',
       words: 'এই খেলার বাকিটা তিনি বসে থাকবেন; তাঁর পয়েন্ট থেকে যাবে।',
+      mystery: 'তাঁর চরিত্র আর কেউ খেলবেন না: তার সূত্রগুলো, আগে পাওয়াগুলোও, অন্যদের কাছে যাবে। গল্পের বাকিটা তিনি দেখবেন।',
     } as Record<GameKind, string>,
     leave: '🚪 বেরিয়ে যান',
     leaveTitle: 'বেরিয়ে যাবেন?',
@@ -147,6 +150,7 @@ const TEXT = {
         mafia: `আপনার চরিত্র মারা যাবে, আপনি এই খেলার বাইরে। ${COME_BACK_BN}`,
         quest: `আপনি এই খেলার বাইরে: আপনার ভোট সমর্থন আর কার্ড সফল হিসেবে গোনা হবে। ${COME_BACK_BN}`,
         words: `এই খেলার বাকিটা আপনি বসে থাকবেন; আপনার পয়েন্ট থেকে যাবে। ${COME_BACK_BN}`,
+        mystery: `আপনি এই গল্পের বাইরে: আপনার চরিত্র আর কেউ খেলবেন না, তার সূত্রগুলো অন্যদের কাছে যাবে। ${COME_BACK_BN}`,
       } as Record<GameKind, string>,
     },
     outTitle: {

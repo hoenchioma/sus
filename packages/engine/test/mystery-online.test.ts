@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mystery, type Env, type Member } from '../src';
+import { bannedList, BANNED_MESSAGE, isBanned, mystery, type Env, type Member } from '../src';
 import { FIXTURE } from './fixtures/story';
 
 const {
@@ -8,11 +8,11 @@ const {
   createMysteryRoom,
   joinMystery,
   mysteryNextAlarm,
+  mysteryOffline,
   mysteryRoomWithPeople,
   setMysteryConnected,
   stageOf,
   tickMystery,
-  useMysteryRejoinCode,
   viewMystery,
   DETECTIVE,
 } = mystery;
@@ -432,96 +432,298 @@ describe('mystery evening', () => {
 });
 
 describe('mystery people', () => {
-  it('keeps a dropped player their character, with everything that arrived meanwhile', () => {
-    const g = started(5, 81);
+  /** A started game of `players` (fixture story) whose host doesn't play any of `characters`. */
+  function startedWithout(players: number, characters: string[], seed: number, settings: Partial<mystery.MysterySettings> = {}) {
+    for (let tries = 0; tries < 40; tries++) {
+      const g = started(players, seed + tries, settings);
+      if (!characters.some((c) => playerOf(g.r, c) === g.host)) return g;
+    }
+    throw new Error('no seed casts the host elsewhere');
+  }
+  const kick = (g: Game, player: string) => g.run(g.host, { type: 'admin', action: { kind: 'kick', player } });
+  const member = (g: Game, id: string) => g.r.members.find((m) => m.id === id)!;
+  /** Nothing private in a view, for someone out of the story before the reveal. */
+  const nothingPrivate = (g: Game, id: string) => {
+    const { evidence, ...v } = g.view(id);
+    expect(v.you!.sheet).toBeNull();
+    expect(v.you!.inbox).toEqual([]);
+    expect(v.you!.part).toBe('none');
+    expect(v.you!.out).not.toBeNull();
+    expect(JSON.stringify(v)).not.toMatch(ANY_PRIVATE);
+    // The evidence board is the same for everyone (a key clue with nowhere else to go can be on it).
+    expect(evidence).toEqual(g.view('tv').evidence);
+  };
+
+  it('has no rejoin codes', () => {
+    const g = started(4, 71);
+    expect('rejoinCodes' in g.r).toBe(false);
+    expect('rejoinCodes' in g.view(g.host)).toBe(false);
+    expect('useMysteryRejoinCode' in mystery).toBe(false);
+    expect(g.run(g.host, { type: 'admin', action: { kind: 'rejoinCode', player: g.members[1]!.id } as unknown as mystery.MysteryAdmin })).toBe('Not now');
+  });
+
+  it('keeps an offline player their character, with no absence timer, and waits for them', () => {
+    const g = startedWithout(5, ['c'], 81);
     const c = playerOf(g.r, 'c')!;
     setMysteryConnected(g.r, c, false, g.env().now);
-    // The briefing doesn't wait for a phone that has been gone a while.
+    // The host is told, and nobody else; the briefing waits for them however long they're gone.
+    expect(mysteryOffline(g.r)).toEqual([{ id: c, name: member(g, c).name, since: g.env().now }]);
     for (const id of Object.keys(g.r.casting)) if (id !== c) g.run(id, { type: 'ready', ready: true });
-    expect(g.r.phase).toBe('briefing');
-    expect(mysteryNextAlarm(g.r)).toBe(g.env().now + 45_000);
-    g.advance(45_000);
+    expect(mysteryNextAlarm(g.r)).toBeNull();
+    g.advance(10 * 60_000);
     g.tick();
-    expect(g.r.members.find((m) => m.id === c)!.absent).toBe(true);
-    expect(g.r.phase).toBe('intro');
+    expect(member(g, c).absent).toBe(false);
+    expect(g.r.phase).toBe('briefing');
+    expect(g.view('tv').progress).toMatchObject({ ready: 4, of: 5 });
+    // The host's Next still moves on.
     next(g);
     next(g);
+    next(g);
+    expect(stageOf(g.r)).toBe('act:2');
     expect(g.r.casting[c]).toBe('c');
-    // Back again (the saved token reconnects): same character, and the items are waiting.
+    expect(g.view('tv').cast.find((x) => x.id === 'c')!.player).toBe(c);
+    // The accusation and the report count them as still to come.
+    next(g);
+    next(g);
+    expect(g.r.phase).toBe('accusation');
+    for (const id of Object.keys(g.r.casting)) if (id !== c) g.run(id, { type: 'accuse', target: g.r.casting[id] === 'b' ? 'd' : 'b' });
+    expect(g.view('tv').progress).toMatchObject({ accused: 4, of: 5 });
+    // Back again (the saved token reconnects): same character, and the items are waiting; the notice goes.
     setMysteryConnected(g.r, c, true, g.env().now);
+    expect(mysteryOffline(g.r)).toEqual([]);
     const v = g.view(c).you!;
+    expect(v.out).toBeNull();
     expect(v.sheet!.id).toBe('c');
-    expect(v.inbox.map((i) => i.text)).toEqual(['DIR-2-c', 'DIR-1-c', 'PRIVATE-1-c']);
-    // A player who leaves on purpose keeps their part too.
-    expect(g.run(c, { type: 'leave' })).toBeNull();
-    expect(g.r.casting[c]).toBe('c');
+    expect(v.inbox.map((i) => i.text)).toEqual(expect.arrayContaining(['DIR-2-c', 'DIR-1-c', 'PRIVATE-1-c']));
+    expect(g.run(c, { type: 'accuse', target: 'a' })).toBeNull();
+    expect(g.view('tv').progress).toMatchObject({ accused: 5, of: 5 });
+    // At the reveal, phones are locked while everyone watches the TV: no notice.
+    next(g);
+    next(g);
+    setMysteryConnected(g.r, c, false, g.env().now);
+    expect(mysteryOffline(g.r)).toEqual([]);
   });
 
-  it('leaves a removed player\'s character unplayed: its clues go to fallbacks, key clues to the board', () => {
-    const g = started(6, 91);
+  it("doesn't tell the host about their own phone, a narrating host, or anyone out of the story", () => {
+    const g = startedWithout(5, ['b'], 85, { narration: 'host', hostPlays: false });
+    const b = playerOf(g.r, 'b')!;
+    kick(g, b);
+    setMysteryConnected(g.r, b, false, g.env().now);
+    setMysteryConnected(g.r, g.host, false, g.env().now);
+    expect(mysteryOffline(g.r)).toEqual([]);
+    expect(mysteryOffline(lobby(4).r)).toEqual([]);
+  });
+
+  it("kicks a player out of the story: their character goes unplayed and its clues, already delivered too, go to fallbacks", () => {
+    const g = startedWithout(6, ['e'], 91);
     toAct(g, 1);
-    const f = playerOf(g.r, 'f')!;
-    const b = playerOf(g.r, 'b')!;
-    expect(g.run(g.host === f ? b : g.host, { type: 'admin', action: { kind: 'kick', player: f } })).toBe(g.host === f ? 'Only the host can do that' : null);
-    if (g.host === f) return;
+    const e = playerOf(g.r, 'e')!;
+    const d = playerOf(g.r, 'd')!;
+    const other = g.members.find((m) => m.id !== g.host && m.id !== e)!.id;
+    expect(g.view(e).you!.inbox.map((i) => i.text)).toEqual(['DIR-1-e', 'PRIVATE-1-e']);
+    expect(g.run(other, { type: 'admin', action: { kind: 'kick', player: e } })).toBe('Only the host can do that');
+    expect(kick(g, e)).toBeNull();
+    // Out, but their phone stays connected, watching with nothing private.
+    expect(member(g, e)).toMatchObject({ absent: true, out: 'kicked', connected: true });
+    expect(g.view(e).you!.out).toBe('kicked');
+    nothingPrivate(g, e);
     // Nobody else is given the character, and the cast list shows it unplayed.
-    expect(Object.values(g.r.casting).filter((x) => x === 'f')).toHaveLength(1);
-    expect(g.view('tv').cast.find((x) => x.id === 'f')!.player).toBeNull();
-    expect(g.view('tv').players.find((p) => p.id === f)!.part).toBeNull();
-    // The old phone can't come back on its own.
-    setMysteryConnected(g.r, f, true, g.env().now);
-    expect(g.r.members.find((m) => m.id === f)!.connected).toBe(false);
-    expect(g.view(f).you!.sheet).toBeNull();
-    expect(g.view(f).you!.inbox).toEqual([]);
-    next(g);
-    // f's act-2 direction falls back to b.
-    expect(g.view(b).you!.inbox.map((i) => i.text)).toContain('DIR-2-f');
-    next(g);
-    // f's key clue falls back to c.
-    expect(g.view(playerOf(g.r, 'c')!).you!.inbox[0]!.text).toBe('KEY-3-f');
+    expect(Object.values(g.r.casting).filter((x) => x === 'e')).toHaveLength(1);
+    expect(g.view('tv').cast.find((x) => x.id === 'e')!.player).toBeNull();
+    expect(g.view('tv').players.find((p) => p.id === e)).toMatchObject({ part: null, absent: true, out: 'kicked' });
+    // The clue e already had goes on to its fallback, d, marked as meant for e.
+    const handed = g.view(d).you!.inbox.find((i) => i.text === 'PRIVATE-1-e')!;
+    expect(handed.insteadOf).toBe('Name-e');
+    // Their phone coming back (or a reconnect) doesn't put them back in the story.
+    setMysteryConnected(g.r, e, false, g.env().now);
+    setMysteryConnected(g.r, e, true, g.env().now);
+    expect(member(g, e).absent).toBe(true);
+    nothingPrivate(g, e);
+    // They can't act in the story.
+    for (const cmd of [{ type: 'ready', ready: true }, { type: 'accuse', target: 'a' }, { type: 'report', goals: [], secrets: [], done: true }] as Command[]) {
+      expect(g.run(e, cmd)).toBe("You're not in this game");
+    }
+    // Kicking them again hands nothing on twice.
+    const count = g.r.deliveries.length;
+    expect(kick(g, e)).toBeNull();
+    expect(g.r.deliveries).toHaveLength(count);
+    // The next lobby has them back in.
+    while (g.r.phase !== 'scores') next(g);
+    expect(g.view('tv').scores!.map((s) => s.player)).not.toContain(e);
+    g.run(g.host, { type: 'admin', action: { kind: 'newGame' } });
+    expect(member(g, e)).toMatchObject({ absent: false });
+    expect(member(g, e).out).toBeUndefined();
+    expect(e in g.r.casting).toBe(true);
   });
 
-  it("puts a removed core character's key clue on the public board", () => {
-    let g = started(4, 101);
-    let tries = 0;
-    while (playerOf(g.r, 'b') === g.host && tries++ < 20) g = started(4, 200 + tries);
+  it("puts an unplayed character's key clue with no fallback on the public board, now or when it arrives", () => {
+    // Dropped in act 2: act 3's key clue for b has nowhere to go but the board.
+    let g = startedWithout(4, ['b'], 101);
     toAct(g, 2);
-    const b = playerOf(g.r, 'b')!;
-    g.run(g.host, { type: 'admin', action: { kind: 'kick', player: b } });
+    kick(g, playerOf(g.r, 'b')!);
     next(g);
     expect(g.view('tv').evidence.map((e) => e.text)).toContain('KEY-3-b');
-    // A rejoin code brings them back as b.
-    g.run(g.host, { type: 'admin', action: { kind: 'rejoinCode', player: b } });
-    const code = Object.keys(g.r.rejoinCodes)[0]!;
-    expect(g.view(g.host).rejoinCodes).toEqual([{ code, name: g.r.members.find((m) => m.id === b)!.name }]);
-    expect(g.view('tv').rejoinCodes).toBeNull();
-    const back = useMysteryRejoinCode(g.r, code, g.env());
-    expect(back!.id).toBe(b);
-    expect(g.view(b).you!.sheet!.id).toBe('b');
-    expect(g.view(b).you!.inbox.map((i) => i.text)).toContain('DIR-2-b');
-  });
-
-  it('hands on the clues a removed character already had, so a key clue left with them is not lost', () => {
-    let g = started(6, 111);
-    let tries = 0;
-    while ((playerOf(g.r, 'b') === g.host || playerOf(g.r, 'f') === g.host) && tries++ < 20) g = started(6, 300 + tries);
+    // Dropped after act 3's clues arrived: the one b already had goes on the board; f's goes to its fallback, c.
+    g = startedWithout(6, ['b', 'f'], 111);
     toAct(g, 3);
     const b = playerOf(g.r, 'b')!;
     const f = playerOf(g.r, 'f')!;
     const c = playerOf(g.r, 'c')!;
     expect(g.view('tv').evidence.map((e) => e.text)).not.toContain('KEY-3-b');
-    // b walks out after act 3's clues arrived: away, not removed, so the host can still remove them.
-    expect(g.run(b, { type: 'leave' })).toBeNull();
-    expect(g.run(g.host, { type: 'admin', action: { kind: 'kick', player: b } })).toBeNull();
-    // b's key clue has no fallback, so it goes on the board; f's goes to its fallback, c.
+    kick(g, b);
     expect(g.view('tv').evidence.map((e) => e.text)).toContain('KEY-3-b');
-    g.run(g.host, { type: 'admin', action: { kind: 'kick', player: f } });
-    const handed = g.view(c).you!.inbox.find((i) => i.text === 'KEY-3-f')!;
-    expect(handed.insteadOf).not.toBeNull();
-    // Removing someone twice hands nothing on twice.
-    const count = g.r.deliveries.length;
-    g.run(g.host, { type: 'admin', action: { kind: 'kick', player: f } });
-    expect(g.r.deliveries).toHaveLength(count);
+    kick(g, f);
+    expect(g.view(c).you!.inbox.find((i) => i.text === 'KEY-3-f')!.insteadOf).toBe('Name-f');
+    nothingPrivate(g, b);
+    nothingPrivate(g, f);
+  });
+
+  it('a player who leaves mid-story is out like a kick: character unplayed, phones closed, back by name to watch', () => {
+    const g = startedWithout(6, ['e'], 121);
+    toAct(g, 1);
+    const e = playerOf(g.r, 'e')!;
+    const d = playerOf(g.r, 'd')!;
+    const token = member(g, e).token;
+    expect(g.run(e, { type: 'leave' })).toBeNull();
+    // Every phone on the seat is closed (a new token), and the character's clue goes on.
+    expect(member(g, e)).toMatchObject({ absent: true, out: 'left', connected: false });
+    expect(member(g, e).token).not.toBe(token);
+    expect(g.view(d).you!.inbox.map((i) => i.text)).toContain('PRIVATE-1-e');
+    expect(g.view('tv').cast.find((x) => x.id === 'e')!.player).toBeNull();
+    // Offline but out: not something the host waits for.
+    expect(mysteryOffline(g.r)).toEqual([]);
+    // Back by name (the server seats the phone): they watch, with nothing private.
+    setMysteryConnected(g.r, e, true, g.env().now);
+    expect(g.view(e).you!.out).toBe('left');
+    nothingPrivate(g, e);
+    expect(g.run(e, { type: 'ready', ready: true })).toBe("You're not in this game");
+    // Their accusation wouldn't count either; they're in the next lobby.
+    while (g.r.phase !== 'scores') next(g);
+    g.run(g.host, { type: 'admin', action: { kind: 'newGame' } });
+    expect(g.r.members.map((m) => m.id)).toContain(e);
+    expect(member(g, e).absent).toBe(false);
+  });
+
+  it("doesn't carry someone who left and never came back into the next lobby", () => {
+    const g = started(6, 131);
+    toAct(g, 2);
+    const away = g.members.find((m) => m.id !== g.host)!.id;
+    g.run(away, { type: 'leave' });
+    expect(g.run(g.host, { type: 'admin', action: { kind: 'newGame' } })).toBeNull();
+    expect(g.r.phase).toBe('lobby');
+    expect(g.r.members.map((m) => m.id)).not.toContain(away);
+    expect(Object.keys(g.r.casting)).toHaveLength(5);
+    expect(g.r.deliveries).toEqual([]);
+    expect(g.r.settings.story).toBe('fixture');
+    expect(g.run(g.host, { type: 'start' })).toBeNull();
+  });
+
+  it('bans a player: out of the story, every way back refused until unbanned, and not in the next lobby', () => {
+    const g = startedWithout(6, ['e'], 141);
+    toAct(g, 1);
+    const e = playerOf(g.r, 'e')!;
+    const m = member(g, e);
+    m.phone = 'phone-of-e';
+    const token = m.token;
+    expect(g.run(g.host, { type: 'admin', action: { kind: 'ban', player: e } })).toBeNull();
+    expect(m).toMatchObject({ absent: true, out: 'banned', connected: false });
+    expect(m.token).not.toBe(token);
+    expect(g.view(playerOf(g.r, 'd')!).you!.inbox.map((i) => i.text)).toContain('PRIVATE-1-e');
+    nothingPrivate(g, e);
+    // Their name, phone and old token are all refused.
+    expect(isBanned(g.r, { name: m.name.toUpperCase() })).toBe(true);
+    expect(isBanned(g.r, { phone: 'phone-of-e' })).toBe(true);
+    expect(isBanned(g.r, { token })).toBe(true);
+    expect(joinMystery(g.r, ` ${m.name} `, g.env(), LIBRARY)).toBe(BANNED_MESSAGE);
+    expect(bannedList(g.r)).toEqual([{ id: e, name: m.name }]);
+    // Unbanned, they're simply out of this story, and back for the next one.
+    expect(g.run(g.host, { type: 'admin', action: { kind: 'unban', player: e } })).toBeNull();
+    expect(bannedList(g.r)).toEqual([]);
+    expect(m.out).toBe('kicked');
+    setMysteryConnected(g.r, e, true, g.env().now);
+    nothingPrivate(g, e);
+    // Banned again and left banned, they're not in the next lobby.
+    g.run(g.host, { type: 'admin', action: { kind: 'ban', player: e } });
+    while (g.r.phase !== 'scores') next(g);
+    g.run(g.host, { type: 'admin', action: { kind: 'newGame' } });
+    expect(g.r.members.map((x) => x.id)).not.toContain(e);
+  });
+
+  it('in the lobby, a kick removes someone (who can join again) and a ban keeps them out', () => {
+    const g = lobby(5, 151);
+    const p1 = g.members[1]!;
+    expect(kick(g, p1.id)).toBeNull();
+    expect(g.r.members.map((m) => m.id)).not.toContain(p1.id);
+    expect(p1.id in g.r.casting).toBe(false);
+    expect(Object.keys(g.r.casting)).toHaveLength(4);
+    const again = joinMystery(g.r, p1.name, g.env(), LIBRARY) as Member;
+    expect(typeof again).toBe('object');
+    expect(Object.keys(g.r.casting)).toHaveLength(5);
+    expect(g.run(g.host, { type: 'admin', action: { kind: 'ban', player: again.id } })).toBeNull();
+    expect(g.r.members.map((m) => m.id)).not.toContain(again.id);
+    expect(joinMystery(g.r, p1.name, g.env(), LIBRARY)).toBe(BANNED_MESSAGE);
+    expect(kick(g, g.host)).toBe("You can't remove yourself");
+  });
+
+  it("never shows anyone out of the story a sheet, an inbox, the truth card or the host's notes", () => {
+    for (const settings of [{ narration: 'tv' as const }, { narration: 'host' as const }]) {
+      const g = startedWithout(6, ['a', 'b', 'e'], 161, settings);
+      toAct(g, 1);
+      const [a, b, e] = [playerOf(g.r, 'a')!, playerOf(g.r, 'b')!, playerOf(g.r, 'e')!];
+      kick(g, a);
+      g.run(b, { type: 'leave' });
+      setMysteryConnected(g.r, b, true, g.env().now);
+      g.run(g.host, { type: 'admin', action: { kind: 'ban', player: e } });
+      while (g.r.phase === 'act' || g.r.phase === 'accusation' || g.r.phase === 'report') {
+        for (const id of [a, b, e]) {
+          nothingPrivate(g, id);
+          // The killer's player, out of the story, isn't told so.
+          expect(JSON.stringify(g.view(id))).not.toMatch(/"killer":true|KILLER-TRUTH/);
+        }
+        next(g);
+      }
+      // From the reveal on, everything they see is what everyone sees.
+      for (const id of [a, b, e]) {
+        const v = g.view(id);
+        expect(v.you!.sheet).toBeNull();
+        expect(v.you!.inbox).toEqual([]);
+        expect(JSON.stringify(v)).not.toMatch(/BACKSTORY|GOAL-|KNOWS-|COSTUME-|DIR-|PRIVATE-|KILLER-TRUTH|HOSTNOTES/);
+      }
+    }
+  });
+
+  it("doesn't score anyone dropped from the story, or count their accusation", () => {
+    const g = startedWithout(5, ['b', 'c'], 171);
+    toAct(g, 3);
+    next(g);
+    expect(g.r.phase).toBe('accusation');
+    const ids = Object.keys(g.r.casting);
+    // Two of the four others name the killer: not fewer than half, so the killer doesn't get away...
+    const others = ids.filter((id) => g.r.casting[id] !== 'a');
+    const b = playerOf(g.r, 'b')!;
+    const c = playerOf(g.r, 'c')!;
+    for (const id of others) g.run(id, { type: 'accuse', target: id === b || id === c ? 'a' : 'b' });
+    g.run(playerOf(g.r, 'a')!, { type: 'accuse', target: 'b' });
+    // ...until one of them is taken out: then one of three did, and the killer gets away.
+    kick(g, c);
+    expect(g.view('tv').progress).toMatchObject({ accused: 4, of: 4 });
+    while (g.r.phase !== 'scores') next(g);
+    const scores = g.view('tv').scores!;
+    expect(scores.map((s) => s.player)).not.toContain(c);
+    expect(scores.find((s) => s.part === 'a')!.escape).toBe(5);
+  });
+
+  it('keeps someone taken out at the reveal in its results, with nothing private on their phone', () => {
+    const g = startedWithout(5, ['b'], 181);
+    toAct(g, 3);
+    while (g.r.phase !== 'reveal') next(g);
+    const b = playerOf(g.r, 'b')!;
+    kick(g, b);
+    expect(g.view(b).you!.sheet).toBeNull();
+    expect(g.view(b).you!.out).toBe('kicked');
+    while ((g.r.phase as string) !== 'scores') next(g);
+    expect(g.view('tv').scores!.map((s) => s.player)).toContain(b);
+    expect(g.view('tv').cast.find((c) => c.id === 'b')!.player).toBe(b);
   });
 
   it("doesn't mark locked phones away at the reveal, so another story keeps everyone", () => {
@@ -539,47 +741,93 @@ describe('mystery people', () => {
     expect(g.r.members).toHaveLength(5);
   });
 
-  it('casts a latecomer as a detective', () => {
+  it('casts a latecomer as a detective while the story is played, and lets one who comes after the accusation watch', () => {
     const g = started(4, 111);
     toAct(g, 2);
     const late = joinMystery(g.r, 'Late', g.env(), LIBRARY) as Member;
     expect(g.r.casting[late.id]).toBe(DETECTIVE);
     const v = g.view(late.id).you!;
     expect(v.part).toBe('detective');
+    expect(v.out).toBeNull();
     expect(v.sheet).toBeNull();
     expect(g.view(late.id).story!.detective).toEqual({ name: 'Inspector', brief: 'Solve it.' });
     expect(JSON.stringify(g.view(late.id))).not.toMatch(ANY_PRIVATE);
+    // A detective is in the story: the host hears if their phone drops.
+    setMysteryConnected(g.r, late.id, false, g.env().now);
+    expect(mysteryOffline(g.r).map((p) => p.id)).toEqual([late.id]);
+    while (g.r.phase !== 'report') next(g);
+    const later = joinMystery(g.r, 'Later', g.env(), LIBRARY) as Member;
+    expect(later.id in g.r.casting).toBe(false);
+    expect(g.view(later.id).you).toMatchObject({ out: 'watching', part: 'none' });
+    while ((g.r.phase as string) !== 'scores') next(g);
+    expect(g.view('tv').scores!.map((s) => s.player)).not.toContain(later.id);
+    g.run(g.host, { type: 'admin', action: { kind: 'newGame' } });
+    expect(g.r.members.find((m) => m.id === later.id)!.absent).toBe(false);
+    expect(later.id in g.r.casting).toBe(true);
   });
 
-  it('hands the host over like the other games', () => {
+  it('hands the host over like the other games, and gives it back when the chosen host returns', () => {
     const g = started(5, 121);
     const successor = g.members[2]!.id;
     expect(g.run(g.host, { type: 'leave', successor })).toBeNull();
     expect(g.r.hostId).toBe(successor);
-    // A host whose phone drops is replaced after the grace period by the next one here.
+    // A host whose phone drops is replaced after the grace period by the next one here...
     setMysteryConnected(g.r, successor, false, g.env().now);
-    expect(mysteryNextAlarm(g.r)).toBe(g.env().now + 45_000);
+    expect(mysteryNextAlarm(g.r)).toBe(g.env().now + 60_000);
     g.advance(60_000);
     g.tick();
-    expect(g.r.hostId).not.toBe(successor);
-    expect(g.r.hostId).not.toBeNull();
-    const host = g.r.hostId!;
-    expect(g.run(host, { type: 'admin', action: { kind: 'transferHost', player: g.members[4]!.id } })).toBeNull();
+    expect(g.r.hostId).toBe(g.members[3]!.id);
+    // ...and gets the room back on returning.
+    setMysteryConnected(g.r, successor, true, g.env().now);
+    expect(g.r.hostId).toBe(successor);
+    expect(g.run(successor, { type: 'admin', action: { kind: 'transferHost', player: g.members[4]!.id } })).toBeNull();
+    expect(g.r.hostId).toBe(g.members[4]!.id);
+    // Not to someone out of the story.
+    expect(g.run(g.members[4]!.id, { type: 'admin', action: { kind: 'transferHost', player: g.host } })).toBeNull();
     expect(g.r.hostId).toBe(g.members[4]!.id);
   });
 
-  it('goes back to the lobby with the same people and story, and a fresh casting', () => {
-    const g = started(6, 131);
-    toAct(g, 2);
-    const away = g.members[3]!.id;
-    g.run(away, { type: 'leave' });
-    expect(g.run(g.host, { type: 'admin', action: { kind: 'newGame' } })).toBeNull();
-    expect(g.r.phase).toBe('lobby');
-    expect(g.r.members.map((m) => m.id)).not.toContain(away);
+  it('with a host who only narrates, whoever takes over as host narrates', () => {
+    // In the lobby: a stand-in host narrates and the casting is redrawn around them; the chosen host, back, narrates again.
+    const g = lobby(6, 191, { narration: 'host', hostPlays: false });
+    expect(g.host in g.r.casting).toBe(false);
+    setMysteryConnected(g.r, g.host, false, g.env().now);
+    g.advance(60_000);
+    g.tick();
+    const standIn = g.r.hostId!;
+    expect(standIn).not.toBe(g.host);
+    expect(standIn in g.r.casting).toBe(false);
+    expect(g.host in g.r.casting).toBe(true);
     expect(Object.keys(g.r.casting)).toHaveLength(5);
-    expect(g.r.deliveries).toEqual([]);
-    expect(g.r.settings.story).toBe('fixture');
+    // (The tests pass their own story library; the server uses the default one.)
+    setMysteryConnected(g.r, g.host, true, g.env().now, g.env().random, LIBRARY);
+    expect(g.r.hostId).toBe(g.host);
+    expect(g.host in g.r.casting).toBe(false);
+    expect(standIn in g.r.casting).toBe(true);
+    // Mid-story: the narrator leaves; their successor gets the script (and keeps their own part).
     expect(g.run(g.host, { type: 'start' })).toBeNull();
+    toAct(g, 1);
+    const successor = Object.keys(g.r.casting)[0]!;
+    const part = g.r.casting[successor];
+    expect(g.view(successor).you!.script).toBeNull();
+    g.run(g.host, { type: 'leave', successor });
+    expect(g.r.hostId).toBe(successor);
+    const v = g.view(successor).you!;
+    expect(v.script!.passage!.key).toBe('act:1');
+    expect(v.script!.notes).toBe('HOSTNOTES-1');
+    expect(g.r.casting[successor]).toBe(part);
+    expect(g.view(g.host).you!.script).toBeNull();
+  });
+
+  it('carries the room options and bans into another game and back', () => {
+    const g = lobby(4, 201);
+    g.r.rejoinByName = false;
+    const p1 = g.members[1]!;
+    g.run(g.host, { type: 'admin', action: { kind: 'ban', player: p1.id } });
+    const r = mysteryRoomWithPeople(g.r) as MysteryRoom;
+    expect(r.rejoinByName).toBe(false);
+    expect(bannedList(r)).toEqual([{ id: p1.id, name: p1.name }]);
+    expect(r.ownerId).toBe(g.host);
   });
 
   it('ignores stale and out-of-place commands', () => {

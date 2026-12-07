@@ -4,7 +4,12 @@
 // evidence goes on the board and some phones get private clues and directions. The talking happens in person, at
 // the party: the app tracks no turns and never moves an act on by itself. At the end everyone secretly accuses
 // someone, ticks off the goals they achieved and the secrets they kept, and the host steps through the reveal.
-import { handOverHost, newRejoinCode, peopleOf, type Env, type Member, type RoomPeople } from '../mafia/online';
+//
+// Who is in the room follows the rules every game shares (`core/people.ts`): a phone that drops keeps its character
+// and the evening waits for it; a player the host kicks, or who leaves, is out of this story (their character goes
+// unplayed and its clues go on to others) and watches, with nothing private, until the next one; a ban keeps them out.
+import { chooseHost, forgetOwner, handOverHost, hostIsBack, peopleOf, tickHost, type Env, type Member, type RoomPeople } from '../mafia/online';
+import { banMember, BANNED_MESSAGE, isBanned, leaveGame, nextGameMembers, offlinePlayers, takeOut, unban, type Ban, type OutReason } from '../core/people';
 import { castFor, deliver } from './check';
 import { STORIES } from './stories';
 import type { Audience, Character, CharacterId, Story, Tone } from './story';
@@ -19,7 +24,6 @@ export const DETECTIVE = 'detective';
 export const ACT_MINUTES = [0, 15, 20, 25, 30] as const;
 
 const HOST_GRACE_MS = 60_000;
-const ABSENT_AFTER_MS = 45_000;
 
 /** Who narrates: the TV reads aloud (or the host's phone, without a TV), or the host reads from a script. */
 export type NarrationMode = 'tv' | 'host';
@@ -61,12 +65,18 @@ export interface MysteryRoom {
   members: Member[];
   hostId: PlayerId | null;
   hostLostAt: number | null;
+  /** The host chosen on purpose, who gets the room back when they return (see `chooseHost`). */
+  ownerId?: PlayerId | null;
+  /** See `RoomPeople.rejoinByName`. */
+  rejoinByName?: boolean;
+  /** See `RoomPeople.banned`. */
+  banned?: Ban[];
   settings: MysterySettings;
   phase: MysteryPhase;
   /**
    * Who plays whom: a character id, or `DETECTIVE`. In the lobby it's the planned casting, redrawn whenever the
-   * players or the story change; from the start it's fixed. A narrating host has no entry. A removed player keeps
-   * their entry (so a rejoin code gives them their character back), but their character goes unplayed meanwhile.
+   * players or the story change; from the start it's fixed. A narrating host has no entry. A player taken out of the
+   * story keeps their entry, but their character goes unplayed (see `dropped`).
    */
   casting: Record<PlayerId, CharacterId>;
   /** 0 during the briefing and intro; 1–3 from the start of that act. */
@@ -82,10 +92,12 @@ export interface MysteryRoom {
   /** During the reveal: how many of the solution's steps have been read; one past the last shows the secrets. */
   revealStep: number;
   cue: { seq: number; id: string } | null;
-  rejoinCodes: Record<string, PlayerId>;
   tvConnected: boolean;
-  /** Players the host removed mid-game. They stay away until the host gives them a rejoin code. */
-  kicked?: PlayerId[];
+  /**
+   * Players taken out while the story was being played (kicked, left or banned before the reveal): their characters
+   * go unplayed, and they aren't scored. Someone taken out once the reveal has begun keeps their place in its results.
+   */
+  dropped?: PlayerId[];
   gameId?: string;
   startedAt?: number;
 }
@@ -101,8 +113,11 @@ export type MysteryCommand =
   | { type: 'admin'; action: MysteryAdmin };
 
 export type MysteryAdmin =
+  /** In the lobby: out of the lobby. In a story: out of it (their character goes unplayed), back for the next one. */
   | { kind: 'kick'; player: PlayerId }
-  | { kind: 'rejoinCode'; player: PlayerId }
+  /** Out like a kick, and can't come back to the room until unbanned. */
+  | { kind: 'ban'; player: PlayerId }
+  | { kind: 'unban'; player: PlayerId }
   | { kind: 'transferHost'; player: PlayerId }
   /** Redraws the casting at random (lobby only). */
   | { kind: 'recast' }
@@ -137,7 +152,6 @@ export function createMysteryRoom(code: string, now: number): MysteryRoom {
     reports: {},
     revealStep: 0,
     cue: null,
-    rejoinCodes: {},
     tvConnected: false,
   };
 }
@@ -148,7 +162,8 @@ export const storyById = (id: string | null, library: readonly Story[] = STORIES
   id === null ? undefined : library.find((s) => s.id === id);
 
 const nameOf = (room: MysteryRoom, id: PlayerId) => room.members.find((m) => m.id === id)?.name ?? '?';
-const isKicked = (room: MysteryRoom, id: PlayerId) => !!room.kicked?.includes(id);
+/** Taken out of the story while it was being played: their character goes unplayed. */
+const isDropped = (room: MysteryRoom, id: PlayerId) => !!room.dropped?.includes(id);
 
 function cue(room: MysteryRoom, id: string) {
   room.cue = { seq: (room.cue?.seq ?? 0) + 1, id };
@@ -204,22 +219,25 @@ function syncCasting(room: MysteryRoom, random: () => number, library: readonly 
 /** The characters in this game, whether or not anyone is playing them now. */
 const castIds = (room: MysteryRoom) => [...new Set(Object.values(room.casting).filter((c) => c !== DETECTIVE))];
 
-/** The characters someone is playing now: a removed player's character goes unplayed. */
+/**
+ * The characters someone is playing: a character whose player was taken out of the story goes unplayed. A player who
+ * is merely offline still plays theirs.
+ */
 function playedCharacters(room: MysteryRoom): Set<CharacterId> {
   const out = new Set<CharacterId>();
   for (const [id, part] of Object.entries(room.casting)) {
-    if (part === DETECTIVE || isKicked(room, id) || !room.members.some((m) => m.id === id)) continue;
+    if (part === DETECTIVE || isDropped(room, id) || !room.members.some((m) => m.id === id)) continue;
     out.add(part);
   }
   return out;
 }
 
-/** Players who are in the game (with a part) and here now. */
+/** Players in the story (with a part, and not out of it), whether or not their phone is here now. */
 function presentParticipants(room: MysteryRoom): PlayerId[] {
-  return room.members.filter((m) => !m.absent && m.id in room.casting && !isKicked(room, m.id)).map((m) => m.id);
+  return room.members.filter((m) => !m.absent && m.id in room.casting && !isDropped(room, m.id)).map((m) => m.id);
 }
 
-/** Players who have a character (not detectives) and are here now. */
+/** Players in the story who have a character (not detectives). */
 const presentCharacters = (room: MysteryRoom) => presentParticipants(room).filter((id) => room.casting[id] !== DETECTIVE);
 
 /** A short name for where the game is now, sent back with the host's Next so stale taps do nothing. */
@@ -241,47 +259,49 @@ export function mysteryRoomWithPeople(people: RoomPeople): MysteryRoom | string 
 export function joinMystery(room: MysteryRoom, name: string, env: Env, library: readonly Story[] = STORIES): Member | string {
   const clean = name.trim().slice(0, 20);
   if (!clean) return 'Enter a name';
+  if (isBanned(room, { name: clean })) return BANNED_MESSAGE;
   if (room.members.some((m) => m.name.toLowerCase() === clean.toLowerCase())) return 'That name is taken';
   if (room.members.length >= MAX_MYSTERY_PLAYERS) return 'The room is full';
   const member: Member = { id: env.id(), name: clean, token: env.id(), connected: true, lastSeen: env.now, absent: false };
   room.members.push(member);
-  room.hostId ??= member.id;
-  // Someone arriving once the story has started plays a detective: no secrets, just solving.
+  if (room.hostId === null) chooseHost(room, member, env.now);
   if (room.phase === 'lobby') syncCasting(room, env.random, library);
-  else room.casting[member.id] = DETECTIVE;
+  // Someone arriving while the story is being played plays a detective: no secrets, just solving. Once the accusation
+  // has closed there is nothing left to play, so they watch, and they're in the next story.
+  else if (room.phase === 'briefing' || room.phase === 'intro' || room.phase === 'act' || room.phase === 'accusation') room.casting[member.id] = DETECTIVE;
+  else takeOut(member, 'watching');
   return member;
 }
 
-export function useMysteryRejoinCode(room: MysteryRoom, code: string, env: Env): Member | null {
-  const id = room.rejoinCodes[code.toUpperCase()];
-  const member = room.members.find((m) => m.id === id);
-  if (!member) return null;
-  delete room.rejoinCodes[code.toUpperCase()];
-  member.token = env.id();
-  member.absent = false;
-  member.connected = true;
-  // A removed player let back in gets their character back (it went unplayed meanwhile).
-  room.kicked = room.kicked?.filter((id) => id !== member.id);
-  room.hostId ??= member.id;
-  return member;
-}
-
-export function setMysteryConnected(room: MysteryRoom, playerId: PlayerId, connected: boolean, now: number) {
+/**
+ * A phone opened or closed. Being offline doesn't take anyone out of the story: they keep their character, and it
+ * waits for them. `random` redraws the lobby's casting if the host changed (with a host who only narrates).
+ */
+export function setMysteryConnected(
+  room: MysteryRoom,
+  playerId: PlayerId,
+  connected: boolean,
+  now: number,
+  random: () => number = Math.random,
+  library: readonly Story[] = STORIES,
+) {
   const member = room.members.find((m) => m.id === playerId);
   if (!member) return;
-  // A removed player only comes back through a rejoin code; an old socket or token mustn't bring them back.
-  if (isKicked(room, playerId)) {
-    member.connected = false;
-    return;
-  }
   member.connected = connected;
   member.lastSeen = now;
-  if (connected) member.absent = false;
-  if (playerId === room.hostId) room.hostLostAt = connected ? null : now;
-  if (connected && room.hostId === null) {
-    room.hostId = playerId;
-    room.hostLostAt = null;
+  if (!connected) {
+    if (playerId === room.hostId) room.hostLostAt = now;
+    return;
   }
+  if (hostIsBack(room, member)) syncCasting(room, random, library);
+}
+
+/** Players the story is waiting on whose phones are offline, for the host's notification. */
+export function mysteryOffline(room: MysteryRoom) {
+  // Not in the lobby, and not at the reveal and scores, where everyone watches the TV with their phone locked.
+  if (room.phase === 'lobby' || room.phase === 'reveal' || room.phase === 'scores') return [];
+  const inStory = new Set(presentParticipants(room));
+  return offlinePlayers(room, (m) => inStory.has(m.id));
 }
 
 /* ---------- the evening ---------- */
@@ -336,7 +356,7 @@ function startStory(room: MysteryRoom, story: Story, env: Env) {
   room.revealStep = 0;
   room.gameId = env.id();
   room.startedAt = env.now;
-  room.kicked = [];
+  room.dropped = [];
   handOut(room, story, 0);
   cue(room, 'briefing');
 }
@@ -385,6 +405,22 @@ function advance(room: MysteryRoom, story: Story, env: Env) {
   }
 }
 
+/**
+ * Takes a player out of the story being played (a kick, a ban, or leaving). While it is being played, their character
+ * goes unplayed: the clues it already had go on to its fallbacks (a key clue with nowhere to go, to the public board),
+ * as do the ones still to come, and they aren't scored. From the reveal on, the story has been told: they keep their
+ * place in its results. Either way their phone sees nothing private from now on (`absent`).
+ */
+function dropFromStory(room: MysteryRoom, member: Member, story: Story | undefined) {
+  if (room.phase === 'lobby' || room.phase === 'reveal' || room.phase === 'scores' || isDropped(room, member.id)) return;
+  room.dropped = [...(room.dropped ?? []), member.id];
+  delete room.accusations[member.id];
+  delete room.reports[member.id];
+  room.ready = room.ready.filter((id) => id !== member.id);
+  const part = room.casting[member.id];
+  if (story && part && part !== DETECTIVE) handOnClues(room, story, part);
+}
+
 function afterPresenceChange(room: MysteryRoom) {
   // The briefing ends once everyone here has read their part and is ready; the acts wait for the host.
   if (room.phase === 'briefing') {
@@ -401,9 +437,11 @@ function afterPresenceChange(room: MysteryRoom) {
 export function applyMystery(room: MysteryRoom, playerId: PlayerId, cmd: MysteryCommand, env: Env, library: readonly Story[] = STORIES): string | null {
   const member = room.members.find((m) => m.id === playerId);
   if (!member) return 'Unknown player';
-  if (member.absent) return "You're not in this game";
-  member.lastSeen = env.now;
   const isHost = room.hostId === playerId;
+  // Someone out of this story (taken out, or left and back to watch) can't play in it, from any phone; they can still
+  // leave, and a host can still run the room.
+  if (member.absent && cmd.type !== 'leave' && !(cmd.type === 'admin' && isHost)) return "You're not in this game";
+  member.lastSeen = env.now;
   const story = storyById(room.settings.story, library);
 
   switch (cmd.type) {
@@ -411,11 +449,13 @@ export function applyMystery(room: MysteryRoom, playerId: PlayerId, cmd: Mystery
       return 'Already joined';
 
     case 'leave': {
+      forgetOwner(room, playerId);
       if (room.phase === 'lobby') room.members = room.members.filter((m) => m.id !== playerId);
       else {
-        // They keep their character: their phone can come back, or the host can give them a rejoin code.
-        member.absent = true;
-        member.connected = false;
+        // Out of this story, like a kick: their character goes unplayed and its clues go to others. Every phone on
+        // their seat is closed; back by name, they watch, and they're in the next story.
+        leaveGame(member, env);
+        dropFromStory(room, member, story);
       }
       if (isHost) {
         const next = room.members.find((m) => m.id === cmd.successor && !m.absent) ?? room.members.find((m) => m.connected && !m.absent && m.id !== playerId);
@@ -503,40 +543,32 @@ export function applyMystery(room: MysteryRoom, playerId: PlayerId, cmd: Mystery
 function admin(room: MysteryRoom, action: MysteryAdmin, env: Env, library: readonly Story[]): string | null {
   const story = storyById(room.settings.story, library);
   switch (action.kind) {
-    case 'kick': {
-      if (action.player === room.hostId) return null;
+    case 'kick':
+    case 'ban': {
+      const m = room.members.find((x) => x.id === action.player);
+      if (!m) return null;
+      if (m.id === room.hostId) return "You can't remove yourself";
+      forgetOwner(room, m.id);
+      if (action.kind === 'ban') banMember(room, m, env);
       if (room.phase === 'lobby') {
-        room.members = room.members.filter((m) => m.id !== action.player);
+        room.members = room.members.filter((x) => x.id !== m.id);
         syncCasting(room, env.random, library);
       } else {
-        const m = room.members.find((x) => x.id === action.player);
-        if (m && !isKicked(room, m.id)) {
-          m.absent = true;
-          m.connected = false;
-          // Their saved token stops working, so reconnecting can't undo this; the server closes their sockets. Their
-          // character goes unplayed (nobody else gets it): from now on its clues go to their fallbacks.
-          m.token = env.id();
-          room.kicked = [...(room.kicked ?? []), m.id];
-          const part = room.casting[m.id];
-          if (story && part && part !== DETECTIVE) handOnClues(room, story, part);
-        }
+        // Out of this story: their phone stays connected (unless banned), watching with nothing private.
+        takeOut(m, action.kind === 'ban' ? 'banned' : 'kicked');
+        dropFromStory(room, m, story);
       }
       afterPresenceChange(room);
       return null;
     }
-    case 'rejoinCode': {
-      if (!room.members.some((m) => m.id === action.player)) return null;
-      const code = newRejoinCode(room.rejoinCodes);
-      for (const [existing, id] of Object.entries(room.rejoinCodes)) if (id === action.player) delete room.rejoinCodes[existing];
-      room.rejoinCodes[code] = action.player;
+    case 'unban':
+      unban(room, action.player);
       return null;
-    }
     case 'transferHost': {
       const next = room.members.find((m) => m.id === action.player && !m.absent);
       if (!next) return null;
-      room.hostId = next.id;
-      room.hostLostAt = next.connected ? null : env.now;
-      // With a narrating host, the new host takes over the narration and the old one gets a part.
+      handOverHost(room, next, env.now);
+      // With a narrating host, the new host takes over the narration (in the lobby, the old one gets a part).
       syncCasting(room, env.random, library);
       return null;
     }
@@ -571,8 +603,10 @@ function admin(room: MysteryRoom, action: MysteryAdmin, env: Env, library: reado
       room.accusations = {};
       room.reports = {};
       room.revealStep = 0;
-      room.members = room.members.filter((m) => !m.absent);
-      room.kicked = [];
+      // Everyone in this story, and anyone out of it whose phone is here; nobody banned.
+      room.members = nextGameMembers(room);
+      if (room.hostId && !room.members.some((m) => m.id === room.hostId)) handOverHost(room, room.members.find((m) => m.connected), env.now);
+      room.dropped = [];
       room.casting = {};
       syncCasting(room, env.random, library, true);
       cue(room, 'lobby');
@@ -584,48 +618,18 @@ function admin(room: MysteryRoom, action: MysteryAdmin, env: Env, library: reado
 
 /* ---------- timers ---------- */
 
-/**
- * Phones that drop are marked away only while the story is being played: not in the lobby, and not at the reveal and
- * scores, where everyone is watching the TV with their phone locked (and "Play another story" keeps only those here).
- */
-const tracksAbsence = (room: MysteryRoom) => room.phase !== 'lobby' && room.phase !== 'reveal' && room.phase !== 'scores';
-
 export function mysteryNextAlarm(room: MysteryRoom): number | null {
-  const times: number[] = [];
+  // Only the host hand-over: nobody is taken out for being offline. Handing over needs someone connected to take it;
+  // when everyone has left, a reconnect does it instead.
   if (room.hostId && room.hostLostAt !== null && room.members.some((m) => m.connected && !m.absent && m.id !== room.hostId)) {
-    times.push(room.hostLostAt + HOST_GRACE_MS);
+    return room.hostLostAt + HOST_GRACE_MS;
   }
-  if (tracksAbsence(room)) {
-    for (const m of room.members) if (!m.connected && !m.absent) times.push(m.lastSeen + ABSENT_AFTER_MS);
-  }
-  return times.length ? Math.min(...times) : null;
+  return null;
 }
 
 export function tickMystery(room: MysteryRoom, env: Env, library: readonly Story[] = STORIES) {
-  const hostBefore = room.hostId;
-  if (room.hostId === null) {
-    const next = room.members.find((m) => m.connected && !m.absent);
-    if (next) room.hostId = next.id;
-  }
-  if (room.hostId && room.hostLostAt !== null && env.now >= room.hostLostAt + HOST_GRACE_MS) {
-    const start = room.members.findIndex((m) => m.id === room.hostId);
-    const next = [...room.members.slice(start + 1), ...room.members.slice(0, start)].find((m) => m.connected && !m.absent);
-    if (next) {
-      room.hostId = next.id;
-      room.hostLostAt = null;
-    }
-  }
-  if (room.hostId !== hostBefore) syncCasting(room, env.random, library);
-  if (tracksAbsence(room)) {
-    let changed = false;
-    for (const m of room.members) {
-      if (!m.connected && !m.absent && env.now >= m.lastSeen + ABSENT_AFTER_MS) {
-        m.absent = true;
-        changed = true;
-      }
-    }
-    if (changed) afterPresenceChange(room);
-  }
+  // With a host who only narrates, whoever stands in narrates (in the lobby, the casting is redrawn around them).
+  if (tickHost(room, env.now)) syncCasting(room, env.random, library);
 }
 
 /* ---------- scoring ---------- */
@@ -657,12 +661,12 @@ export interface MysteryScore {
 export function scoresOf(room: MysteryRoom, story: Story): MysteryScore[] {
   const killer = story.solution.killer;
   const killerPlayer = Object.entries(room.casting).find(([, c]) => c === killer)?.[0];
-  const others = Object.entries(room.accusations).filter(([id]) => id !== killerPlayer);
+  const others = Object.entries(room.accusations).filter(([id]) => id !== killerPlayer && !isDropped(room, id));
   const onKiller = others.filter(([, target]) => target === killer).length;
   const escaped = onKiller * 2 < others.length || others.length === 0;
   const rows: MysteryScore[] = [];
   for (const [id, part] of Object.entries(room.casting)) {
-    if (isKicked(room, id) || !room.members.some((m) => m.id === id)) continue;
+    if (isDropped(room, id) || !room.members.some((m) => m.id === id)) continue;
     const character = part === DETECTIVE ? undefined : story.characters.find((c) => c.id === part);
     const report = room.reports[id];
     const accused = room.accusations[id] ?? null;
@@ -745,7 +749,8 @@ export interface MysteryRoomView {
   gameId: string | null;
   settings: MysterySettings;
   hostName: string | null;
-  players: { id: PlayerId; name: string; connected: boolean; absent: boolean; isHost: boolean; part: CharacterId | null }[];
+  /** `absent`: out of this story (kicked, left, banned, or arrived to watch); `out` says why. */
+  players: { id: PlayerId; name: string; connected: boolean; absent: boolean; out?: OutReason; isHost: boolean; part: CharacterId | null }[];
   /** Every story, for the lobby. */
   stories: StoryCard[];
   /** The chosen story's public side, or null. */
@@ -766,7 +771,9 @@ export interface MysteryRoomView {
     id: PlayerId;
     name: string;
     isHost: boolean;
-    /** What you are this game. A narrating host, or someone who arrives as it ends, may have no part. */
+    /** Set when you're out of this story: you watch, with nothing private, and you're in the next one. */
+    out: OutReason | null;
+    /** What you are this game. A narrating host, or someone out of the story, has no part. */
     part: 'character' | 'detective' | 'none';
     sheet: CharacterSheet | null;
     /** Your private clues and directions, newest first. */
@@ -790,7 +797,6 @@ export interface MysteryRoomView {
   /** On the final screen: everyone's points and who accused whom. */
   scores: (MysteryScore & { partName: string; accusedName: string | null })[] | null;
   cue: MysteryRoom['cue'];
-  rejoinCodes: { code: string; name: string }[] | null;
   tvConnected: boolean;
 }
 
@@ -857,7 +863,7 @@ export function viewMystery(room: MysteryRoom, viewer: PlayerId | 'tv', library:
   const started = room.phase !== 'lobby';
   const played = playedCharacters(room);
   const playerOf = (character: CharacterId) =>
-    Object.entries(room.casting).find(([id, c]) => c === character && !isKicked(room, id) && room.members.some((m) => m.id === id))?.[0] ?? null;
+    Object.entries(room.casting).find(([id, c]) => c === character && !isDropped(room, id) && room.members.some((m) => m.id === id))?.[0] ?? null;
 
   const castCharacters = story ? (started ? castIds(room) : [...new Set(Object.values(room.casting))].filter((c) => c !== DETECTIVE)) : [];
   const cast: CastMember[] = story
@@ -875,8 +881,10 @@ export function viewMystery(room: MysteryRoom, viewer: PlayerId | 'tv', library:
     for (let a = 1; a <= room.act; a++) chapters.push({ key: `act:${a}`, title: `Act ${a}: ${story.acts[a - 1]!.title}`, text: story.acts[a - 1]!.narration });
   }
 
-  const myPart = me ? room.casting[me.id] : undefined;
-  const myCharacter = story && me && myPart && myPart !== DETECTIVE && started && !isKicked(room, me.id) ? story.characters.find((c) => c.id === myPart) : undefined;
+  // Someone out of the story sees nothing private: no sheet, no truth card, no inbox, even for a part they had.
+  const out = !!me?.absent;
+  const myPart = me && !out ? room.casting[me.id] : undefined;
+  const myCharacter = story && me && myPart && myPart !== DETECTIVE && started ? story.characters.find((c) => c.id === myPart) : undefined;
   const isHost = !!me && me.id === room.hostId;
   const narration = story && started ? passageNow(room, story) : null;
 
@@ -897,8 +905,9 @@ export function viewMystery(room: MysteryRoom, viewer: PlayerId | 'tv', library:
       name: m.name,
       connected: m.connected,
       absent: m.absent,
+      out: m.out,
       isHost: m.id === room.hostId,
-      part: isKicked(room, m.id) ? null : room.casting[m.id] ?? null,
+      part: isDropped(room, m.id) ? null : room.casting[m.id] ?? null,
     })),
     stories: library.map(storyCard),
     story: story
@@ -928,7 +937,8 @@ export function viewMystery(room: MysteryRoom, viewer: PlayerId | 'tv', library:
           id: me.id,
           name: me.name,
           isHost,
-          part: myPart === undefined || isKicked(room, me.id) ? 'none' : myPart === DETECTIVE ? 'detective' : 'character',
+          out: out ? me.out ?? 'kicked' : null,
+          part: myPart === undefined ? 'none' : myPart === DETECTIVE ? 'detective' : 'character',
           sheet: myCharacter
             ? {
                 id: myCharacter.id,
@@ -945,10 +955,10 @@ export function viewMystery(room: MysteryRoom, viewer: PlayerId | 'tv', library:
                 killerTruth: myCharacter.killer ? myCharacter.killerTruth ?? null : null,
               }
             : null,
-          inbox: story && myCharacter && !isKicked(room, me.id) ? items(story, room.deliveries, (d) => d.to === myCharacter.id) : [],
-          ready: room.ready.includes(me.id),
-          accused: room.accusations[me.id] ?? null,
-          report: room.reports[me.id] ?? null,
+          inbox: story && myCharacter ? items(story, room.deliveries, (d) => d.to === myCharacter.id) : [],
+          ready: !out && room.ready.includes(me.id),
+          accused: out ? null : room.accusations[me.id] ?? null,
+          report: out ? null : room.reports[me.id] ?? null,
           script:
             isHost && story && started
               ? {
@@ -996,7 +1006,6 @@ export function viewMystery(room: MysteryRoom, viewer: PlayerId | 'tv', library:
           }))
         : null,
     cue: room.cue,
-    rejoinCodes: isHost ? Object.entries(room.rejoinCodes).map(([code, id]) => ({ code, name: nameOf(room, id) })) : null,
     tvConnected: room.tvConnected,
   };
 }
