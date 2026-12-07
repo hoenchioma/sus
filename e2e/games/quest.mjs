@@ -49,13 +49,24 @@ export async function playQuest(browser, base, artifacts, { skin, players: count
       const card = inspected.locator('xpath=ancestor::div[contains(@class,"rounded-card")]');
       const side = card.getByText(/is on the .+ side\.|পক্ষের।/);
       if (await visible(side)) throw new Error(`${NAMES[players.indexOf(p)]}'s Spy result shows before it's held`);
-      const box = await card.getByText(/Hold to see their side|কোন পক্ষের দেখতে চেপে ধরুন/).boundingBox();
+      const gotIt = card.getByRole('button', { name: /Got it|বুঝেছি/ });
+      if (await gotIt.isEnabled()) throw new Error(`${NAMES[players.indexOf(p)]} can put the Spy result away without seeing it`);
+      const box = await card.getByText(/Hold to see their side|কোন পক্ষের তা দেখতে চেপে ধরুন/).boundingBox();
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.down();
       await side.waitFor({ timeout: 3000 });
       await page.mouse.up();
+      // Counted only once it's put away, so a blocked tap is just tried again.
+      if (!(await tap(gotIt))) return false;
       spiesRead++;
-      return tap(card.getByRole('button', { name: /Got it|বুঝেছি/ }));
+      if (spiesRead === 1) {
+        // A result once put away stays away, even after the phone reloads.
+        await page.reload();
+        await page.getByText(`· ${code}`).first().waitFor();
+        await sleep(1500);
+        if (await visible(page.getByText(/🕵️ (You inspected|আপনি .+পরীক্ষা করলেন)/))) throw new Error('a Spy result came back after a reload');
+      }
+      return true;
     }
 
     const propose = page.getByRole('button', { name: /Propose this team|প্রস্তাব করুন/ });
@@ -84,8 +95,9 @@ export async function playQuest(browser, base, artifacts, { skin, players: count
 
     const spy = page.getByText(/🕵️ (Choose someone to inspect|কাকে পরীক্ষা করবেন)/);
     if (await visible(spy)) {
+      if (!(await pick(spy.locator('xpath=ancestor::div[contains(@class,"rounded-card")]').locator('button')))) return false;
       spiesPicked++;
-      return pick(spy.locator('xpath=ancestor::div[contains(@class,"rounded-card")]').locator('button'));
+      return true;
     }
 
     if (await visible(page.getByText(/Point them out|দেখিয়ে দিন/))) return pick(page.locator('button.from-mafia'));

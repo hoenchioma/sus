@@ -474,7 +474,7 @@ const bn: UiText = {
   spyWaiting: (s) => `${s} একজনকে পরীক্ষা করছেন…`,
   spyResult: (t, side) => `${t} ${side} পক্ষের।`,
   spyDone: (t) => `আপনি ${t}-কে পরীক্ষা করলেন।`,
-  holdToSeeSpy: 'কোন পক্ষের দেখতে চেপে ধরুন',
+  holdToSeeSpy: 'কোন পক্ষের তা দেখতে চেপে ধরুন',
   spyChecked: (s, t) => `${s} ${t}-কে পরীক্ষা করেছেন`,
   lastChance: (g) => `শেষ সুযোগ: ${g} বাছাই করছেন…`,
   guessPrompt: 'অন্য পক্ষ কাকে রক্ষা করছে? তাকে দেখিয়ে দিন।',
