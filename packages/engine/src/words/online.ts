@@ -181,6 +181,8 @@ export function setWordsConnected(room: WordsRoom, playerId: PlayerId, connected
     if (playerId === room.hostId) room.hostLostAt = now;
     return;
   }
+  // A player marked away by the old absence timer (before players were only ever taken out on purpose) is simply back.
+  if (member.absent && member.out === undefined) member.absent = false;
   hostIsBack(room, member);
 }
 

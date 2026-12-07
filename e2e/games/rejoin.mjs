@@ -1,7 +1,8 @@
 // Rejoining by name on the real server, with phones as plain WebSocket clients, in a Polashi game of five:
 // - a phone that lost its saved token comes back by name: straight in from the same phone (same browser key);
-// - from another phone, the host is asked, and only an Allow lets it in (a Deny doesn't), sharing the seat, so the
-//   player's own phone still works; nobody gets a seat, or its role, just by typing a name;
+// - from another phone, the host is asked, and only an Allow lets it in (a Deny doesn't): for a player who is away it
+//   shares the seat, so their own phone still works; for a player who is here, it's flagged as a replacement and,
+//   allowed, signs their old phone out; nobody gets a seat, or its role, just by typing a name;
 // - a player the host took out of the game comes back by name to watch, and can't play; there are no rejoin codes;
 // - with the option off, a lost token can't come back by name at all.
 import { sleep, until, wsRoom } from '../ws.mjs';
@@ -29,23 +30,40 @@ export async function play(_browser, base) {
     const same = await open({ name: 'ishan', phone: ishan.phone });
     if (!same.ok || same.p.view.you?.id !== seat) throw new Error(`the same phone didn't get its seat back: ${same.error ?? 'other seat'}`);
 
-    // 2. Someone on another phone types Bea's name: the host is asked, and a Deny keeps them out.
+    // 2. Someone on another phone types Bea's name while Bea is here: the host is asked, flagged as a replacement
+    //    (Bea is here), and a Deny keeps them out.
     const other = await open({ name: 'Bea' });
     if (!other.asking) throw new Error(`another phone wasn't sent to the host: ${other.error ?? 'joined'}`);
     await until(() => host.options?.requests?.some((r) => r.name === 'Bea'), 'the host to see the request');
+    if (!host.options.requests.find((r) => r.name === 'Bea').replace) throw new Error("the host wasn't told Bea is here");
     if (bea.options?.requests) throw new Error('a non-host phone sees rejoin requests');
     send(host, { type: 'answerRejoin', id: host.options.requests[0].id, allow: false });
     await until(() => other.p.errors.length, 'the denial');
     if (other.p.view) throw new Error('a denied phone got a view');
 
-    // 3. Ishan on a borrowed phone: the host allows it, and both his phones share the seat.
+    // 2b. Bea switches phones: the host allows the replacement, the new phone gets her seat, the old one is signed out.
+    const beaSeat = bea.view.you.id;
+    const newPhone = await open({ name: 'Bea' });
+    await until(() => host.options?.requests?.some((r) => r.name === 'Bea' && r.replace), 'the replacement request');
+    send(host, { type: 'answerRejoin', id: host.options.requests.find((r) => r.name === 'Bea').id, allow: true });
+    await until(() => newPhone.p.view?.you, 'the new phone to get a view');
+    if (newPhone.p.view.you.id !== beaSeat) throw new Error('the replacing phone got a different seat');
+    await until(() => bea.socket.readyState === WebSocket.CLOSED, "Bea's old phone to be signed out");
+
+    // 3. Ishan's phone is away again, and he borrows one: the host allows it (not a replacement, since he's away), and
+    //    both phones share the seat, so his own phone, back, still works.
+    same.p.socket.close();
+    await until(() => host.view.players.find((x) => x.id === seat)?.connected === false, "Ishan's phone to drop again");
     const asked = await open({ name: 'Ishan' });
     if (!asked.asking) throw new Error('the borrowed phone was not sent to the host');
     await until(() => host.options?.requests?.some((r) => r.name === 'Ishan'), 'the second request');
-    send(host, { type: 'answerRejoin', id: host.options.requests.find((r) => r.name === 'Ishan').id, allow: true });
+    const request = host.options.requests.find((r) => r.name === 'Ishan');
+    if (request.replace) throw new Error('a request for an away player was flagged as a replacement');
+    send(host, { type: 'answerRejoin', id: request.id, allow: true });
     await until(() => asked.p.view?.you, 'the allowed phone to get a view');
     if (asked.p.view.you.id !== seat || asked.p.view.you.role !== role) throw new Error('the allowed phone got a different seat');
-    if (same.p.socket.readyState !== WebSocket.OPEN) throw new Error("Ishan's own phone was closed");
+    const own = await open({ token: same.p.token });
+    if (!own.ok || own.p.view.you?.id !== seat) throw new Error("Ishan's own phone couldn't get back into the shared seat");
 
     // 4. An old phone sending a rejoin code is told there are none.
     const old = await open({ name: 'x' });

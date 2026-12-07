@@ -461,6 +461,58 @@ describe('online room: offline, kick, leave, ban and newcomers', () => {
     expect(t.room.day?.stage).toBe('result');
   });
 
+  it('asks again for night picks aimed at a player taken out, even after everyone had answered', () => {
+    const { room, id, run } = started(roles);
+    for (const m of room.members) {
+      room.night!.cards[m.id]!.forEach((card, i) => {
+        const target = card.kind === 'action' && (card.key === 'mafia' || card.key === 'doctor') ? id('ed') : null;
+        run(m.name, { type: 'pick', card: i, target });
+      });
+    }
+    expect(room.night!.stage).toBe('pause');
+    run('ali', { type: 'admin', action: { kind: 'kick', player: id('ed') } });
+    // The Mafia's votes and the Doctor's save on ed are open again, and the night waits for them.
+    expect(Object.values(room.night!.mafiaVotes)).not.toContain(id('ed'));
+    expect(room.night!.cards[id('ali')]!.some((c) => c.key === 'mafia' && c.target === undefined)).toBe(true);
+    expect(room.night!.cards[id('cy')]!.some((c) => c.key === 'doctor' && c.target === undefined)).toBe(true);
+    expect(room.night!.stage).toBe('awake');
+    expect(room.deadline).toBeNull();
+  });
+
+  it('keeps a narrated role awake for a random while when its only holder is taken out during its turn', () => {
+    const { room, id, run } = started(roles, { nightStyle: 'narrated', sleepSeconds: 3, rules: { deathReveal: 'none' } });
+    for (const m of room.members) run(m.name, { type: 'ready' });
+    let now = 0;
+    for (let i = 0; i < 30; i++) {
+      const night = room.night!;
+      const entry = night.queue[night.current]!;
+      if (night.stage === 'awake' && entry.key === 'doctor' && !entry.fake) break;
+      for (const m of room.members) {
+        const view = viewFor(room, m.id);
+        if (!view.night?.awake) continue;
+        for (const card of view.night.cards) if (card.target === undefined) run(m.name, { type: 'pick', card: card.index, target: null }, now);
+        run(m.name, { type: 'done' }, now);
+      }
+      now += 6_000;
+      tick(room, env(now));
+    }
+    expect(room.cue?.id).toBe('wake:doctor');
+    run('ali', { type: 'admin', action: { kind: 'kick', player: id('cy') } }, now);
+    // Not "Doctor, close your eyes" the moment cy goes: that would say cy was the Doctor.
+    expect(room.cue?.id).toBe('wake:doctor');
+    expect(room.deadline! - now).toBeGreaterThanOrEqual(5000);
+    expect(room.deadline! - now).toBeLessThan(10_000);
+  });
+
+  it('lets a player marked away by the old absence timer back in when their phone reconnects', () => {
+    const { room, id } = started(roles);
+    const ed = room.members.find((m) => m.name === 'ed')!;
+    ed.absent = true;
+    delete ed.out;
+    setConnected(room, id('ed'), true, 0);
+    expect(ed.absent).toBe(false);
+  });
+
   it("kick mid-game: dies with the usual reveal, can't act from any phone, watches, and is in the next lobby", () => {
     const { room, id, run } = toVote();
     const gu = room.members.find((m) => m.name === 'gu')!;

@@ -78,7 +78,7 @@ interface Attachment {
   /** Closed for going quiet: no longer counted as here. */
   silent?: boolean;
   /** Waiting for the host to let this phone back into a seat (rejoin by name from another phone). */
-  ask?: { id: string; seat: string; name: string };
+  ask?: { id: string; seat: string; name: string; replace?: boolean };
 }
 
 type ClientMessage =
@@ -93,6 +93,8 @@ type ClientMessage =
 
 /** A phone's key for this app: a random ID its browser keeps (see apps/web/src/lib/room.ts). */
 const isPhoneKey = (key: unknown): key is string => typeof key === 'string' && /^[0-9a-f-]{16,40}$/i.test(key);
+/** Requests to be let back in that can wait for the host at once. */
+const MAX_REJOIN_ASKS = 4;
 const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
 /**
  * A phone that hasn't sent anything for this long has gone (it pings every 10 seconds), even if its socket never
@@ -268,9 +270,16 @@ export class RoomObject extends DurableObject<Env> {
     ws.send(JSON.stringify({ type: 'joined', token: member.token }));
   }
 
+  /** Withdraws a phone's request to be let back in (a newer one for the same seat replaced it). */
+  private dropAsk(ws: WebSocket, att: Attachment) {
+    ws.serializeAttachment({ ...att, ask: undefined } satisfies Attachment);
+    ws.send(JSON.stringify({ type: 'error', message: 'Another phone asked for that seat after you.' }));
+    ws.send(JSON.stringify({ type: 'askDone' }));
+  }
+
   /** Phones asking the host to let them back into a seat, for the host's screen. */
   private requests() {
-    return this.sockets().flatMap(({ att }) => (att.ask ? [{ id: att.ask.id, name: att.ask.name }] : []));
+    return this.sockets().flatMap(({ att }) => (att.ask ? [{ id: att.ask.id, name: att.ask.name, replace: !!att.ask.replace }] : []));
   }
 
   /**
@@ -433,7 +442,14 @@ export class RoomObject extends DurableObject<Env> {
       if (seat) {
         if (seat.out === 'banned') return this.turnAway(ws, true);
         if (!isPhoneKey(msg.phone) || seat.phone !== msg.phone) {
-          ws.serializeAttachment({ ...att, ask: { id: crypto.randomUUID(), seat: seat.id, name: seat.name } } satisfies Attachment);
+          // A seat whose player is here can only be taken over as a replacement: the host is told they're here, and
+          // if they allow it, the player's current phone is signed out.
+          const replace = seat.connected && !seat.absent;
+          // One request per seat (a newer one replaces it), and only a few at a time, so the host's screen can't be flooded.
+          const asks = this.sockets().filter((s) => s.att.ask);
+          for (const s of asks.filter((x) => x.att.ask!.seat === seat.id)) this.dropAsk(s.ws, s.att);
+          if (this.sockets().filter((s) => s.att.ask).length >= MAX_REJOIN_ASKS) return fail('The host has too many requests waiting. Try again in a moment.');
+          ws.serializeAttachment({ ...att, ask: { id: crypto.randomUUID(), seat: seat.id, name: seat.name, ...(replace ? { replace: true } : {}) } } satisfies Attachment);
           ws.send(JSON.stringify({ type: 'asking', name: seat.name }));
           this.broadcast();
           return;
@@ -466,9 +482,10 @@ export class RoomObject extends DurableObject<Env> {
 
     if (msg.type === 'answerRejoin') {
       if (att.playerId !== room.hostId) return fail('Only the host can let someone back in');
+      if (typeof msg.id !== 'string') return;
       const asker = this.sockets().find((s) => s.att.ask?.id === msg.id);
       if (!asker) return;
-      const { seat } = asker.att.ask!;
+      const { seat, replace } = asker.att.ask!;
       const member = room.members.find((m) => m.id === seat);
       // A seat whose player has since been banned can't be let back into, even by the host.
       if (msg.allow !== true || !member || member.out === 'banned' || banFor(room, { name: member.name })) {
@@ -478,6 +495,8 @@ export class RoomObject extends DurableObject<Env> {
         this.broadcast();
         return;
       }
+      // A replacement takes the seat over: the seat gets a new token, so the player's old phone is signed out.
+      if (replace) member.token = crypto.randomUUID();
       this.seat(asker.ws, asker.att, seat);
       return this.commit();
     }

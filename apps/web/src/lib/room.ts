@@ -32,7 +32,7 @@ const tokenKey = (code: string) => `sus.token.${code}`;
 export interface RoomOptions {
   rejoinByName: boolean;
   /** For the host: phones asking to be let back into a seat (rejoin by name from another phone). */
-  requests?: { id: string; name: string }[];
+  requests?: { id: string; name: string; replace?: boolean }[];
   /** For a phone that asked: the seat it asked for, while the host decides. */
   asking?: string | null;
   /** For the host: in-game players whose phones are offline, and since when (server time). */

@@ -366,6 +366,8 @@ export function setConnected(room: Room, playerId: PlayerId, connected: boolean,
     if (playerId === room.hostId) room.hostLostAt = now;
     return;
   }
+  // A player marked away by the old absence timer (before players were only ever taken out on purpose) is simply back.
+  if (member.absent && member.out === undefined) member.absent = false;
   if (hostIsBack(room, member)) announce(room, 'host', `${member.name} is now the host`);
 }
 
@@ -935,7 +937,8 @@ function removeFromGame(room: Room, target: Member, reason: 'kicked' | 'banned' 
       return null;
     }
   }
-  room.confirmRemove = null;
+  // A player leaving doesn't wipe the host's pending confirmation about someone else.
+  if (reason !== 'left' || room.confirmRemove?.player === target.id) room.confirmRemove = null;
   forgetOwner(room, target.id);
   if (reason === 'banned') banMember(room, target, env);
   else if (reason === 'left') leaveGame(target, env);
@@ -944,8 +947,34 @@ function removeFromGame(room: Room, target: Member, reason: 'kicked' | 'banned' 
   room.pendingAdjust[target.id] = false;
   // Whatever they had picked tonight no longer counts.
   if (room.night) {
-    delete room.night.cards[target.id];
-    delete room.night.mafiaVotes[target.id];
+    const night = room.night;
+    delete night.cards[target.id];
+    delete night.mafiaVotes[target.id];
+    // Picks aimed at them are asked again (the Mafia can choose another victim, the Doctor another player), as long
+    // as their turn is still on: every pick in a quick night, the role that's awake in a narrated one.
+    const quick = room.settings.nightStyle === 'quick';
+    const entry = night.queue[night.current];
+    const askedNow = (id: PlayerId) => quick || (night.stage === 'awake' && !!entry && holdersOf(room.setup!, entry.key).includes(id));
+    for (const [id, cards] of Object.entries(night.cards)) {
+      if (!askedNow(id)) continue;
+      for (const card of cards) {
+        if (card.target !== target.id) continue;
+        card.target = undefined;
+        night.done = night.done.filter((d) => d !== id);
+      }
+    }
+    for (const [voter, choice] of Object.entries(night.mafiaVotes)) if (choice === target.id && askedNow(voter)) delete night.mafiaVotes[voter];
+    // Everyone had answered and the night was about to end: it waits for the new answers instead.
+    if (quick && night.stage === 'pause' && Object.values(night.cards).some((cs) => cs.some((c) => c.target === undefined))) {
+      night.stage = 'awake';
+      room.deadline = null;
+    }
+    // In a narrated night, the role that's awake can't fall asleep the moment its holder is taken out: that would say
+    // whose role it was. Like a role called for nobody, it sleeps after a random while.
+    if (!quick && night.stage === 'awake' && entry && !entry.fake && !holdersAwake(room, entry.key, liveState(room)!).length && !winner) {
+      room.deadline = env.now + 5000 + Math.floor(env.random() * 5000);
+      return null;
+    }
   }
   // Their vote no longer counts, and votes for them can be cast again.
   if (room.day) {

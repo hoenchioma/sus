@@ -28,6 +28,8 @@ export type Stage = 'lobby' | 'game' | 'over';
 
 const COME_BACK_EN = "Come back with the room's link to watch; you'll be in the next game.";
 const COME_BACK_BN = 'রুমের লিংক দিয়ে ফিরে এসে দেখতে পারবেন; পরের খেলায় আপনি থাকবেন।';
+const NO_COMING_BACK_EN = "You can join again in the room's next game.";
+const NO_COMING_BACK_BN = 'রুমের পরের খেলায় আবার যোগ দিতে পারবেন।';
 
 const TEXT = {
   en: {
@@ -38,8 +40,12 @@ const TEXT = {
     byNameHint: 'Anyone whose phone lost the room can come back by typing the same name: from the same phone straight away, from another phone once you let them in.',
     joinHint: 'Already in this game? Type the same name to get back in.',
     wantsBack: (name: string) => `↩ ${name} wants back in from another phone`,
+    wantsReplace: (name: string) => `📱 ${name} wants to switch to another phone`,
+    replaceHint: (name: string) =>
+      `${name} is in the game right now on their current phone. Allow it and that phone is signed out; the new one takes over their seat and role. Deny if this isn't ${name}.`,
     deny: 'Deny',
     letIn: 'Let in',
+    replace: 'Switch phones',
     asking: (name: string) => `Asked the host to let you back in as ${name}…`,
     offlineTitle: (names: string[]) => `📵 ${names.join(', ')} ${names.length > 1 ? 'are' : 'is'} offline`,
     offlineBody: "The game waits for them, and they carry on when they're back. Or take them out of this game; they can come back for the next one.",
@@ -98,8 +104,12 @@ const TEXT = {
     byNameHint: 'কারও ফোন রুম হারালে একই নাম লিখে ফিরতে পারবেন: একই ফোন থেকে সঙ্গে সঙ্গে, অন্য ফোন থেকে আপনি ঢুকতে দিলে।',
     joinHint: 'আগেই এই খেলায় আছেন? ফিরতে একই নাম লিখুন।',
     wantsBack: (name: string) => `↩ ${name} অন্য ফোন থেকে ফিরতে চান`,
+    wantsReplace: (name: string) => `📱 ${name} অন্য ফোনে যেতে চান`,
+    replaceHint: (name: string) =>
+      `${name} এখন তাঁর ফোনে খেলায় আছেন। অনুমতি দিলে সেই ফোন বেরিয়ে যাবে, নতুন ফোন তাঁর জায়গা ও চরিত্র পাবে। এটা ${name} না হলে না বলুন।`,
     deny: 'না',
     letIn: 'ঢুকতে দিন',
+    replace: 'ফোন বদলান',
     asking: (name: string) => `${name} হিসেবে ফিরতে হোস্টের অনুমতি চাওয়া হয়েছে…`,
     offlineTitle: (names: string[]) => `📵 ${names.join(', ')} অফলাইন`,
     offlineBody: 'খেলা তাঁদের জন্য অপেক্ষা করবে, ফিরলে তাঁরা আবার খেলবেন। অথবা এই খেলা থেকে বাদ দিন; পরের খেলায় ফিরতে পারবেন।',
@@ -401,7 +411,10 @@ export function LeaveButton({
   const t = TEXT[lang];
   const [open, setOpen] = useState(false);
   const [successor, setSuccessor] = useState<string | null>(null);
-  const text = moment === 'playing' ? t.leaveText.playing[game] : t.leaveText[moment];
+  // Coming back to watch is by name (the seat gets a new token when they leave), so without rejoin by name, don't promise it.
+  const { rejoinByName } = useRoomOptions();
+  const full = moment === 'playing' ? t.leaveText.playing[game] : t.leaveText[moment];
+  const text = rejoinByName ? full : full.replace(lang === 'bn' ? COME_BACK_BN : COME_BACK_EN, lang === 'bn' ? NO_COMING_BACK_BN : NO_COMING_BACK_EN).trim();
   return (
     <>
       <Button tone="ghost" className={`w-full !text-mafia ${className}`} onClick={() => setOpen(true)}>
@@ -531,15 +544,26 @@ export function RoomNotices() {
   return (
     <div className="pointer-events-none fixed inset-x-0 top-0 z-50 mx-auto flex w-full max-w-lg flex-col gap-2 p-3 pt-[max(0.75rem,env(safe-area-inset-top))] [&>*]:pointer-events-auto">
       {requests?.map((r) => (
-        <div key={r.id} className="rounded-2xl bg-night-700 p-3 shadow-[0_10px_30px_-10px_rgba(0,0,0,0.9)] ring-1 ring-sky/40 animate-rise">
-          <p className="font-bold">{TEXT.en.wantsBack(r.name)}</p>
-          <p className="font-bangla text-sm text-mist">{TEXT.bn.wantsBack(r.name)}</p>
+        <div key={r.id} className={`rounded-2xl bg-night-700 p-3 shadow-[0_10px_30px_-10px_rgba(0,0,0,0.9)] ring-1 animate-rise ${r.replace ? 'ring-sun/60' : 'ring-sky/40'}`}>
+          {r.replace ? (
+            <>
+              <p className="font-bold">{TEXT.en.wantsReplace(r.name)}</p>
+              <p className="text-sm text-mist">{TEXT.en.replaceHint(r.name)}</p>
+              <p className="font-bangla text-sm text-mist">{TEXT.bn.wantsReplace(r.name)}</p>
+              <p className="font-bangla text-sm text-mist">{TEXT.bn.replaceHint(r.name)}</p>
+            </>
+          ) : (
+            <>
+              <p className="font-bold">{TEXT.en.wantsBack(r.name)}</p>
+              <p className="font-bangla text-sm text-mist">{TEXT.bn.wantsBack(r.name)}</p>
+            </>
+          )}
           <div className="mt-2 flex gap-2">
             <Button tone="ghost" className="min-h-10 flex-1" onClick={() => answerRejoin(r.id, false)}>
               {both(TEXT.en.deny, TEXT.bn.deny)}
             </Button>
             <Button className="min-h-10 flex-1" onClick={() => answerRejoin(r.id, true)}>
-              {both(TEXT.en.letIn, TEXT.bn.letIn)}
+              {r.replace ? both(TEXT.en.replace, TEXT.bn.replace) : both(TEXT.en.letIn, TEXT.bn.letIn)}
             </Button>
           </div>
         </div>
