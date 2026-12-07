@@ -27,6 +27,8 @@ export async function playQuest(browser, base, artifacts, { skin, players: count
   await host.getByRole('button', { name: preset, exact: true }).click();
   await host.getByRole('button', { name: /Deal characters/ }).click();
 
+  let spiesPicked = 0;
+  let spiesRead = 0;
   const pick = async (options) => tap(options.nth(Math.floor(Math.random() * (await options.count()))));
 
   const step = async (p) => {
@@ -39,6 +41,21 @@ export async function playQuest(browser, base, artifacts, { skin, players: count
       p.revealed = true;
       await holdAndRelease(page, page.getByText(/Hold to see your character|চরিত্র দেখতে চেপে ধরুন/).first());
       return tap(gotIt);
+    }
+
+    // After inspecting, the Spy's phone shows what they found, behind a hold, until they tap Got it.
+    const inspected = page.getByText(/🕵️ (You inspected|আপনি .+পরীক্ষা করলেন)/);
+    if (await visible(inspected)) {
+      const card = inspected.locator('xpath=ancestor::div[contains(@class,"rounded-card")]');
+      const side = card.getByText(/is on the .+ side\.|পক্ষের।/);
+      if (await visible(side)) throw new Error(`${NAMES[players.indexOf(p)]}'s Spy result shows before it's held`);
+      const box = await card.getByText(/Hold to see their side|কোন পক্ষের দেখতে চেপে ধরুন/).boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await side.waitFor({ timeout: 3000 });
+      await page.mouse.up();
+      spiesRead++;
+      return tap(card.getByRole('button', { name: /Got it|বুঝেছি/ }));
     }
 
     const propose = page.getByRole('button', { name: /Propose this team|প্রস্তাব করুন/ });
@@ -66,7 +83,10 @@ export async function playQuest(browser, base, artifacts, { skin, players: count
     }
 
     const spy = page.getByText(/🕵️ (Choose someone to inspect|কাকে পরীক্ষা করবেন)/);
-    if (await visible(spy)) return pick(spy.locator('xpath=ancestor::div[contains(@class,"rounded-card")]').locator('button'));
+    if (await visible(spy)) {
+      spiesPicked++;
+      return pick(spy.locator('xpath=ancestor::div[contains(@class,"rounded-card")]').locator('button'));
+    }
 
     if (await visible(page.getByText(/Point them out|দেখিয়ে দিন/))) return pick(page.locator('button.from-mafia'));
     return false;
@@ -93,7 +113,11 @@ export async function playQuest(browser, base, artifacts, { skin, players: count
     if (await visible(winner)) {
       if (!reloaded) throw new Error('game ended before the reload check ran');
       if (errors.length) throw new Error(`page errors: ${errors.slice(0, 3).join(' | ')}`);
-      return (await winner.innerText()).trim();
+      if (spiesRead !== spiesPicked) {
+        await saveScreens(artifacts, [...players.map((p) => p.page), tv]);
+        throw new Error(`the Spy inspected ${spiesPicked} times but saw ${spiesRead} results`);
+      }
+      return `${(await winner.innerText()).trim()}${spiesPicked ? `; the Spy inspected ${spiesPicked} and saw each result` : ''}`;
     }
     if (!acted) await sleep(500);
   }

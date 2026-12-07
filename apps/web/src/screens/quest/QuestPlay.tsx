@@ -389,6 +389,10 @@ function Game({ view, text, send, clockOffset }: { view: View; text: QuestText; 
   const nameOf = (id: string) => view.players.find((p) => p.id === id)?.name ?? '?';
   const [team, setTeam] = useState<string[]>([]);
   const [peek, setPeek] = useState(false);
+  // How many of your Spy results you've read: a new one waits on screen, behind a hold, until you have.
+  const [spySeen, setSpySeen] = useState(0);
+  const [spyHeld, setSpyHeld] = useState(false);
+  const spyNew = you.spyResults.length > spySeen ? you.spyResults[you.spyResults.length - 1]! : null;
   const left = useSecondsLeft(view.deadline, clockOffset);
   const size = b.teams[b.chapter - 1]!;
   const isCommander = b.commander === you.id;
@@ -404,6 +408,18 @@ function Game({ view, text, send, clockOffset }: { view: View; text: QuestText; 
           {left !== null && <span className="font-black tabular-nums text-sun">{text.time(left)}</span>}
         </div>
       </Card>
+
+      {spyNew && (
+        <Card>
+          <div className="text-xl font-black">🕵️ {t.spyDone(spyNew.target)}</div>
+          <HoldButton onHold={setSpyHeld} className="mt-3 w-full touch-none rounded-2xl bg-night-800 py-4 font-extrabold">
+            {spyHeld ? t.spyResult(spyNew.target, terms.sides[spyNew.side]) : t.holdToSeeSpy}
+          </HoldButton>
+          <Button className="mt-3 h-12 w-full" onClick={() => setSpySeen(you.spyResults.length)}>
+            {t.gotIt}
+          </Button>
+        </Card>
+      )}
 
       <HoldButton onHold={setPeek} className="w-full touch-none rounded-2xl bg-night-800 py-2 text-sm font-bold text-mist">
         {peek ? `${cardName(you.card, text.lang)} · ${terms.sides[you.side!]}` : `${t.holdToSee} 👁`}
