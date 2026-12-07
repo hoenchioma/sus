@@ -106,6 +106,10 @@ interface Attachment {
   token?: string;
   /** Wrong rejoin codes sent on this socket; past the limit it is closed. */
   rejoinFails?: number;
+  /** When this socket last sent anything (phones and TVs ping every 10 seconds). */
+  heard?: number;
+  /** Closed for going quiet: no longer counted as here. */
+  silent?: boolean;
 }
 
 type ClientMessage =
@@ -116,6 +120,12 @@ type ClientMessage =
   | { type: 'switchGame'; game: GameId };
 
 const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
+/**
+ * A phone that hasn't sent anything for this long has gone (it pings every 10 seconds), even if its socket never
+ * closed: a locked phone or a lost signal often drops without a goodbye. Without this it would still count as here,
+ * and could be picked to stand in for a host who dropped.
+ */
+const SILENT_MS = 35_000;
 /**
  * Wrong rejoin codes one connection may send before it is closed. Counted per connection, never per room: a
  * room-wide limit would let anyone who knows the room code lock real players out. Codes have about a trillion
@@ -211,7 +221,29 @@ export class RoomObject extends DurableObject<Env> {
   }
 
   private sockets() {
-    return this.ctx.getWebSockets().map((ws) => ({ ws, att: (ws.deserializeAttachment() ?? { playerId: null, tv: false }) as Attachment }));
+    return this.ctx
+      .getWebSockets()
+      .map((ws) => ({ ws, att: (ws.deserializeAttachment() ?? { playerId: null, tv: false }) as Attachment }))
+      .filter(({ att }) => !att.silent);
+  }
+
+  /** Closes sockets that have gone quiet, and marks their players as gone. True if anyone's presence changed. */
+  private dropSilent(room: AnyRoom): boolean {
+    const now = Date.now();
+    let changed = false;
+    for (const { ws, att } of this.sockets()) {
+      if (att.heard === undefined || now - att.heard < SILENT_MS) continue;
+      try {
+        ws.serializeAttachment({ ...att, silent: true } satisfies Attachment);
+        ws.close(4009, 'silent');
+      } catch {
+        // Already closing.
+      }
+      changed = true;
+      const stillHere = this.sockets().some((s) => s.att.playerId && s.att.playerId === att.playerId && !this.isStale(s.att));
+      if (att.playerId && !stillHere) games.connected(room, att.playerId, false, att.heard);
+    }
+    return changed;
   }
 
   private everyoneGone() {
@@ -319,7 +351,7 @@ export class RoomObject extends DurableObject<Env> {
     const [client, server] = [pair[0], pair[1]];
     const token = url.searchParams.get('token');
     const member = token ? room.members.find((m) => m.token === token) : undefined;
-    const att: Attachment = { playerId: member?.id ?? null, tv: url.searchParams.get('tv') === '1', token: member?.token };
+    const att: Attachment = { playerId: member?.id ?? null, tv: url.searchParams.get('tv') === '1', token: member?.token, heard: Date.now() };
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment(att);
 
@@ -363,9 +395,13 @@ export class RoomObject extends DurableObject<Env> {
       ws.close(4004, 'removed');
       return;
     }
+    if (att.silent) return;
+    att.heard = Date.now();
+    ws.serializeAttachment(att);
+    const before = msg.type === 'ping' ? JSON.stringify(room) : '';
+    this.dropSilent(room);
     if (msg.type === 'ping') {
       // Pings double as a safety net for missed alarms: catch up on overdue timers and tell everyone if anything moved.
-      const before = JSON.stringify(room);
       games.tick(room, env);
       if (JSON.stringify(room) !== before) return this.commit();
       if (att.playerId || att.tv) ws.send(JSON.stringify(this.viewMessage(att)));
@@ -392,7 +428,7 @@ export class RoomObject extends DurableObject<Env> {
       // A random ID from the phone, so the same phone can be recognised across games in the stats.
       if (statsReady(this.env) && isDeviceId(msg.device)) result.device = msg.device;
       if (msg.test === true) result.test = true;
-      ws.serializeAttachment({ playerId: result.id, tv: false, token: result.token } satisfies Attachment);
+      ws.serializeAttachment({ playerId: result.id, tv: false, token: result.token, heard: att.heard } satisfies Attachment);
       ws.send(JSON.stringify({ type: 'joined', token: result.token }));
       return this.commit();
     }
@@ -433,6 +469,8 @@ export class RoomObject extends DurableObject<Env> {
     });
     if (!room) return;
     const att = (ws.deserializeAttachment() ?? { playerId: null, tv: false }) as Attachment;
+    // Closed here for going quiet: already counted as gone, when it went quiet.
+    if (att.silent) return;
     const stillOpen = this.sockets().some((s) => s.ws !== ws && s.att.playerId && s.att.playerId === att.playerId && !this.isStale(s.att));
     if (att.playerId && !stillOpen) games.connected(room, att.playerId, false, Date.now());
     await this.commit();
@@ -457,6 +495,7 @@ export class RoomObject extends DurableObject<Env> {
       this.room = null;
       return;
     }
+    this.dropSilent(room);
     games.tick(room, this.gameEnv());
     await this.save({ afterAlarm: true });
     this.broadcast();

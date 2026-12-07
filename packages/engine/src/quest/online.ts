@@ -1,4 +1,4 @@
-import { handOverHost, newRejoinCode, peopleOf, type Env, type Member, type RoomPeople } from '../mafia/online';
+import { chooseHost, forgetOwner, handOverHost, hostIsBack, newRejoinCode, peopleOf, tickHost, type Env, type Member, type RoomPeople } from '../mafia/online';
 import { questBalance, type QuestBalance } from './balance';
 import { cardFaces, type QuestSkinId } from './cards';
 import {
@@ -14,7 +14,7 @@ import {
 import { knowledgeOf } from './knowledge';
 import { sideOf, type QuestRole, type Side } from './roles';
 import { type QuestPresetId, type QuestRuleChoices } from './rules';
-import { failsNeeded, MAX_QUEST_PLAYERS, MIN_QUEST_PLAYERS, tableFor } from './tables';
+import { failsNeeded, MAX_QUEST_PLAYERS, MIN_QUEST_PLAYERS, tableFor, teamsFor, validTeams, type CustomTeams } from './tables';
 
 export interface QuestSettings {
   rules: QuestRuleChoices;
@@ -24,6 +24,8 @@ export interface QuestSettings {
   discussionSeconds: number;
   /** Seat index of the first Commander when the host picks; otherwise random. */
   firstCommander: number | null;
+  /** Team sizes per chapter chosen by the host, for the player count they were chosen at; otherwise the table's. */
+  teams?: CustomTeams | null;
 }
 
 export interface QuestAnnouncement {
@@ -51,6 +53,8 @@ export interface QuestRoom {
   members: Member[];
   hostId: PlayerId | null;
   hostLostAt: number | null;
+  /** The host chosen on purpose, who gets the room back when they return (see `chooseHost`). */
+  ownerId?: PlayerId | null;
   settings: QuestSettings;
   phase: 'lobby' | 'reveal' | 'game' | 'over';
   setup: QuestSetup | null;
@@ -162,7 +166,7 @@ export function joinQuest(room: QuestRoom, name: string, env: Env): Member | str
   if (room.members.length >= MAX_QUEST_PLAYERS) return 'The room is full';
   const member: Member = { id: env.id(), name: clean, token: env.id(), connected: true, lastSeen: env.now, absent: false };
   room.members.push(member);
-  room.hostId ??= member.id;
+  if (room.hostId === null) chooseHost(room, member, env.now);
   return member;
 }
 
@@ -174,6 +178,7 @@ export function useQuestRejoinCode(room: QuestRoom, code: string, env: Env): Mem
   member.token = env.id();
   member.absent = false;
   member.connected = true;
+  if (hostIsBack(room, member)) announce(room, { kind: 'host', hostEvent: 'newHost', name: member.name });
   return member;
 }
 
@@ -182,14 +187,12 @@ export function setQuestConnected(room: QuestRoom, playerId: PlayerId, connected
   if (!member) return;
   member.connected = connected;
   member.lastSeen = now;
-  if (connected) member.absent = false;
-  if (playerId === room.hostId) room.hostLostAt = connected ? null : now;
-  // The host left while everyone else was away for a moment: whoever comes back first takes over.
-  if (connected && room.hostId === null) {
-    room.hostId = playerId;
-    room.hostLostAt = null;
-    announce(room, { kind: 'host', hostEvent: 'newHost', name: member.name });
+  if (!connected) {
+    if (playerId === room.hostId) room.hostLostAt = now;
+    return;
   }
+  member.absent = false;
+  if (hostIsBack(room, member)) announce(room, { kind: 'host', hostEvent: 'newHost', name: member.name });
 }
 
 /* ---------- steps ---------- */
@@ -273,6 +276,7 @@ export function applyQuest(room: QuestRoom, playerId: PlayerId, cmd: QuestComman
       return 'Already joined';
 
     case 'leave': {
+      forgetOwner(room, playerId);
       if (room.phase === 'lobby') room.members = room.members.filter((m) => m.id !== playerId);
       else {
         member.absent = true;
@@ -290,6 +294,7 @@ export function applyQuest(room: QuestRoom, playerId: PlayerId, cmd: QuestComman
     case 'configure':
       if (!isHost) return 'Only the host can change settings';
       if (room.phase !== 'lobby') return 'The game has started';
+      if (cmd.settings.teams && !validTeams(cmd.settings.teams)) return 'Each team needs 1 to as many players as there are';
       room.settings = { ...room.settings, ...cmd.settings };
       return null;
 
@@ -311,6 +316,7 @@ export function applyQuest(room: QuestRoom, playerId: PlayerId, cmd: QuestComman
       const players = room.members.map((m) => ({ id: m.id, name: m.name }));
       const first = room.settings.firstCommander !== null && room.settings.firstCommander < n ? room.settings.firstCommander : undefined;
       room.setup = dealQuest(players, room.settings.rules, env.random, cardFaces(room.settings.skin), first);
+      if (room.settings.teams?.players === n) room.setup.teams = room.settings.teams;
       room.steps = [];
       room.revealed = [];
       room.pendingVotes = {};
@@ -373,6 +379,7 @@ function admin(room: QuestRoom, action: QuestAdmin, env: Env): string | null {
   const state = questRoomState(room);
   switch (action.kind) {
     case 'kick':
+      forgetOwner(room, action.player);
       if (room.phase === 'lobby') room.members = room.members.filter((m) => m.id !== action.player);
       else {
         const m = room.members.find((x) => x.id === action.player);
@@ -388,8 +395,7 @@ function admin(room: QuestRoom, action: QuestAdmin, env: Env): string | null {
     case 'transferHost': {
       const next = room.members.find((m) => m.id === action.player && !m.absent);
       if (!next) return null;
-      room.hostId = next.id;
-      room.hostLostAt = next.connected ? null : env.now;
+      handOverHost(room, next, env.now);
       announce(room, { kind: 'host', hostEvent: 'newHost', name: next.name });
       return null;
     }
@@ -415,7 +421,7 @@ function admin(room: QuestRoom, action: QuestAdmin, env: Env): string | null {
       else if (state.phase === 'chapter') tryFinishChapter(room, env, true);
       else if (state.phase === 'propose') {
         // The Commander is stuck or away: the app proposes a random team for them.
-        const size = tableFor(room.setup!.players.length).teams[state.chapter - 1]!;
+        const size = teamsFor(room.setup!.players.length, room.setup!.teams)[state.chapter - 1]!;
         const team = shuffleIds(room.setup!.players.map((p) => p.id), env.random).slice(0, size);
         commit(room, { kind: 'propose', team }, env);
       } else if (state.phase === 'spy') {
@@ -489,23 +495,8 @@ export function questNextAlarm(room: QuestRoom): number | null {
 }
 
 export function tickQuest(room: QuestRoom, env: Env) {
-  if (room.hostId === null) {
-    // Nobody was around to take over when the host left; the first person here now does.
-    const next = room.members.find((m) => m.connected && !m.absent);
-    if (next) {
-      room.hostId = next.id;
-      announce(room, { kind: 'host', hostEvent: 'newHost', name: next.name });
-    }
-  }
-  if (room.hostId &&room.hostLostAt !== null && env.now >= room.hostLostAt + HOST_GRACE_MS) {
-    const start = room.members.findIndex((m) => m.id === room.hostId);
-    const next = [...room.members.slice(start + 1), ...room.members.slice(0, start)].find((m) => m.connected && !m.absent);
-    if (next) {
-      room.hostId = next.id;
-      room.hostLostAt = null;
-      announce(room, { kind: 'host', hostEvent: 'newHost', name: next.name });
-    }
-  }
+  const newHost = tickHost(room, env.now);
+  if (newHost) announce(room, { kind: 'host', hostEvent: 'newHost', name: newHost.name });
   if (room.phase === 'reveal' || room.phase === 'game') {
     let changed = false;
     for (const m of room.members) {
@@ -610,7 +601,7 @@ export function viewQuest(room: QuestRoom, viewer: PlayerId | 'tv'): QuestRoomVi
     state && setup
       ? {
           chapter: state.chapter,
-          teams: tableFor(n).teams,
+          teams: teamsFor(n, setup.teams),
           doubleFail: [1, 2, 3, 4, 5].map((c) => failsNeeded(n, c) === 2),
           results: state.results.map((r) => ({ winner: r.winner, betrayals: r.betrayals })),
           rejections: state.rejections,

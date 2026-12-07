@@ -225,6 +225,52 @@ describe('online room: hosts and absent players', () => {
     expect(room.hostId).toBe(members[2]!.id);
   });
 
+  it('gives the host back to the chosen host when their phone returns', () => {
+    const { room, members } = lobby(['ali', 'bo', 'cy', 'di', 'ed']);
+    const [ali, bo, cy] = members as [Member, Member, Member];
+    // bo's phone drops too, without telling anyone: only phones still here can stand in.
+    setConnected(room, bo.id, false, 0);
+    setConnected(room, ali.id, false, 0);
+    tick(room, env(HOST_GRACE_MS));
+    expect(room.hostId).toBe(cy.id);
+    // ali is back: the room is theirs again, with no grace period to wait out.
+    setConnected(room, ali.id, true, HOST_GRACE_MS + 5_000);
+    expect(room.hostId).toBe(ali.id);
+    expect(room.hostLostAt).toBeNull();
+    // bo coming back changes nothing.
+    setConnected(room, bo.id, true, HOST_GRACE_MS + 6_000);
+    expect(room.hostId).toBe(ali.id);
+  });
+
+  it("keeps the chosen host's claim through a stand-in handing over, but not after they hand over themselves", () => {
+    const { room, members } = lobby(['ali', 'bo', 'cy', 'di', 'ed']);
+    const [ali, bo, cy, di] = members as [Member, Member, Member, Member];
+    setConnected(room, ali.id, false, 0);
+    tick(room, env(HOST_GRACE_MS));
+    expect(room.hostId).toBe(bo.id);
+    // bo, standing in, hands over to cy: ali still gets it back.
+    apply(room, bo.id, { type: 'admin', action: { kind: 'transferHost', player: cy.id } }, env(HOST_GRACE_MS + 1));
+    expect(room.hostId).toBe(cy.id);
+    setConnected(room, ali.id, true, HOST_GRACE_MS + 2);
+    expect(room.hostId).toBe(ali.id);
+    // ali hands over to di on purpose: di keeps it through ali's comings and goings.
+    apply(room, ali.id, { type: 'admin', action: { kind: 'transferHost', player: di.id } }, env(HOST_GRACE_MS + 3));
+    setConnected(room, ali.id, false, HOST_GRACE_MS + 4);
+    setConnected(room, ali.id, true, HOST_GRACE_MS + 5);
+    expect(room.hostId).toBe(di.id);
+  });
+
+  it("doesn't give the host back to a chosen host who left or was removed", () => {
+    const { room, id, run } = started({ ali: 'mafia', bo: 'villager', cy: 'villager', di: 'villager', ed: 'mafia' });
+    setConnected(room, id('ali'), false, 0);
+    tick(room, env(HOST_GRACE_MS));
+    expect(room.hostId).toBe(id('bo'));
+    run('bo', { type: 'admin', action: { kind: 'remove', player: id('ali'), confirm: true } });
+    run('bo', { type: 'admin', action: { kind: 'rejoinCode', player: id('ali') } });
+    setConnected(room, id('ali'), true, HOST_GRACE_MS + 10);
+    expect(room.hostId).toBe(id('bo'));
+  });
+
   it('lets a leaving host pick a successor', () => {
     const { room, members } = lobby(['ali', 'bo', 'cy', 'di', 'ed']);
     apply(room, members[0]!.id, { type: 'leave', successor: members[3]!.id }, env());
