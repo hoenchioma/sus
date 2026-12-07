@@ -16,7 +16,7 @@ type View = quest.QuestRoomView;
 export function QuestTv({ code }: { code: string }) {
   const { view, status, clockOffset, quotaResetAt, storageFullUntil } = useRoom<View, quest.QuestCommand>(code, 'tv');
   const text = useQuestText(view?.settings.skin ?? 'polashi');
-  const [sound, setSound] = useState(() => inTvApp && (unlockAudio() || true));
+  const [sound, setSound] = useState(() => inTvApp && (void unlockAudio(), true));
   useWakeLock();
   useQuestCues(view?.cue ?? null, { enabled: sound, skin: view?.settings.skin ?? 'polashi', lang: text.lang, lines: text.t.cues });
 
@@ -38,7 +38,7 @@ export function QuestTv({ code }: { code: string }) {
         </div>
         <div className="flex items-center gap-3">
           {!sound && (
-            <Button tone="ghost" onClick={() => setSound(unlockAudio() || true)}>
+            <Button tone="ghost" onClick={() => setSound((void unlockAudio(), true))}>
               🔊
             </Button>
           )}

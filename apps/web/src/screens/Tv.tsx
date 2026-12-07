@@ -13,7 +13,7 @@ import { FullscreenButton } from '../components/FullscreenButton';
 
 export function Tv({ code }: { code: string }) {
   const { view, status, clockOffset, quotaResetAt, storageFullUntil } = useRoom(code, 'tv');
-  const [sound, setSound] = useState(() => inTvApp && (unlockAudio() || true));
+  const [sound, setSound] = useState(() => inTvApp && (void unlockAudio(), true));
   const skin = SKINS[(view?.settings.skin as SkinId) ?? 'mafia'];
   useWakeLock();
   useCues(view?.cue ?? null, skin, { enabled: sound, narrated: view?.settings.nightStyle === 'narrated' });
@@ -30,7 +30,7 @@ export function Tv({ code }: { code: string }) {
         </div>
         <div className="flex items-center gap-3">
           {!sound && (
-            <Button tone="ghost" onClick={() => setSound(unlockAudio() || true)}>
+            <Button tone="ghost" onClick={() => setSound((void unlockAudio(), true))}>
               🔊 Tap to turn on sound
             </Button>
           )}

@@ -14,16 +14,17 @@ declare global {
 export const inTvApp = typeof window !== 'undefined' && !!window.SusTv;
 
 let ctx: AudioContext | null = null;
-/** When `unlockAudio` last ran (from a tap, on a phone): resuming the audio finishes a moment later. */
-let unlockedAt = 0;
 let voiceWarmed = false;
 
-export function unlockAudio() {
+/**
+ * Asks the browser to allow sound. Only works during a real user activation (a click, the end of a tap, a key): on
+ * a touchscreen the start of a touch isn't one yet. Resolves with whether sound is allowed now.
+ */
+export function unlockAudio(): Promise<boolean> {
   ctx ??= new AudioContext();
-  if (ctx.state === 'suspended') void ctx.resume();
-  unlockedAt = Date.now();
+  const activated = typeof navigator === 'undefined' || !('userActivation' in navigator) || navigator.userActivation.isActive;
   // iOS only lets a page speak once it has spoken during a tap: a silent word now lets later lines through.
-  if (!voiceWarmed && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+  if (!voiceWarmed && activated && typeof window !== 'undefined' && 'speechSynthesis' in window) {
     voiceWarmed = true;
     try {
       const u = new SpeechSynthesisUtterance(' ');
@@ -33,13 +34,17 @@ export function unlockAudio() {
       // No voice on this browser: the sounds still play.
     }
   }
-  return ctx.state !== 'suspended';
+  if (ctx.state === 'running') return Promise.resolve(true);
+  const c = ctx;
+  return c
+    .resume()
+    .then(() => c.state === 'running')
+    .catch(() => false);
 }
 
-/** Whether the browser lets this page make sound now: unlocked by a tap, and not suspended since. */
+/** Whether the browser lets this page make sound now. */
 export function audioReady() {
-  if (!ctx) return false;
-  return ctx.state === 'running' || (ctx.state === 'suspended' && Date.now() - unlockedAt < 2000);
+  return ctx?.state === 'running';
 }
 
 const SOUND_KEY = 'sus.sound';
@@ -58,32 +63,47 @@ export interface Speaker {
   setOn: (on: boolean) => void;
   /** Whether this phone plays the room's cues right now. */
   enabled: boolean;
-  /** A cue came while the browser still blocked sound: the screen asks for a tap, which plays it. */
+  /** A cue came while the browser still blocked sound: the screen asks for a tap. */
   blocked: boolean;
-  /** For `useCues`/`useQuestCues`: called with a way to play a cue that the browser blocked. */
-  onBlocked: (replay: () => void) => void;
+  /**
+   * For `useCues`/`useQuestCues`: a cue the browser blocked. `replay` plays it on the tap that unlocks sound, if that
+   * tap comes within a few seconds; null for a cue that must not play late (a narrated night's calls: heard late, they
+   * would point at whoever just touched the speaker phone).
+   */
+  onBlocked: (replay: (() => void) | null) => void;
 }
+
+/** How long a blocked cue may still be played by the tap that unlocks sound. */
+const REPLAY_WITHIN_MS = 3000;
+/** The events that count as a user activation, so audio can start: not the start of a touch (pointerdown). */
+const ACTIVATIONS = ['click', 'pointerup', 'touchend', 'keydown'] as const;
 
 /**
  * The room's one speaker: the host's phone while no TV is connected (with a TV, the TV speaks and phones stay quiet;
  * every phone playing every cue would only be noise). Its sound starts on, and the 🔊/🔇 choice is remembered on the
- * phone. Browsers only allow sound after a tap, so the host's first tap anywhere unlocks it; a cue that arrives before
- * then is kept, the screen asks for a tap, and that tap (anywhere) plays it.
+ * phone. Browsers only allow sound after a tap, so every tap tries to unlock it until it is; a cue that arrives before
+ * then makes the screen ask for a tap, and a recent one is played by it.
  */
 export function useSpeaker(isSpeaker: boolean): Speaker {
   const [on, setOnState] = useState(storedSound);
-  const [missed, setMissed] = useState<{ replay: () => void } | null>(null);
+  const [missed, setMissed] = useState<{ replay: (() => void) | null; at: number } | null>(null);
   const enabled = isSpeaker && on;
 
   useEffect(() => {
     if (!enabled || (audioReady() && !missed)) return;
+    let gone = false;
     const unlock = () => {
-      unlockAudio();
-      missed?.replay();
-      setMissed(null);
+      void unlockAudio().then((running) => {
+        if (!running || gone) return;
+        if (missed?.replay && Date.now() - missed.at < REPLAY_WITHIN_MS) missed.replay();
+        setMissed(null);
+      });
     };
-    window.addEventListener('pointerdown', unlock, { capture: true, once: true });
-    return () => window.removeEventListener('pointerdown', unlock, { capture: true });
+    for (const type of ACTIVATIONS) window.addEventListener(type, unlock, { capture: true });
+    return () => {
+      gone = true;
+      for (const type of ACTIVATIONS) window.removeEventListener(type, unlock, { capture: true });
+    };
   }, [enabled, missed]);
 
   useEffect(() => {
@@ -96,11 +116,11 @@ export function useSpeaker(isSpeaker: boolean): Speaker {
     } catch {
       // Private mode: remembered until a reload.
     }
-    if (next) unlockAudio();
+    if (next) void unlockAudio();
     else if ('speechSynthesis' in window) speechSynthesis.cancel();
     setOnState(next);
   }, []);
-  const onBlocked = useCallback((replay: () => void) => setMissed({ replay }), []);
+  const onBlocked = useCallback((replay: (() => void) | null) => setMissed({ replay, at: Date.now() }), []);
 
   return { on, enabled, blocked: enabled && !!missed, setOn, onBlocked };
 }
@@ -162,7 +182,9 @@ function speak(text: string) {
 function narrate(cueId: string, skin: Skin, narrated: boolean) {
   const text = narrationText(cueId, skin, narrated);
   if (!text) return;
-  const clip = new Audio(`/audio/${skin.id}/${cueId.replace(':', '-')}.mp3`);
+  // Night and dawn say different things in a quick night: their own clip, if one is ever recorded.
+  const quick = !narrated && /^(night|dawn)/.test(cueId) ? '-quick' : '';
+  const clip = new Audio(`/audio/${skin.id}/${cueId.replace(':', '-')}${quick}.mp3`);
   clip.onerror = () => speak(text);
   clip.play().catch(() => speak(text));
 }
@@ -170,7 +192,7 @@ function narrate(cueId: string, skin: Skin, narrated: boolean) {
 export function useCues(
   cue: { seq: number; id: string } | null,
   skin: Skin,
-  opts: { enabled: boolean; narrated: boolean; onBlocked?: (replay: () => void) => void },
+  opts: { enabled: boolean; narrated: boolean; onBlocked?: (replay: (() => void) | null) => void },
 ) {
   const last = useRef<number | null>(null);
   const onBlocked = useRef(opts.onBlocked);
@@ -187,8 +209,10 @@ export function useCues(
       else SOUNDS[base!]?.();
       narrate(cue.id, skin, opts.narrated);
     };
-    // Still locked (no tap yet since the page opened): kept for the tap that unlocks it.
-    if (onBlocked.current && !audioReady()) return onBlocked.current(play);
+    // Still locked (no tap yet since the page opened): the screen asks for a tap, which plays it if it comes soon. A
+    // narrated night's own lines are never played late.
+    const nightLine = opts.narrated && /^(nightReady|night|wake|sleep)(:|$)/.test(cue.id);
+    if (onBlocked.current && !audioReady()) return onBlocked.current(nightLine ? null : play);
     play();
   }, [cue, skin, opts.enabled, opts.narrated]);
 }
@@ -231,7 +255,7 @@ function speakIn(text: string, lang: 'en' | 'bn') {
 /** Sound effects plus short spoken phase announcements for quest games (no player names spoken). */
 export function useQuestCues(
   cue: { seq: number; id: string } | null,
-  opts: { enabled: boolean; skin: string; lang: 'en' | 'bn'; lines: Record<string, string>; onBlocked?: (replay: () => void) => void },
+  opts: { enabled: boolean; skin: string; lang: 'en' | 'bn'; lines: Record<string, string>; onBlocked?: (replay: (() => void) | null) => void },
 ) {
   const last = useRef<number | null>(null);
   const onBlocked = useRef(opts.onBlocked);
@@ -250,7 +274,7 @@ export function useQuestCues(
       clip.onerror = () => speakIn(text, opts.lang);
       clip.play().catch(() => speakIn(text, opts.lang));
     };
-    // Still locked (no tap yet since the page opened): kept for the tap that unlocks it.
+    // Still locked (no tap yet since the page opened): the screen asks for a tap, which plays it if it comes soon.
     if (onBlocked.current && !audioReady()) return onBlocked.current(play);
     play();
   }, [cue, opts.enabled, opts.skin, opts.lang, opts.lines]);
