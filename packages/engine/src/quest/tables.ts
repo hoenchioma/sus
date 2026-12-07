@@ -8,8 +8,10 @@ interface Table {
   teams: [number, number, number, number, number];
 }
 
-// Official table for 5–10 (identical in Avalon and Polashi); 11–15 is an unofficial house table,
-// with 14 and 15 retuned from simulated games so they play like the official 10-player game.
+// Official table for 5–10 (identical in Avalon and Polashi); 11–15 is an unofficial house table, tuned from
+// simulated games (docs/quest-balance.md): the biggest teams that keep the good side within about 4 points of the
+// official 10-player game, so more of a big group plays each round. 12 has the most evil players for its size
+// (5 of 12), so its middle rounds stay smaller.
 export const TABLES: Record<number, Table> = {
   5: { good: 3, evil: 2, teams: [2, 3, 2, 3, 3] },
   6: { good: 4, evil: 2, teams: [2, 3, 4, 3, 4] },
@@ -17,11 +19,11 @@ export const TABLES: Record<number, Table> = {
   8: { good: 5, evil: 3, teams: [3, 4, 4, 5, 5] },
   9: { good: 6, evil: 3, teams: [3, 4, 4, 5, 5] },
   10: { good: 6, evil: 4, teams: [3, 4, 4, 5, 5] },
-  11: { good: 7, evil: 4, teams: [3, 4, 4, 5, 5] },
-  12: { good: 7, evil: 5, teams: [3, 4, 4, 5, 5] },
+  11: { good: 7, evil: 4, teams: [4, 4, 5, 5, 6] },
+  12: { good: 7, evil: 5, teams: [4, 4, 4, 5, 6] },
   13: { good: 8, evil: 5, teams: [4, 4, 5, 5, 6] },
-  14: { good: 9, evil: 5, teams: [4, 4, 5, 5, 6] },
-  15: { good: 10, evil: 5, teams: [4, 4, 5, 5, 6] },
+  14: { good: 9, evil: 5, teams: [4, 5, 5, 6, 6] },
+  15: { good: 10, evil: 5, teams: [4, 5, 5, 6, 6] },
 };
 
 export const tableFor = (players: number): Table => {
