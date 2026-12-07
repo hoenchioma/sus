@@ -535,6 +535,34 @@ describe('grid game: who is in the board', () => {
     expect(admin({ kind: 'newBoard' })).toBeNull();
   });
 
+  it('after a removal, an older majority waits for a vote for it: a vote for something else never reveals it', () => {
+    const { r, run, admin, host, members } = room(8, 'vote', 52);
+    run(host, { type: 'pickTeam', team: 'a' });
+    run(host, { type: 'start' });
+    const team = r.board!.turn;
+    for (const m of members.slice(3)) r.teams[m.id] = otherTeam(team);
+    r.teams[host] = otherTeam(team);
+    // Four guessers on the turn's team: three votes needed.
+    const [p, q, s, gone] = members.slice(3, 7) as Member[];
+    for (const m of [p, q, s, gone]) r.teams[m!.id] = team;
+    const assassin = r.board!.cards.findIndex((c) => c.kind === 'assassin');
+    const other = cardsOf(r, team)[0]!;
+    run(p!.id, { type: 'vote', card: assassin });
+    run(q!.id, { type: 'vote', card: assassin });
+    // Taking out a guesser who hadn't voted leaves the assassin with a majority (two of three), unsettled.
+    expect(admin({ kind: 'kick', player: gone!.id })).toBeNull();
+    expect(r.board!.cards[assassin]!.revealed).toBe(false);
+    // The third guesser disagrees: their vote for another word, or for ending the turn, or taking it back, settles nothing.
+    run(s!.id, { type: 'vote', card: other });
+    run(s!.id, { type: 'vote', card: null });
+    expect(r.phase).toBe('play');
+    expect(r.board!.cards[assassin]!.revealed).toBe(false);
+    expect(r.board!.cards[other]!.revealed).toBe(false);
+    // A vote for the agreed word settles it.
+    run(q!.id, { type: 'vote', card: assassin });
+    expect(r.board!.cards[assassin]!.revealed).toBe(true);
+  });
+
   it("drops a leaving guesser's vote, and someone who left and stayed away isn't in the next lobby", () => {
     const { r, run, admin, host, members } = room(7, 'vote', 55);
     run(host, { type: 'pickTeam', team: 'a' });

@@ -365,24 +365,22 @@ function reveal(room: GridRoom, index: number) {
 }
 
 /** Vote mode: acts on a choice that a strict majority of the guessing team's guessers agree on. */
-function countVotes(room: GridRoom) {
+/**
+ * Settles the choice just voted for, if a majority of the team's guessers now agree on it. Only that choice: after
+ * someone is taken out, an older choice can already have a majority, and it waits for a vote for it, so a guesser who
+ * votes for something else (or takes their vote back) never reveals it.
+ */
+function countVotes(room: GridRoom, cast: number | 'end') {
   const b = room.phase === 'play' ? room.board : null;
   if (!b || room.settings.mode !== 'vote') return;
   const guessers = guessersOf(room, b.turn);
   if (!guessers.length) return;
-  const tally = new Map<number | 'end', number>();
-  for (const m of guessers) {
-    const choice = b.votes[m.id];
-    if (choice !== undefined) tally.set(choice, (tally.get(choice) ?? 0) + 1);
-  }
-  for (const [choice, n] of tally) {
-    if (n < majority(guessers.length)) continue;
-    if (choice === 'end') {
-      if (b.guesses > 0) endTurn(room);
-    } else if (!b.cards[choice]?.revealed) {
-      reveal(room, choice);
-    }
-    return;
+  const n = guessers.filter((m) => b.votes[m.id] === cast).length;
+  if (n < majority(guessers.length)) return;
+  if (cast === 'end') {
+    if (b.guesses > 0) endTurn(room);
+  } else if (!b.cards[cast]?.revealed) {
+    reveal(room, cast);
   }
 }
 
@@ -471,7 +469,7 @@ export function applyGrid(room: GridRoom, playerId: PlayerId, cmd: GridCommand, 
         if (!isCard(room, cmd.card) || b.cards[cmd.card]!.revealed) return 'Pick a word that is still hidden';
         b.votes[playerId] = cmd.card;
       }
-      countVotes(room);
+      if (cmd.card !== null) countVotes(room, cmd.card);
       return null;
     }
 
