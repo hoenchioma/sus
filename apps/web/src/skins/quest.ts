@@ -261,7 +261,6 @@ export interface UiText {
   pause: string;
   resume: string;
   endGame: string;
-  leave: string;
   powers: string;
   preset: Record<'first' | 'classic' | 'full', string>;
   rule: Record<string, string>;
@@ -288,10 +287,6 @@ export interface UiText {
   secs: (n: number) => string;
   mins: (n: number) => string;
   host: string;
-  rejoinCode: string;
-  rejoinHint: string;
-  useRejoinCode: string;
-  joinNew: string;
   yourName: string;
   playerName: string;
   tvHint: string;
@@ -367,7 +362,6 @@ const en: UiText = {
   pause: 'Pause',
   resume: 'Resume',
   endGame: 'End game',
-  leave: 'Leave room',
   powers: 'Characters and powers',
   preset: { first: 'First game', classic: 'Classic', full: 'Full' },
   rule: { percival: 'Percival', morgana: 'Morgana', mordred: 'Mordred', oberon: 'Oberon', lady: 'Spy', firstCommander: 'First Commander', anonymousVotes: 'Anonymous votes' },
@@ -409,10 +403,6 @@ const en: UiText = {
   secs: (n) => `${n}s`,
   mins: (n) => `${n} min`,
   host: 'Host',
-  rejoinCode: 'Rejoin code',
-  rejoinHint: 'Enter it on the new phone under "Use a rejoin code".',
-  useRejoinCode: 'Already in this game? Use a rejoin code',
-  joinNew: 'Join as a new player',
   yourName: 'Your name',
   playerName: 'Player name',
   tvHint: 'TV screen: open this on any big screen',
@@ -502,7 +492,6 @@ const bn: UiText = {
   pause: 'বিরতি',
   resume: 'চালু করুন',
   endGame: 'খেলা শেষ',
-  leave: 'রুম ছাড়ুন',
   powers: 'চরিত্র ও ক্ষমতা',
   preset: { first: 'প্রথম খেলা', classic: 'ক্লাসিক', full: 'সম্পূর্ণ' },
   rule: { percival: 'মোহন লাল', morgana: 'ঘষেটি বেগম', mordred: 'রায় দুর্লভ', oberon: 'উমিচাঁদ', lady: 'গুপ্তচর', firstCommander: 'প্রথম সেনাপতি', anonymousVotes: 'গোপন ভোট' },
@@ -544,10 +533,6 @@ const bn: UiText = {
   secs: (n) => `${bd(n)} সেকেন্ড`,
   mins: (n) => `${bd(n)} মিনিট`,
   host: 'হোস্ট',
-  rejoinCode: 'আবার যোগ দেওয়ার কোড',
-  rejoinHint: 'নতুন ফোনে "আবার যোগ দেওয়ার কোড" থেকে এটি লিখুন।',
-  useRejoinCode: 'আগেই এই খেলায় আছেন? আবার যোগ দেওয়ার কোড ব্যবহার করুন',
-  joinNew: 'নতুন খেলোয়াড় হিসেবে যোগ দিন',
   yourName: 'আপনার নাম',
   playerName: 'খেলোয়াড়ের নাম',
   tvHint: 'টিভি স্ক্রিন: যেকোনো বড় স্ক্রিনে এটি খুলুন',

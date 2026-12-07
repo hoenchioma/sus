@@ -11,3 +11,4 @@ export * as quest from './quest';
 export * from './stats';
 export * as words from './words';
 export * as mystery from './mystery';
+export * from './core/people';

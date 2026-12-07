@@ -1,3 +1,4 @@
+import { RoomNotices } from './components/RoomControls';
 import { useEffect, useState } from 'react';
 import { newGame, type Game, type PresetId, type RoleCounts, type RoleId, type RuleChoices } from '@sus/engine';
 import { Sky } from './components/ui';
@@ -121,10 +122,13 @@ function RoomGate({ code, tv }: { code: string; tv: boolean }) {
     );
   }
   if (game === undefined) return null;
-  if (game === 'quest') return tv ? <QuestTv code={code} /> : <QuestPlay code={code} />;
-  if (game === 'words') return tv ? <WordsTv code={code} /> : <WordsPlay code={code} />;
-  if (game === 'mystery') return tv ? <MysteryTv code={code} /> : <MysteryPlay code={code} />;
-  return tv ? <Tv code={code} /> : <Play code={code} />;
+  if (tv) return game === 'quest' ? <QuestTv code={code} /> : game === 'words' ? <WordsTv code={code} /> : game === 'mystery' ? <MysteryTv code={code} /> : <Tv code={code} />;
+  return (
+    <>
+      {game === 'quest' ? <QuestPlay code={code} /> : game === 'words' ? <WordsPlay code={code} /> : game === 'mystery' ? <MysteryPlay code={code} /> : <Play code={code} />}
+      <RoomNotices />
+    </>
+  );
 }
 
 function LocalApp() {

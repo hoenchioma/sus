@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
+import { BannedScreen, HostRoomControls, JoinNameHint, LeaveButton, OutOfGame, PeopleControls, ShareRoomLink, usePeopleActions, type Moment, type Person, type Stage } from '../../components/RoomControls';
 import QRCode from 'qrcode';
 import { quest } from '@sus/engine';
 import { CardBack } from '../../art/RoleArt';
 import { QuestArt } from '../../art/QuestArt';
 import { Button, Card, Chip, HoldButton, Screen, Sheet } from '../../components/ui';
 import { unlockAudio, useQuestCues } from '../../lib/audio';
-import { formatClock, useRoom, useSecondsLeft } from '../../lib/room';
+import { formatClock, useRoom, useRoomLang, useSecondsLeft } from '../../lib/room';
 import { QuotaNotice, StorageBanner } from '../../components/Quota';
 import { ConnectTv } from '../../components/ConnectTv';
 import { GamePicker } from '../../components/GamePicker';
@@ -26,6 +27,7 @@ export function QuestPlay({ code }: { code: string }) {
   const text = useQuestText(skin);
   const [sound, setSound] = useState(false);
   useWakeLock();
+  useRoomLang(text.lang);
   useQuestCues(view?.cue ?? null, { enabled: sound && !!view?.you?.isHost && !view.tvConnected, skin, lang: text.lang, lines: text.t.cues });
 
   if (status === 'missing') {
@@ -49,7 +51,8 @@ export function QuestPlay({ code }: { code: string }) {
       />
     );
   }
-  if (status === 'needJoin') return <JoinQuest code={code} text={text} onJoin={room.join} onRejoin={room.rejoin} error={room.error} />;
+  if (status === 'banned') return <BannedScreen lang={text.lang} />;
+  if (status === 'needJoin') return <JoinQuest code={code} text={text} onJoin={room.join} error={room.error} />;
   if (!view?.you) {
     return (
       <Screen className="items-center justify-center">
@@ -64,8 +67,17 @@ export function QuestPlay({ code }: { code: string }) {
       <div className="flex flex-1 flex-col gap-3">
         {room.storageFullUntil && <StorageBanner>{text.t.quotaBanner(formatClock(room.storageFullUntil, text.lang))}</StorageBanner>}
         {view.phase === 'lobby' && <Lobby view={view} text={text} send={room.send} switchGame={room.switchGame} />}
-        {view.phase === 'reveal' && <Reveal view={view} text={text} send={room.send} />}
-        {view.phase === 'game' && <Game view={view} text={text} send={room.send} clockOffset={room.clockOffset} />}
+        {view.you.out && (view.phase === 'reveal' || view.phase === 'game') ? (
+          // Out of the game being played (taken out, left, or arrived after it started): the public board only.
+          <OutOfGame reason={view.you.out} lang={text.lang}>
+            {view.board && <Watching view={view} text={text} />}
+          </OutOfGame>
+        ) : (
+          <>
+            {view.phase === 'reveal' && <Reveal view={view} text={text} send={room.send} />}
+            {view.phase === 'game' && <Game view={view} text={text} send={room.send} clockOffset={room.clockOffset} />}
+          </>
+        )}
         {view.phase === 'over' && <Over view={view} text={text} send={room.send} switchGame={room.switchGame} />}
       </div>
       <QuestAnnouncement view={view} text={text} />
@@ -78,21 +90,8 @@ export function QuestPlay({ code }: { code: string }) {
   );
 }
 
-function JoinQuest({
-  code,
-  text,
-  onJoin,
-  onRejoin,
-  error,
-}: {
-  code: string;
-  text: QuestText;
-  onJoin: (n: string) => void;
-  onRejoin: (c: string) => void;
-  error: string | null;
-}) {
+function JoinQuest({ code, text, onJoin, error }: { code: string; text: QuestText; onJoin: (n: string) => void; error: string | null }) {
   const [name, setName] = useState('');
-  const [rejoin, setRejoin] = useState(false);
   return (
     <Screen className={`justify-center ${text.font}`}>
       <div className="flex justify-end">
@@ -106,23 +105,21 @@ function JoinQuest({
         className="mt-8 flex flex-col gap-3"
         onSubmit={(e) => {
           e.preventDefault();
-          if (name.trim()) (rejoin ? onRejoin : onJoin)(name.trim());
+          if (name.trim()) onJoin(name.trim());
         }}
       >
         <input
           autoFocus
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder={rejoin ? text.t.rejoinCode : text.t.yourName}
+          placeholder={text.t.yourName}
           maxLength={20}
           className="min-h-14 rounded-2xl bg-night-700 px-5 text-lg font-bold text-ink outline-none ring-1 ring-white/10 placeholder:text-haze focus:ring-sky"
         />
         <Button type="submit" className="h-14 text-lg" disabled={!name.trim()}>
           {text.t.join}
         </Button>
-        <button type="button" className="text-sm font-bold text-sky" onClick={() => setRejoin(!rejoin)}>
-          {rejoin ? text.t.joinNew : text.t.useRejoinCode}
-        </button>
+        <JoinNameHint lang={text.lang} />
         {error && <p className="text-center font-bold text-mafia">{error}</p>}
       </form>
     </Screen>
@@ -158,15 +155,26 @@ function Header({ view, text, send, sound, setSound }: { view: View; text: Quest
   );
 }
 
+/** Everyone in the room, for the host's kick and ban list: the game's seats, then anyone watching. */
+const peopleOf = (view: View): Person[] => [
+  ...view.players,
+  ...view.watchers.map((w) => ({ ...w, absent: true, out: 'watching' as const })),
+];
+
+const stageOf = (view: View): Stage => (view.phase === 'lobby' ? 'lobby' : view.phase === 'over' ? 'over' : 'game');
+
 function Menu({ open, onClose, view, text, send }: { open: boolean; onClose: () => void; view: View; text: QuestText; send: Send }) {
   const you = view.you!;
   const { t } = text;
   const admin = (action: quest.QuestAdmin) => send({ type: 'admin', action });
   const others = view.players.filter((p) => p.id !== you.id && !p.absent);
   const [successor, setSuccessor] = useState<string | null>(null);
+  const moment: Moment = view.phase === 'lobby' ? 'lobby' : view.phase === 'over' ? 'over' : you.out ? 'out' : 'playing';
   return (
     <Sheet open={open} onClose={onClose} title={you.isHost ? t.host : '☰'}>
       <div className={`flex flex-col gap-2 ${text.font}`}>
+        <LeaveButton code={view.code} game="quest" moment={moment} isHost={you.isHost} others={others} lang={text.lang} onLeave={(next) => send({ type: 'leave', successor: next })} className="mb-3" />
+        {you.isHost && <HostRoomControls code={view.code} lang={text.lang} />}
         {you.isHost && view.phase === 'game' && (
           <div className="grid grid-cols-2 gap-2">
             {view.paused ? <Button tone="ghost" onClick={() => admin({ kind: 'resume' })}>▶ {t.resume}</Button> : <Button tone="ghost" disabled={!view.deadline} onClick={() => admin({ kind: 'pause' })}>⏸ {t.pause}</Button>}
@@ -175,22 +183,9 @@ function Menu({ open, onClose, view, text, send }: { open: boolean; onClose: () 
             <Button tone="ghost" onClick={() => admin({ kind: 'skip' })}>{t.skipWaiting}</Button>
           </div>
         )}
-        {you.isHost && view.host && view.host.absent.length > 0 && (
-          <div className="rounded-2xl bg-night-700/60 p-3">
-            {view.host.absent.map((p) => (
-              <div key={p.id} className="flex items-center justify-between gap-2 py-1">
-                <span className="font-bold">{p.name}</span>
-                <Button tone="ghost" className="min-h-9 text-sm" onClick={() => admin({ kind: 'rejoinCode', player: p.id })}>
-                  {t.rejoinCode}
-                </Button>
-              </div>
-            ))}
-            {view.host.rejoinCodes.map((c) => (
-              <div key={c.code} className="flex justify-between font-bold">
-                <span>{c.name}</span>
-                <span className="tracking-widest text-sky">{c.code}</span>
-              </div>
-            ))}
+        {you.isHost && (
+          <div className="my-2">
+            <PeopleControls people={peopleOf(view)} you={you.id} game="quest" stage={stageOf(view)} lang={text.lang} admin={admin} />
           </div>
         )}
         {you.isHost && view.phase === 'lobby' && (
@@ -220,20 +215,6 @@ function Menu({ open, onClose, view, text, send }: { open: boolean; onClose: () 
             {t.endGame}
           </Button>
         )}
-        <Button
-          tone="danger"
-          onClick={() => {
-            send({ type: 'leave', successor: successor ?? undefined });
-            try {
-              localStorage.removeItem(`sus.token.${view.code}`);
-            } catch {
-              // Nothing to clean up.
-            }
-            setTimeout(() => location.assign('/'), 150);
-          }}
-        >
-          {t.leave}
-        </Button>
       </div>
     </Sheet>
   );
@@ -248,9 +229,11 @@ function Lobby({ view, text, send, switchGame }: { view: View; text: QuestText; 
     QRCode.toString(url, { type: 'svg', margin: 0, color: { dark: '#eef1ff', light: '#00000000' } }).then(setQr);
   }, [url]);
   const configure = (settings: Partial<quest.QuestSettings>) => send({ type: 'configure', settings });
+  const people = usePeopleActions({ game: 'quest', stage: 'lobby', lang: text.lang, admin: (action) => send({ type: 'admin', action }) });
 
   return (
     <>
+      {people.dialog}
       {you.isHost && (
         <Card>
           <GamePicker current="quest" onPick={switchGame} label={text.t.gameLabel} />
@@ -263,6 +246,7 @@ function Lobby({ view, text, send, switchGame }: { view: View; text: QuestText; 
           <div className="text-xs text-mist">{location.host}/play/{view.code}</div>
         </div>
       </Card>
+      {you.isHost && <ShareRoomLink code={view.code} lang={text.lang} />}
       {you.isHost && !view.tvConnected && <ConnectTv room={view.code} text={text.t.connectTv} />}
       <Card>
         <div className="mb-2 flex justify-between text-xs font-black uppercase tracking-widest text-haze">
@@ -283,7 +267,7 @@ function Lobby({ view, text, send, switchGame }: { view: View; text: QuestText; 
                   <button aria-label="Move up" className="h-8 w-8 rounded-full text-mist" onClick={() => send({ type: 'seat', player: p.id, by: -1 })}>↑</button>
                   <button aria-label="Move down" className="h-8 w-8 rounded-full text-mist" onClick={() => send({ type: 'seat', player: p.id, by: 1 })}>↓</button>
                   {p.id !== you.id && (
-                    <button aria-label="Remove" className="h-8 w-8 rounded-full text-mafia" onClick={() => send({ type: 'admin', action: { kind: 'kick', player: p.id } })}>✕</button>
+                    <button aria-label={`Kick ${p.name}`} className="h-8 w-8 rounded-full text-mafia" onClick={() => people.ask('kick', p)}>✕</button>
                   )}
                 </>
               )}
@@ -382,6 +366,24 @@ function Reveal({ view, text, send }: { view: View; text: QuestText; send: Send 
         </Button>
       )}
     </div>
+  );
+}
+
+/** What someone out of the game sees of it: the public board and the seats. */
+function Watching({ view, text }: { view: View; text: QuestText }) {
+  const b = view.board!;
+  return (
+    <>
+      <Card className="!p-4">
+        <ChapterTrack teams={b.teams} doubleFail={b.doubleFail} results={b.results} chapter={b.chapter} text={text} />
+        <div className="mt-3">
+          <RejectionTrack count={b.rejections} text={text} />
+        </div>
+      </Card>
+      <Card>
+        <SeatList players={view.players} commander={b.commander} team={b.team} spy={b.spy} pastSpies={b.pastSpies} text={text} />
+      </Card>
+    </>
   );
 }
 

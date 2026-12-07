@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   apply,
+  bannedList,
+  BANNED_MESSAGE,
   createRoom,
   gameState,
+  isBanned,
   join,
+  mafiaOffline,
   nextAlarm,
   setConnected,
   tick,
@@ -266,7 +270,6 @@ describe('online room: hosts and absent players', () => {
     tick(room, env(HOST_GRACE_MS));
     expect(room.hostId).toBe(id('bo'));
     run('bo', { type: 'admin', action: { kind: 'remove', player: id('ali'), confirm: true } });
-    run('bo', { type: 'admin', action: { kind: 'rejoinCode', player: id('ali') } });
     setConnected(room, id('ali'), true, HOST_GRACE_MS + 10);
     expect(room.hostId).toBe(id('bo'));
   });
@@ -278,21 +281,21 @@ describe('online room: hosts and absent players', () => {
   });
 
   it('asks the host to confirm a removal that would end the game', () => {
-    const { room, id, run } = started({ ali: 'mafia', bo: 'villager', cy: 'villager', di: 'villager', ed: 'villager' });
-    run('ali', { type: 'admin', action: { kind: 'remove', player: id('ali') } });
-    expect(room.confirmRemove).toMatchObject({ player: id('ali'), winner: 'village' });
+    const { room, id, run } = started({ ali: 'villager', bo: 'villager', cy: 'villager', di: 'villager', ed: 'mafia' });
+    run('ali', { type: 'admin', action: { kind: 'remove', player: id('ed') } });
+    expect(room.confirmRemove).toMatchObject({ player: id('ed'), winner: 'village' });
     expect(room.phase).toBe('night');
-    run('ali', { type: 'admin', action: { kind: 'remove', player: id('ali'), confirm: true } });
+    run('ali', { type: 'admin', action: { kind: 'remove', player: id('ed'), confirm: true } });
     expect(room.phase).toBe('over');
     expect(room.winner).toBe('village');
   });
 
-  it("doesn't wait for absent players", () => {
+  it("doesn't wait for a player who left", () => {
     const { room, id, run } = started(roles);
     run('gu', { type: 'leave' });
     answerAll(room, run, () => null);
     expect(room.night?.stage).toBe('pause');
-    expect(room.night?.cards[id('gu')]?.some((c) => c.target === undefined)).toBe(true);
+    expect(room.night?.cards[id('gu')]).toBeUndefined();
   });
 });
 
@@ -419,5 +422,214 @@ describe('online room: the Roleblocker stops the Detective', () => {
     }
     expect(shown).toBe('blocked');
     expect(room.checks).toEqual([{ night: 1, target: id('ali'), result: 'blocked' }]);
+  });
+});
+
+describe('online room: offline, kick, leave, ban and newcomers', () => {
+  /** The game on to the first day's vote, with nobody dead. */
+  function toVote() {
+    const s = started(roles, { discussionSeconds: 30 });
+    answerAll(s.room, s.run, () => null);
+    tick(s.room, env(10_000));
+    expect(s.room.phase).toBe('day');
+    s.run('ali', { type: 'admin', action: { kind: 'continue' } });
+    expect(s.room.day?.stage).toBe('vote');
+    return s;
+  }
+
+  it('waits for an offline player, with no timer taking them out, until the host skips; back, they carry on', () => {
+    const { room, id, run } = started(roles);
+    setConnected(room, id('gu'), false, 0);
+    expect(mafiaOffline(room).map((p) => p.name)).toEqual(['gu']);
+    for (const m of room.members) if (m.name !== 'gu') room.night!.cards[m.id]!.forEach((_, i) => run(m.name, { type: 'pick', card: i, target: null }));
+    tick(room, env(30 * 60_000));
+    expect(nextAlarm(room)).toBeNull();
+    expect(room.members.find((m) => m.name === 'gu')!.absent).toBe(false);
+    expect(room.night?.stage).toBe('awake');
+    // Back: they answer, and the night moves on.
+    setConnected(room, id('gu'), true, 30 * 60_000);
+    expect(mafiaOffline(room)).toEqual([]);
+    room.night!.cards[id('gu')]!.forEach((_, i) => run('gu', { type: 'pick', card: i, target: null }));
+    expect(room.night?.stage).toBe('pause');
+
+    // The host's skip moves on without someone who stays offline, with no action for them.
+    const t = toVote();
+    setConnected(t.room, t.id('gu'), false, 0);
+    for (const n of ['ali', 'bo', 'cy', 'di', 'ed', 'fa']) t.run(n, { type: 'vote', target: 'skip' });
+    expect(t.room.day?.stage).toBe('vote');
+    t.run('ali', { type: 'admin', action: { kind: 'skip' } });
+    expect(t.room.day?.stage).toBe('result');
+  });
+
+  it('asks again for night picks aimed at a player taken out, even after everyone had answered', () => {
+    const { room, id, run } = started(roles);
+    for (const m of room.members) {
+      room.night!.cards[m.id]!.forEach((card, i) => {
+        const target = card.kind === 'action' && (card.key === 'mafia' || card.key === 'doctor') ? id('ed') : null;
+        run(m.name, { type: 'pick', card: i, target });
+      });
+    }
+    expect(room.night!.stage).toBe('pause');
+    run('ali', { type: 'admin', action: { kind: 'kick', player: id('ed') } });
+    // The Mafia's votes and the Doctor's save on ed are open again, and the night waits for them.
+    expect(Object.values(room.night!.mafiaVotes)).not.toContain(id('ed'));
+    expect(room.night!.cards[id('ali')]!.some((c) => c.key === 'mafia' && c.target === undefined)).toBe(true);
+    expect(room.night!.cards[id('cy')]!.some((c) => c.key === 'doctor' && c.target === undefined)).toBe(true);
+    expect(room.night!.stage).toBe('awake');
+    expect(room.deadline).toBeNull();
+  });
+
+  it('keeps a narrated role awake for a random while when its only holder is taken out during its turn', () => {
+    const { room, id, run } = started(roles, { nightStyle: 'narrated', sleepSeconds: 3, rules: { deathReveal: 'none' } });
+    for (const m of room.members) run(m.name, { type: 'ready' });
+    let now = 0;
+    for (let i = 0; i < 30; i++) {
+      const night = room.night!;
+      const entry = night.queue[night.current]!;
+      if (night.stage === 'awake' && entry.key === 'doctor' && !entry.fake) break;
+      for (const m of room.members) {
+        const view = viewFor(room, m.id);
+        if (!view.night?.awake) continue;
+        for (const card of view.night.cards) if (card.target === undefined) run(m.name, { type: 'pick', card: card.index, target: null }, now);
+        run(m.name, { type: 'done' }, now);
+      }
+      now += 6_000;
+      tick(room, env(now));
+    }
+    expect(room.cue?.id).toBe('wake:doctor');
+    run('ali', { type: 'admin', action: { kind: 'kick', player: id('cy') } }, now);
+    // Not "Doctor, close your eyes" the moment cy goes: that would say cy was the Doctor.
+    expect(room.cue?.id).toBe('wake:doctor');
+    expect(room.deadline! - now).toBeGreaterThanOrEqual(5000);
+    expect(room.deadline! - now).toBeLessThan(10_000);
+  });
+
+  it('lets a player marked away by the old absence timer back in when their phone reconnects', () => {
+    const { room, id } = started(roles);
+    const ed = room.members.find((m) => m.name === 'ed')!;
+    ed.absent = true;
+    delete ed.out;
+    setConnected(room, id('ed'), true, 0);
+    expect(ed.absent).toBe(false);
+  });
+
+  it("kick mid-game: dies with the usual reveal, can't act from any phone, watches, and is in the next lobby", () => {
+    const { room, id, run } = toVote();
+    const gu = room.members.find((m) => m.name === 'gu')!;
+    const token = gu.token;
+    run('ed', { type: 'vote', target: id('gu') });
+    expect(run('ali', { type: 'admin', action: { kind: 'kick', player: id('gu') } })).toBeNull();
+    expect(gu).toMatchObject({ absent: true, out: 'kicked', connected: true, token });
+    // Dead straight away: nobody can vote for them, and a vote for them can be cast again.
+    expect(room.day!.votes[id('ed')]).toBeUndefined();
+    expect(run('ed', { type: 'vote', target: id('gu') })).toBe('Pick a living player');
+    expect(run('gu', { type: 'vote', target: id('ed') })).toBe("You're not in this game");
+    expect(run('gu', { type: 'revealMayor' })).toBe("You're not in this game");
+    // Their phone: out, nothing private.
+    const v = viewFor(room, id('gu'));
+    expect(v.you).toMatchObject({ out: 'kicked', teammates: [], canVote: false, ghostVote: false });
+    expect(v.you?.role).toBeUndefined();
+    expect(v.players.find((p) => p.id === id('gu'))).toMatchObject({ alive: false, absent: true, out: 'kicked' });
+    // Reconnecting changes nothing.
+    setConnected(room, id('gu'), false, 0);
+    setConnected(room, id('gu'), true, 0);
+    expect(gu.absent).toBe(true);
+    // The vote no longer waits for them, and the day's step records the death.
+    for (const n of ['ali', 'bo', 'cy', 'di', 'ed', 'fa']) run(n, { type: 'vote', target: 'skip' });
+    expect(room.day?.stage).toBe('result');
+    expect(gameState(room)!.alive[id('gu')]).toBe(false);
+    // Next game: they're in the lobby.
+    run('ali', { type: 'admin', action: { kind: 'end' } });
+    run('ali', { type: 'admin', action: { kind: 'rematch' } });
+    expect(room.members.find((m) => m.id === id('gu'))).toMatchObject({ absent: false });
+    expect(room.members).toHaveLength(7);
+  });
+
+  it("kick in the lobby: out of the lobby; they can join again; the host can't kick themselves", () => {
+    const { room, members } = lobby(['ali', 'bo', 'cy', 'di', 'ed']);
+    expect(apply(room, members[0]!.id, { type: 'admin', action: { kind: 'kick', player: members[1]!.id } }, env())).toBeNull();
+    expect(room.members.map((m) => m.name)).toEqual(['ali', 'cy', 'di', 'ed']);
+    expect(typeof join(room, 'bo', env())).toBe('object');
+    expect(apply(room, members[0]!.id, { type: 'admin', action: { kind: 'kick', player: members[0]!.id } }, env())).toMatch(/yourself/);
+  });
+
+  it('leave mid-game: their character dies, every phone on the seat is closed, and they watch if they come back', () => {
+    const { room, id, run } = toVote();
+    const gu = room.members.find((m) => m.name === 'gu')!;
+    const token = gu.token;
+    expect(run('gu', { type: 'leave' })).toBeNull();
+    expect(gu).toMatchObject({ absent: true, out: 'left', connected: false });
+    expect(gu.token).not.toBe(token);
+    expect(run('gu', { type: 'vote', target: id('ed') })).toBe("You're not in this game");
+    expect(viewFor(room, id('gu')).players.find((p) => p.id === id('gu'))?.alive).toBe(false);
+    // Back by name (the server puts them in their seat): watching.
+    setConnected(room, id('gu'), true, 0);
+    expect(viewFor(room, id('gu')).you?.out).toBe('left');
+    run('ali', { type: 'admin', action: { kind: 'end' } });
+    run('ali', { type: 'admin', action: { kind: 'rematch' } });
+    expect(room.members.find((m) => m.id === id('gu'))?.absent).toBe(false);
+
+    // Someone who leaves and doesn't come back isn't in the next lobby.
+    const t = toVote();
+    t.run('gu', { type: 'leave' });
+    t.run('ali', { type: 'admin', action: { kind: 'end' } });
+    t.run('ali', { type: 'admin', action: { kind: 'rematch' } });
+    expect(t.room.members.map((m) => m.name)).not.toContain('gu');
+  });
+
+  it('a leave that ends the game ends it, without asking the host', () => {
+    const { room, run } = started({ ali: 'villager', bo: 'villager', cy: 'villager', di: 'villager', ed: 'mafia' });
+    run('ed', { type: 'leave' });
+    expect(room.phase).toBe('over');
+    expect(room.winner).toBe('village');
+  });
+
+  it('ban: asks first if it would end the game; then out, and token, phone, device and name are blocked until unbanned', () => {
+    const { room, id, run } = started({ ali: 'villager', bo: 'villager', cy: 'villager', di: 'villager', ed: 'mafia', fa: 'mafia', gu: 'villager' });
+    const ed = room.members.find((m) => m.name === 'ed')!;
+    ed.phone = '00112233445566778899';
+    ed.device = 'dev-ed';
+    const token = ed.token;
+    expect(run('ali', { type: 'admin', action: { kind: 'ban', player: id('ed') } })).toBeNull();
+    expect(ed).toMatchObject({ absent: true, out: 'banned', connected: false });
+    expect(ed.token).not.toBe(token);
+    for (const who of [{ token }, { phone: ed.phone }, { device: 'dev-ed' }, { name: 'ED' }]) expect(isBanned(room, who)).toBe(true);
+    expect(join(room, 'Ed', env())).toBe(BANNED_MESSAGE);
+    expect(run('ed', { type: 'pick', card: 0, target: id('ali') })).toBe("You're not in this game");
+    expect(bannedList(room)).toEqual([{ id: id('ed'), name: 'ed' }]);
+    // Banning the last Mafia would end the game: the host confirms first, and the ban goes ahead.
+    expect(run('ali', { type: 'admin', action: { kind: 'ban', player: id('fa') } })).toBeNull();
+    expect(room.confirmRemove).toMatchObject({ player: id('fa'), winner: 'village', ban: true });
+    expect(viewFor(room, id('ali')).host?.confirmRemove).toMatchObject({ name: 'fa', ban: true });
+    run('ali', { type: 'admin', action: { kind: 'ban', player: id('fa'), confirm: true } });
+    expect(room.phase).toBe('over');
+    expect(bannedList(room).map((b) => b.name)).toEqual(['ed', 'fa']);
+    // Banned players aren't carried into the next game; unbanned, they can join again.
+    run('ali', { type: 'admin', action: { kind: 'rematch' } });
+    expect(room.members.map((m) => m.name)).toEqual(['ali', 'bo', 'cy', 'di', 'gu']);
+    run('ali', { type: 'admin', action: { kind: 'unban', player: id('ed') } });
+    expect(isBanned(room, { token, phone: '00112233445566778899', device: 'dev-ed', name: 'ed' })).toBe(false);
+    expect(typeof join(room, 'ed', env())).toBe('object');
+    expect(isBanned(room, { name: 'fa' })).toBe(true);
+  });
+
+  it('newcomers mid-game watch it, with nothing private, and are in the next lobby', () => {
+    const { room, run } = toVote();
+    const late = join(room, 'Late', env()) as Member;
+    expect(late).toMatchObject({ absent: true, out: 'watching' });
+    expect(join(room, 'late', env())).toBe('That name is taken');
+    expect(apply(room, late.id, { type: 'vote', target: 'skip' }, env())).toBe("You're not in this game");
+    const v = viewFor(room, late.id);
+    expect(v.you).toMatchObject({ out: 'watching', teammates: [], canVote: false });
+    expect(v.you?.role).toBeUndefined();
+    expect(v.players.some((p) => p.id === late.id)).toBe(false);
+    expect(v.watchers).toEqual([{ id: late.id, name: 'Late', connected: true }]);
+    // The vote doesn't wait for them.
+    for (const n of Object.keys(roles)) run(n, { type: 'vote', target: 'skip' });
+    expect(room.day?.stage).toBe('result');
+    run('ali', { type: 'admin', action: { kind: 'end' } });
+    run('ali', { type: 'admin', action: { kind: 'rematch' } });
+    expect(room.members.find((m) => m.id === late.id)).toMatchObject({ absent: false });
+    expect(Object.values(room.settings.counts).reduce((a, b) => a + (b ?? 0), 0)).toBe(8);
   });
 });

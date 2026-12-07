@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { words, type Env, type Member } from '../src';
 
-const { applyWords, createWordsRoom, joinWords, setWordsConnected, tickWords, useWordsRejoinCode, viewWords, wordsNextAlarm, wordText, TOPICS, GRID_WORDS, gridOf } = words;
+const { applyWords, createWordsRoom, joinWords, setWordsConnected, tickWords, viewWords, wordsNextAlarm, wordsOffline, wordText, TOPICS, GRID_WORDS, gridOf } = words;
 type WordsRoom = words.WordsRoom;
 
 function rng(seed: number) {
@@ -73,7 +73,8 @@ describe('word game', () => {
     for (const m of members.filter((x) => x.id !== host)) setWordsConnected(r, m.id, false, env().now);
     advance(10 * 60_000);
     tickWords(r, env());
-    expect(members.filter((m) => m.absent)).toHaveLength(3);
+    // Offline isn't out: nobody is taken out of the round on a timer.
+    expect(members.filter((m) => m.absent)).toHaveLength(0);
     expect(r.round!.stage).toBe('clues');
     expect(wordsNextAlarm(r)).toBeNull();
     expect(run(host, cluesDone)).toBeNull();
@@ -243,18 +244,42 @@ describe('word game', () => {
   });
 
   it('closes the vote without players who have left', () => {
-    const { r, run, members, env, advance } = room(5, 11);
+    const { r, run, members } = room(5, 11);
     for (const id of r.round!.order) run(id, { type: 'seen' });
     const gone = r.round!.order.find((id) => id !== r.hostId)!;
-    setWordsConnected(r, gone, false, env().now);
-    advance(60_000);
-    tickWords(r, env());
-    expect(members.find((m) => m.id === gone)!.absent).toBe(true);
+    expect(run(gone, { type: 'leave' })).toBeNull();
+    expect(members.find((m) => m.id === gone)).toMatchObject({ absent: true, out: 'left' });
     expect(r.round!.stage).toBe('clues');
     run(r.hostId!, cluesDone);
     expect(r.round!.stage).toBe('vote');
     for (const id of r.round!.order) if (id !== gone) run(id, { type: 'vote', target: r.round!.order.find((o) => o !== id && o !== gone)! });
     expect(['guess', 'result']).toContain(r.round!.stage);
+  });
+
+  it('waits for an offline player to vote (no timer), and carries on when they come back; the host can skip', () => {
+    const { r, run, env, advance } = room(5, 12);
+    toVote(r, run);
+    const away = r.round!.order.find((id) => id !== r.hostId && id !== r.round!.impostor)!;
+    setWordsConnected(r, away, false, env().now);
+    expect(wordsOffline(r).map((p) => p.id)).toEqual([away]);
+    for (const id of r.round!.order) if (id !== away) run(id, { type: 'vote', target: r.round!.impostor === id ? away : r.round!.impostor });
+    advance(30 * 60_000);
+    tickWords(r, env());
+    expect(r.round!.stage).toBe('vote');
+    setWordsConnected(r, away, true, env().now);
+    expect(wordsOffline(r)).toEqual([]);
+    expect(run(away, { type: 'vote', target: r.round!.impostor })).toBeNull();
+    expect(['guess', 'result']).toContain(r.round!.stage);
+
+    // Another round: the host moves on without someone who stays offline.
+    const t = room(5, 13);
+    toVote(t.r, t.run);
+    const gone = t.r.round!.order.find((id) => id !== t.r.hostId)!;
+    setWordsConnected(t.r, gone, false, t.env().now);
+    for (const id of t.r.round!.order) if (id !== gone) t.run(id, { type: 'vote', target: t.r.round!.order.find((o) => o !== id)! });
+    expect(t.r.round!.stage).toBe('vote');
+    t.run(t.r.hostId!, skip(t.r));
+    expect(['guess', 'result']).toContain(t.r.round!.stage);
   });
 
   it('moves from discussion to the vote when the timer runs out', () => {
@@ -269,43 +294,66 @@ describe('word game', () => {
     expect(wordsNextAlarm(r)).toBeNull();
   });
 
-  it('lets a newcomer join between rounds but not during one', () => {
+  it('lets a newcomer join during a round to watch it, with nothing secret, and deals them in from the next', () => {
     const { r, run, host, env } = room(3, 9);
-    expect(joinWords(r, 'Late', env())).toBe('Wait for this round to finish');
-    run(host, skip(r));
-    while (r.round!.stage !== 'result') run(host, skip(r));
     const late = joinWords(r, 'Late', env()) as Member;
     expect(late.id).toBeTruthy();
+    expect(r.round!.order).not.toContain(late.id);
+    const v = viewWords(r, late.id).you!;
+    expect(v).toMatchObject({ inRound: false, impostor: false, word: null, wordCell: null });
+    expect(run(late.id, { type: 'vote', target: r.round!.order[0]! })).not.toBeNull();
+    while (r.round!.stage !== 'result') run(host, skip(r));
     run(host, { type: 'admin', action: { kind: 'nextRound' } });
     expect(r.round!.order).toContain(late.id);
   });
 });
 
 describe('word game: review fixes', () => {
-  it('keeps a player kicked mid-round out: no votes, and reconnecting does not bring them back', () => {
+  it('keeps a player kicked mid-round out of this game: no votes, nothing secret, not dealt in again, back for the next game', () => {
     const { r, run, host, members, env } = room(5, 23);
     toVote(r, run);
-    const kicked = members.find((m) => m.id !== host)!;
+    const kicked = members.find((m) => m.id !== host && m.id !== r.round!.impostor)!;
     const token = kicked.token;
-    expect(run(host, { type: 'admin', action: { kind: 'kick', player: kicked.id } })).toBeNull();
-    expect(kicked.absent).toBe(true);
-    expect(kicked.token).not.toBe(token);
     const target = r.round!.order.find((id) => id !== kicked.id)!;
+    run(kicked.id, { type: 'vote', target });
+    expect(run(host, { type: 'admin', action: { kind: 'kick', player: kicked.id } })).toBeNull();
+    // Out of the game, but still connected, watching, with the same token.
+    expect(kicked).toMatchObject({ absent: true, out: 'kicked', connected: true, token });
     expect(run(kicked.id, { type: 'vote', target })).toBe("You're not in this game");
+    // The vote they cast before no longer counts.
     expect(r.round!.votes[kicked.id]).toBeUndefined();
-    // Their phone's socket reconnecting can't undo the kick.
-    setWordsConnected(r, kicked.id, true, env().now);
-    expect(kicked.absent).toBe(true);
-    expect(kicked.connected).toBe(false);
-    // The host can still let them back in with a rejoin code.
-    run(host, { type: 'admin', action: { kind: 'rejoinCode', player: kicked.id } });
-    const code = Object.keys(r.rejoinCodes)[0]!;
-    const back = useWordsRejoinCode(r, code, env())!;
-    expect(back.id).toBe(kicked.id);
-    expect(back.absent).toBe(false);
+    const v = viewWords(r, kicked.id).you!;
+    expect(v).toMatchObject({ out: 'kicked', inRound: false, word: null, wordCell: null, impostor: false });
+    // Reconnecting changes nothing.
     setWordsConnected(r, kicked.id, false, env().now);
     setWordsConnected(r, kicked.id, true, env().now);
-    expect(back.connected).toBe(true);
+    expect(kicked.absent).toBe(true);
+    // Not dealt into the next round of this game.
+    while (r.round!.stage !== 'result') run(host, skip(r));
+    run(host, { type: 'admin', action: { kind: 'nextRound' } });
+    expect(r.round!.order).not.toContain(kicked.id);
+    // A new game: they're back in it.
+    run(host, { type: 'admin', action: { kind: 'newGame' } });
+    expect(r.members.find((m) => m.id === kicked.id)).toMatchObject({ absent: false });
+    run(host, { type: 'start' });
+    expect(r.round!.order).toContain(kicked.id);
+  });
+
+  it('bans a player: out, and their name, phone and token are blocked until unbanned', () => {
+    const { r, run, host, members, env } = room(5, 25);
+    const banned = members.find((m) => m.id !== host)!;
+    banned.phone = 'abcdefabcdefabcdef12';
+    const token = banned.token;
+    expect(run(host, { type: 'admin', action: { kind: 'ban', player: banned.id } })).toBeNull();
+    expect(banned).toMatchObject({ absent: true, out: 'banned', connected: false });
+    expect(banned.token).not.toBe(token);
+    expect(joinWords(r, banned.name, env())).toMatch(/banned/);
+    expect(r.banned?.[0]).toMatchObject({ id: banned.id, phone: 'abcdefabcdefabcdef12', tokens: [token] });
+    run(host, { type: 'admin', action: { kind: 'newGame' } });
+    expect(r.members.some((m) => m.id === banned.id)).toBe(false);
+    run(host, { type: 'admin', action: { kind: 'unban', player: banned.id } });
+    expect(r.banned).toEqual([]);
+    expect(typeof joinWords(r, banned.name, env())).toBe('object');
   });
 
   it("deals in only connected phones, so a sleeping one isn't dealt a word", () => {
@@ -564,7 +612,7 @@ describe('fuzz: word game rooms', () => {
   }, 120_000);
 });
 
-describe('word game: host hand-over and rejoin codes', () => {
+describe('word game: host hand-over', () => {
   it("doesn't get stuck when the host leaves to someone whose phone is off", () => {
     const { r, members, host, run, env, advance } = room(4, 21);
     const sleeper = members.find((m) => m.id !== host)!;
@@ -578,15 +626,10 @@ describe('word game: host hand-over and rejoin codes', () => {
     expect(members.find((m) => m.id === r.hostId)!.connected).toBe(true);
   });
 
-  it('makes long, unguessable rejoin codes and refuses an away player as host', () => {
-    const { r, members, host, run, env, advance } = room(4, 22);
+  it('refuses a player out of the game as host', () => {
+    const { r, members, host, run } = room(4, 22);
     const away = members.find((m) => m.id !== host)!;
-    run(host, { type: 'admin', action: { kind: 'rejoinCode', player: away.id } });
-    const [code] = Object.keys(r.rejoinCodes);
-    expect(code).toMatch(/^[A-HJ-NP-Z2-9]{8}$/);
-    setWordsConnected(r, away.id, false, env().now);
-    advance(60_000);
-    tickWords(r, env());
+    run(host, { type: 'admin', action: { kind: 'kick', player: away.id } });
     run(host, { type: 'admin', action: { kind: 'transferHost', player: away.id } });
     expect(r.hostId).toBe(host);
   });
