@@ -2,8 +2,9 @@ import { useEffect, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
 import { grid } from '@sus/engine';
 import { Button, Card, Chip, Screen, Sheet } from '../../components/ui';
+import { BannedScreen, Confirm, HostRoomControls, JoinNameHint, LeaveButton, OutOfGame, PeopleControls, ShareRoomLink, type Moment, type Stage } from '../../components/RoomControls';
 import { unlockAudio, useQuestCues } from '../../lib/audio';
-import { formatClock, useRoom } from '../../lib/room';
+import { formatClock, useRoom, useRoomLang } from '../../lib/room';
 import { QuotaNotice, StorageBanner } from '../../components/Quota';
 import { ConnectTv } from '../../components/ConnectTv';
 import { GamePicker } from '../../components/GamePicker';
@@ -24,6 +25,7 @@ export function GridPlay({ code }: { code: string }) {
   const text = useGridText();
   const [sound, setSound] = useState(false);
   useWakeLock();
+  useRoomLang(text.lang);
   useQuestCues(view?.cue ?? null, { enabled: sound && !!view?.you?.isHost && !view.tvConnected, skin: 'grid', lang: text.lang, lines: text.t.cues });
 
   if (status === 'missing') {
@@ -47,7 +49,8 @@ export function GridPlay({ code }: { code: string }) {
       />
     );
   }
-  if (status === 'needJoin') return <Join code={code} text={text} onJoin={room.join} onRejoin={room.rejoin} error={room.error} />;
+  if (status === 'banned') return <BannedScreen lang={text.lang} />;
+  if (status === 'needJoin') return <Join code={code} text={text} onJoin={room.join} error={room.error} />;
   if (!view?.you) {
     return (
       <Screen className="items-center justify-center">
@@ -62,7 +65,16 @@ export function GridPlay({ code }: { code: string }) {
       <div className="flex flex-1 flex-col gap-3">
         {room.storageFullUntil && <StorageBanner>{text.t.quotaBanner(formatClock(room.storageFullUntil, text.lang))}</StorageBanner>}
         {view.phase === 'lobby' && <Lobby view={view} text={text} send={room.send} switchGame={room.switchGame} />}
-        {view.phase === 'play' && view.board && <Board view={view} text={text} send={room.send} />}
+        {view.phase === 'play' && view.board && (
+          // Out of this board (taken out, left, or arrived mid-board): told why, watching the plain grid.
+          view.you.out ? (
+            <OutOfGame reason={view.you.out} lang={text.lang}>
+              <Board view={view} text={text} send={room.send} />
+            </OutOfGame>
+          ) : (
+            <Board view={view} text={text} send={room.send} />
+          )
+        )}
         {view.phase === 'over' && view.board && <Over view={view} text={text} send={room.send} switchGame={room.switchGame} />}
       </div>
       {room.error && (
@@ -74,9 +86,8 @@ export function GridPlay({ code }: { code: string }) {
   );
 }
 
-function Join({ code, text, onJoin, onRejoin, error }: { code: string; text: GridText; onJoin: (n: string) => void; onRejoin: (c: string) => void; error: string | null }) {
+function Join({ code, text, onJoin, error }: { code: string; text: GridText; onJoin: (n: string) => void; error: string | null }) {
   const [name, setName] = useState('');
-  const [rejoin, setRejoin] = useState(false);
   return (
     <Screen className={`justify-center ${text.font}`}>
       <div className="flex justify-end">
@@ -91,23 +102,21 @@ function Join({ code, text, onJoin, onRejoin, error }: { code: string; text: Gri
         className="mt-8 flex flex-col gap-3"
         onSubmit={(e) => {
           e.preventDefault();
-          if (name.trim()) (rejoin ? onRejoin : onJoin)(name.trim());
+          if (name.trim()) onJoin(name.trim());
         }}
       >
         <input
           autoFocus
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder={rejoin ? text.t.rejoinCode : text.t.yourName}
+          placeholder={text.t.yourName}
           maxLength={20}
           className="min-h-14 rounded-2xl bg-night-700 px-5 text-lg font-bold text-ink outline-none ring-1 ring-white/10 placeholder:text-haze focus:ring-sky"
         />
         <Button type="submit" className="h-14 text-lg" disabled={!name.trim()}>
           {text.t.join}
         </Button>
-        <button type="button" className="text-sm font-bold text-sky" onClick={() => setRejoin(!rejoin)}>
-          {rejoin ? text.t.joinNew : text.t.useRejoinCode}
-        </button>
+        <JoinNameHint lang={text.lang} />
         {error && <p className="text-center font-bold text-mafia">{error}</p>}
       </form>
     </Screen>
@@ -161,19 +170,22 @@ function Menu({ open, onClose, view, text, send }: { open: boolean; onClose: () 
   const { t } = text;
   const admin = (action: grid.GridAdmin) => send({ type: 'admin', action });
   const others = view.players.filter((p) => p.id !== you.id && !p.absent);
-  const away = view.players.filter((p) => p.absent);
   const [successor, setSuccessor] = useState<string | null>(null);
   const playing = view.phase === 'play';
+  const moment: Moment = view.phase === 'lobby' ? 'lobby' : view.phase === 'over' ? 'over' : you.out ? 'out' : 'playing';
+  const stage: Stage = view.phase === 'lobby' ? 'lobby' : view.phase === 'over' ? 'over' : 'game';
   return (
     <Sheet open={open} onClose={onClose} title={you.isHost ? t.host : '☰'}>
       <div className={`flex flex-col gap-2 ${text.font}`}>
+        <LeaveButton code={view.code} game="grid" moment={moment} isHost={you.isHost} others={others} lang={text.lang} onLeave={(next) => send({ type: 'leave', successor: next })} className="mb-3" />
+        {you.isHost && <HostRoomControls code={view.code} lang={text.lang} />}
         {you.isHost && view.phase === 'lobby' && (
           <p className="text-sm text-mist">
             {t.tvHint}: <span className="font-bold text-ink">{location.host}/tv/{view.code}</span>
           </p>
         )}
         {you.isHost && playing && (
-          // A leader's phone died: someone else takes over that team's key.
+          // A leader's phone died (or the leader was taken out): someone else takes over that team's key.
           <div className="rounded-2xl bg-night-700/60 p-3">
             <div className="mb-2 text-xs font-black uppercase tracking-widest text-haze">{t.changeLeader}</div>
             {(['a', 'b'] as const).map((team) => (
@@ -194,35 +206,9 @@ function Menu({ open, onClose, view, text, send }: { open: boolean; onClose: () 
             ))}
           </div>
         )}
-        {you.isHost && (others.length > 0 || away.length > 0) && (
-          <div className="rounded-2xl bg-night-700/60 p-3">
-            <div className="mb-1 text-xs font-black uppercase tracking-widest text-haze">{t.players}</div>
-            {[...others, ...away].map((p) => (
-              <div key={p.id} className="flex items-center justify-between gap-2 py-1">
-                <span className={`min-w-0 flex-1 truncate font-bold ${p.absent ? 'text-mist' : ''}`}>
-                  <span className={`mr-1.5 inline-block h-2 w-2 rounded-full ${p.connected ? 'bg-village' : 'bg-haze'}`} />
-                  {p.name}
-                  {p.absent && ` (${t.away})`}
-                </span>
-                {view.phase !== 'lobby' && (
-                  <Button tone="ghost" className="min-h-9 px-3 text-sm" onClick={() => admin({ kind: 'rejoinCode', player: p.id })}>
-                    {t.rejoinCode}
-                  </Button>
-                )}
-                {!p.absent && (
-                  <Button tone="ghost" aria-label={`${t.remove} ${p.name}`} className="min-h-9 px-3 text-sm text-mafia" onClick={() => confirm(`${t.remove} ${p.name}?`) && admin({ kind: 'kick', player: p.id })}>
-                    ✕
-                  </Button>
-                )}
-              </div>
-            ))}
-            {(view.rejoinCodes ?? []).map((c) => (
-              <div key={c.code} className="mt-1 flex justify-between font-bold">
-                <span>{c.name}</span>
-                <span className="tracking-widest text-sky">{c.code}</span>
-              </div>
-            ))}
-            {(view.rejoinCodes ?? []).length > 0 && <p className="mt-1 text-xs text-mist">{t.rejoinHint}</p>}
+        {you.isHost && (
+          <div className="my-2">
+            <PeopleControls people={view.players} you={you.id} game="grid" stage={stage} lang={text.lang} admin={admin} />
           </div>
         )}
         {you.isHost && others.length > 0 && (
@@ -252,20 +238,6 @@ function Menu({ open, onClose, view, text, send }: { open: boolean; onClose: () 
             {t.backToLobby}
           </Button>
         )}
-        <Button
-          tone="danger"
-          onClick={() => {
-            send({ type: 'leave', successor: successor ?? undefined });
-            try {
-              localStorage.removeItem(`sus.token.${view.code}`);
-            } catch {
-              // Nothing to clean up.
-            }
-            setTimeout(() => location.assign('/'), 150);
-          }}
-        >
-          {t.leave}
-        </Button>
       </div>
     </Sheet>
   );
@@ -320,6 +292,7 @@ function Lobby({ view, text, send, switchGame }: { view: View; text: GridText; s
           <div className="text-xs text-mist">{location.host}/play/{view.code}</div>
         </div>
       </Card>
+      {you.isHost && <ShareRoomLink code={view.code} lang={text.lang} />}
       {you.isHost && !view.tvConnected && <ConnectTv room={view.code} text={t.connectTv} />}
       {you.isHost ? (
         <>
@@ -606,9 +579,13 @@ function Board({ view, text, send }: { view: View; text: GridText; send: Send })
       : undefined;
   const endVotes = b.votes.filter((v) => v.choice === 'end').length;
   const lang = view.settings.lang;
+  // Votes that already make a majority without having been acted on (a guesser was taken out since): a vote is only
+  // ever settled by someone voting, so any guesser confirms it.
+  const agreed = you.canVote && !hostPick ? readyChoice(view) : null;
 
   return (
     <>
+      {you.isHost && <NeedLeader view={view} text={text} send={send} />}
       <Status view={view} text={text} />
       {you.leader === b.turn && b.guesses === 0 && <ClueEntry key={`${b.number}:${b.turn}`} view={view} text={text} send={send} />}
 
@@ -638,7 +615,15 @@ function Board({ view, text, send }: { view: View; text: GridText; send: Send })
 
       {hostReveals && !vote && <p className="text-center text-sm font-bold text-mist">{t.hostPickHint}</p>}
       {you.canVote && !hostPick && <p className="text-center text-sm font-bold text-mist">{t.voteHint(b.needed, b.voters)}</p>}
-      {vote && !you.canVote && !leading && !you.isHost && (
+      {agreed !== null && (
+        <Card className={`flex items-center gap-3 p-3 ring-2 ${TEAM_STYLE[b.turn].ring}`}>
+          <p className="min-w-0 flex-1 font-bold">{agreed === 'end' ? t.agreedEnd : t.agreed(b.cards[agreed]!.word)}</p>
+          <Button className="min-h-10 shrink-0 px-4" onClick={() => send({ type: 'vote', card: agreed })}>
+            {agreed === 'end' ? t.endTurn : t.reveal}
+          </Button>
+        </Card>
+      )}
+      {vote && !you.canVote && !leading && !you.isHost && !you.out && (
         <p className="text-center text-sm font-bold text-mist">{myTeam ? t.theyGuess(t.team[b.turn]) : t.watching}</p>
       )}
 
@@ -694,10 +679,72 @@ function Board({ view, text, send }: { view: View; text: GridText; send: Send })
   );
 }
 
+/** The choice a strict majority of the guessing team already agrees on, if any. */
+function readyChoice(view: View): number | 'end' | null {
+  const b = view.board!;
+  const tally = new Map<number | 'end', number>();
+  for (const v of b.votes) tally.set(v.choice, (tally.get(v.choice) ?? 0) + 1);
+  for (const [choice, n] of tally) {
+    if (n < b.needed) continue;
+    if (choice === 'end' ? b.guesses > 0 : !b.cards[choice]?.revealed) return choice;
+  }
+  return null;
+}
+
+/**
+ * For the host: a team whose leader was taken out (kicked, banned, or left) needs someone to take over the key. During
+ * a board, someone on that team (anyone in host-picks mode); between boards, the same, before the next board.
+ */
+function NeedLeader({ view, text, send }: { view: View; text: GridText; send: Send }) {
+  const { t } = text;
+  const [pick, setPick] = useState<{ team: grid.GridTeam; id: string; name: string } | null>(null);
+  const missing = (['a', 'b'] as const).filter((team) => !view.leaders[team]);
+  if (!missing.length) return null;
+  return (
+    <>
+      {missing.map((team) => {
+        const candidates = view.players.filter((p) => !p.absent && !p.leader && (view.settings.mode === 'host' || p.team === team));
+        return (
+          <Card key={team} className={`p-4 ring-2 ${TEAM_STYLE[team].ring}`}>
+            <div data-need-leader={team} className={`text-lg font-black ${TEAM_STYLE[team].text}`}>
+              ⚠ {t.needLeader(team)}
+            </div>
+            <p className="mt-1 text-sm text-mist">{t.needLeaderHint}</p>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {candidates.map((p) => (
+                <Chip key={p.id} onClick={() => setPick({ team, id: p.id, name: p.name })}>
+                  {p.name}
+                </Chip>
+              ))}
+            </div>
+          </Card>
+        );
+      })}
+      {pick && (
+        <Confirm
+          lang={text.lang}
+          tone="primary"
+          title={`${t.leaderOf(pick.team)}: ${pick.name}?`}
+          confirm={t.makeLeader}
+          cancel={t.cancel}
+          onCancel={() => setPick(null)}
+          onConfirm={() => {
+            send({ type: 'admin', action: { kind: 'leader', team: pick.team, player: pick.id } });
+            setPick(null);
+          }}
+        >
+          <p>{t.needLeaderHint}</p>
+        </Confirm>
+      )}
+    </>
+  );
+}
+
 function Over({ view, text, send, switchGame }: { view: View; text: GridText; send: Send; switchGame: SwitchGame }) {
   const { t } = text;
   const b = view.board!;
   const ending = endingOf(view, text);
+  const problem = view.problem ? t.problems[view.problem] ?? view.problem : null;
   return (
     <div className="flex flex-col gap-3 animate-rise">
       <div className="text-center">
@@ -713,8 +760,9 @@ function Over({ view, text, send, switchGame }: { view: View; text: GridText; se
       </Card>
       {view.you!.isHost ? (
         <>
-          <Button className="h-14 text-lg" onClick={() => send({ type: 'admin', action: { kind: 'newBoard' } })}>
-            {t.newBoard}
+          <NeedLeader view={view} text={text} send={send} />
+          <Button className="h-14 text-lg" disabled={!!problem} onClick={() => send({ type: 'admin', action: { kind: 'newBoard' } })}>
+            {problem ?? t.newBoard}
           </Button>
           <Button tone="ghost" onClick={() => send({ type: 'admin', action: { kind: 'lobby' } })}>
             {t.backToLobby}

@@ -5,8 +5,13 @@
 // A team wins once all its words are revealed, whoever revealed the last one.
 //
 // Two ways to pick the words: the host taps what the guessing team calls out ('host'), or every guesser votes on
-// their phone and a strict majority of the team's connected guessers reveals the word ('vote').
-import { ABSENT_AFTER_MS, chooseHost, forgetOwner, HOST_GRACE_MS, handOverHost, hostIsBack, newRejoinCode, peopleOf, tickHost, type Env, type Member, type RoomPeople } from '../mafia/online';
+// their phone and a strict majority of the team's guessers reveals the word ('vote').
+//
+// Who is in a board follows the rules every game shares (`core/people.ts`): a phone that goes offline stays in it and
+// is waited for; a player the host kicks, who leaves, or who arrives mid-board watches it, and is back for the next
+// board (and in the next lobby); a banned player is out until unbanned.
+import { chooseHost, forgetOwner, HOST_GRACE_MS, handOverHost, hostIsBack, peopleOf, tickHost, type Env, type Member, type RoomPeople } from '../mafia/online';
+import { banMember, BANNED_MESSAGE, isBanned, leaveGame, nextGameMembers, offlinePlayers, takeOut, unban, type Ban, type OutReason } from '../core/people';
 import type { WordLang } from '../words/topics';
 import { GRID_WORD_LISTS } from './wordlists';
 
@@ -63,7 +68,7 @@ export interface GridBoard {
   ending: 'words' | 'assassin' | 'host' | null;
   /** The card revealed last, for the TV to point at. */
   last: number | null;
-  /** Leaders replaced during this board: they've seen the key, so they don't vote until the next one. */
+  /** Leaders replaced or taken out during this board: they've seen the key, so they don't vote until the next one. */
   sawKey?: PlayerId[];
 }
 
@@ -75,6 +80,8 @@ export interface GridRoom {
   hostId: PlayerId | null;
   hostLostAt: number | null;
   ownerId?: PlayerId | null;
+  /** See `RoomPeople.rejoinByName`. */
+  rejoinByName?: boolean;
   settings: GridSettings;
   leaders: Record<GridTeam, PlayerId | null>;
   /** Who is on which team. Only vote mode uses it beyond the leaders. */
@@ -84,9 +91,9 @@ export interface GridRoom {
   boards: number;
   recent: string[];
   cue: { seq: number; id: string } | null;
-  rejoinCodes: Record<string, PlayerId>;
   tvConnected: boolean;
-  kicked?: PlayerId[];
+  /** See `RoomPeople.banned`. */
+  banned?: Ban[];
 }
 
 export type GridCommand =
@@ -108,8 +115,11 @@ export type GridAdmin =
   /** Says whose turn it was meant for, so a tap that lands after the turn has passed does nothing. */
   | { kind: 'reveal'; card: number; team: GridTeam }
   | { kind: 'endTurn'; team: GridTeam }
+  /** In the lobby: out of the lobby. During a board: out of it, watching, and back for the next one. */
   | { kind: 'kick'; player: PlayerId }
-  | { kind: 'rejoinCode'; player: PlayerId }
+  /** Out like a kick, and can't come back to the room until unbanned. */
+  | { kind: 'ban'; player: PlayerId }
+  | { kind: 'unban'; player: PlayerId }
   | { kind: 'transferHost'; player: PlayerId }
   /** Stops the board; the key is shown. */
   | { kind: 'end' }
@@ -133,7 +143,6 @@ export function createGridRoom(code: string, now: number): GridRoom {
     boards: 0,
     recent: [],
     cue: null,
-    rejoinCodes: {},
     tvConnected: false,
   };
 }
@@ -161,12 +170,16 @@ export function teamOf(room: GridRoom, id: PlayerId): GridTeam | null {
   return room.settings.mode === 'vote' ? room.teams[id] ?? null : null;
 }
 
-/** The guessers whose votes count now: the team's connected players, leader aside, and nobody who led this board. */
+/**
+ * The guessers whose votes count now: the team's players in this board, leader aside, and nobody who led this board.
+ * A guesser whose phone is offline still counts: the vote waits for them, so a phone dropping never changes the
+ * majority (and never settles a vote). The host can take them out of the board, or reveal the word directly.
+ */
 function guessersOf(room: GridRoom, team: GridTeam) {
-  return room.members.filter((m) => here(m) && room.teams[m.id] === team && room.leaders[team] !== m.id && !room.board?.sawKey?.includes(m.id));
+  return room.members.filter((m) => !m.absent && room.teams[m.id] === team && room.leaders[team] !== m.id && !room.board?.sawKey?.includes(m.id));
 }
 
-/** Votes needed to reveal a word or end the turn: a strict majority of the connected guessers. */
+/** Votes needed to reveal a word or end the turn: a strict majority of the team's guessers. */
 const majority = (guessers: number) => Math.floor(guessers / 2) + 1;
 
 /* ---------- joining ---------- */
@@ -178,49 +191,72 @@ export function gridRoomWithPeople(people: RoomPeople): GridRoom | string {
   return Object.assign(createGridRoom(people.code, people.createdAt), carried);
 }
 
+/** Joins the room at any time: mid-board a newcomer watches, and is in the next board (in vote mode, once on a team). */
 export function joinGrid(room: GridRoom, name: string, env: Env): Member | string {
   const clean = name.trim().slice(0, 20);
   if (!clean) return 'Enter a name';
-  // Anyone can join at any time: mid-board they watch, and in vote mode they get a team between boards.
+  if (isBanned(room, { name: clean })) return BANNED_MESSAGE;
   if (room.members.some((m) => m.name.toLowerCase() === clean.toLowerCase())) return 'That name is taken';
   if (room.members.length >= MAX_GRID_PLAYERS) return 'The room is full';
   const member: Member = { id: env.id(), name: clean, token: env.id(), connected: true, lastSeen: env.now, absent: false };
+  if (room.phase === 'play') takeOut(member, 'watching');
   room.members.push(member);
   if (room.hostId === null) chooseHost(room, member, env.now);
   return member;
 }
 
-export function useGridRejoinCode(room: GridRoom, code: string, env: Env): Member | null {
-  const id = room.rejoinCodes[code.toUpperCase()];
-  const member = room.members.find((m) => m.id === id);
-  if (!member) return null;
-  delete room.rejoinCodes[code.toUpperCase()];
-  member.token = env.id();
-  member.absent = false;
-  member.connected = true;
-  room.kicked = room.kicked?.filter((id) => id !== member.id);
-  hostIsBack(room, member);
-  return member;
-}
-
+/**
+ * A phone opened or closed. Being offline doesn't take anyone out of the board: it waits for them. Votes are settled
+ * only by someone voting, so a phone dropping never turns a teammate's lone "what about this?" into a reveal.
+ */
 export function setGridConnected(room: GridRoom, playerId: PlayerId, connected: boolean, now: number) {
   const member = room.members.find((m) => m.id === playerId);
   if (!member) return;
-  // A removed player only comes back through a rejoin code; an old socket or token mustn't bring them back.
-  if (room.kicked?.includes(playerId)) {
-    member.connected = false;
-    return;
-  }
   member.connected = connected;
   member.lastSeen = now;
-  if (connected) {
-    member.absent = false;
-    hostIsBack(room, member);
-  } else if (playerId === room.hostId) {
-    room.hostLostAt = now;
+  if (!connected) {
+    if (playerId === room.hostId) room.hostLostAt = now;
+    return;
   }
-  // Votes are settled only by someone voting: a phone dropping (a pocketed phone counts as gone after a while) must
-  // never turn a teammate's lone "what about this?" into a reveal.
+  // Out of a board that has since ended (or marked away by the old absence timer): back in for the next one.
+  if (member.absent && member.out !== 'banned' && (room.phase !== 'play' || member.out === undefined)) backIn(member);
+  hostIsBack(room, member);
+}
+
+/** In-board players whose phones are offline and whom the board needs (leaders, and in vote mode guessers), for the host. */
+export function gridOffline(room: GridRoom) {
+  const b = room.board;
+  if (room.phase !== 'play' || !b) return [];
+  const needed = (m: Member) =>
+    GRID_TEAMS.some((t) => room.leaders[t] === m.id) || (room.settings.mode === 'vote' && !!room.teams[m.id] && !b.sawKey?.includes(m.id));
+  return offlinePlayers(room, needed);
+}
+
+function backIn(member: Member) {
+  member.absent = false;
+  delete member.out;
+}
+
+/** Everyone out of the board who is here (and not banned) is back in, for the next board. */
+function everyoneBackIn(room: GridRoom) {
+  const banned = new Set((room.banned ?? []).map((b) => b.id));
+  for (const m of room.members) if (m.absent && m.connected && m.out !== 'banned' && !banned.has(m.id)) backIn(m);
+}
+
+/**
+ * Takes a player out of the board being played (or between boards): they watch, and can't act. A leader stops leading
+ * (the host picks the team's new leader; mid-board they count as having seen the key); a guesser's vote is dropped.
+ * Nothing is recounted here: a vote is only settled by someone voting.
+ */
+function outOfBoard(room: GridRoom, member: Member, reason: OutReason) {
+  takeOut(member, reason);
+  const b = room.phase === 'play' ? room.board : null;
+  for (const team of GRID_TEAMS) {
+    if (room.leaders[team] !== member.id) continue;
+    room.leaders[team] = null;
+    if (b && !b.sawKey?.includes(member.id)) b.sawKey = [...(b.sawKey ?? []), member.id];
+  }
+  if (room.board) delete room.board.votes[member.id];
 }
 
 /** Takes a player out of the lobby for good: off their team and out of any leader slot. */
@@ -255,6 +291,7 @@ export function startProblem(room: GridRoom): string | null {
 }
 
 function deal(room: GridRoom, env: Env): string | null {
+  everyoneBackIn(room);
   const problem = startProblem(room);
   if (problem) return problem;
   // Leaders are on their own teams, whatever the mode, so switching to vote mode later keeps them there.
@@ -306,6 +343,8 @@ function finish(room: GridRoom, winner: GridTeam | null, ending: NonNullable<Gri
   b.ending = ending;
   b.votes = {};
   room.phase = 'over';
+  // The board is over: whoever sat it out and is here plays the next one.
+  everyoneBackIn(room);
   cue(room, ending === 'assassin' ? 'assassin' : ending === 'host' ? 'over' : `win:${winner}`);
 }
 
@@ -325,7 +364,7 @@ function reveal(room: GridRoom, index: number) {
   if (b.clue && b.guesses >= b.clue.count + 1) endTurn(room);
 }
 
-/** Vote mode: acts on a choice that a strict majority of the guessing team's connected guessers agree on. */
+/** Vote mode: acts on a choice that a strict majority of the guessing team's guessers agree on. */
 function countVotes(room: GridRoom) {
   const b = room.phase === 'play' ? room.board : null;
   if (!b || room.settings.mode !== 'vote') return;
@@ -355,10 +394,11 @@ const isCard = (room: GridRoom, card: unknown): card is number =>
 export function applyGrid(room: GridRoom, playerId: PlayerId, cmd: GridCommand, env: Env): string | null {
   const member = room.members.find((m) => m.id === playerId);
   if (!member) return 'Unknown player';
-  // Someone who left or was removed comes back by reconnecting (or with a rejoin code), never by sending commands.
-  if (member.absent) return "You're not in this game";
-  member.lastSeen = env.now;
   const isHost = room.hostId === playerId;
+  // Someone out of this board (taken out, left and back to watch, or arrived mid-board) can't play in it, from any
+  // phone; they can still leave, and a host can still run the room.
+  if (member.absent && cmd.type !== 'leave' && !(cmd.type === 'admin' && isHost)) return "You're not in this game";
+  member.lastSeen = env.now;
   const b = room.phase === 'play' ? room.board : null;
 
   switch (cmd.type) {
@@ -369,14 +409,14 @@ export function applyGrid(room: GridRoom, playerId: PlayerId, cmd: GridCommand, 
       forgetOwner(room, playerId);
       if (room.phase === 'lobby') dropFromLobby(room, playerId);
       else {
-        member.absent = true;
-        member.connected = false;
+        // Out of this board (every phone on the seat is closed); back by name, they watch it.
+        leaveGame(member, env);
+        outOfBoard(room, member, 'left');
       }
       if (isHost) {
         const next = room.members.find((m) => m.id === cmd.successor && !m.absent) ?? room.members.find((m) => here(m) && m.id !== playerId);
         handOverHost(room, next, env.now);
       }
-      countVotes(room);
       return null;
     }
 
@@ -457,7 +497,7 @@ function admin(room: GridRoom, action: GridAdmin, env: Env): string | null {
         room.leaders[action.team] = player?.id ?? null;
         return null;
       }
-      // Mid-board, e.g. a leader's phone died: someone else on that team takes over the key.
+      // Mid-board, e.g. a leader's phone died or the leader was taken out: someone else on that team takes over the key.
       if (!player) return 'Each team needs a leader';
       if (room.leaders[otherTeam(action.team)] === player.id) return 'They lead the other team';
       if (room.settings.mode === 'vote' && room.teams[player.id] !== action.team) return 'Pick someone on that team';
@@ -510,30 +550,21 @@ function admin(room: GridRoom, action: GridAdmin, env: Env): string | null {
       if (!b || action.team !== b.turn) return null;
       endTurn(room);
       return null;
-    case 'kick': {
-      if (action.player === room.hostId) return null;
-      forgetOwner(room, action.player);
-      if (room.phase === 'lobby') dropFromLobby(room, action.player);
-      else {
-        const m = room.members.find((x) => x.id === action.player);
-        if (m) {
-          m.absent = true;
-          m.connected = false;
-          // Their saved token stops working, so reconnecting can't undo this, and the server closes their sockets.
-          // The host can still let them back in with a rejoin code.
-          m.token = env.id();
-          if (!room.kicked?.includes(m.id)) room.kicked = [...(room.kicked ?? []), m.id];
-        }
-      }
-      countVotes(room);
+    case 'kick':
+    case 'ban': {
+      const m = room.members.find((x) => x.id === action.player);
+      if (!m) return null;
+      if (m.id === room.hostId) return "You can't remove yourself";
+      forgetOwner(room, m.id);
+      if (action.kind === 'ban') banMember(room, m, env);
+      if (room.phase === 'lobby') dropFromLobby(room, m.id);
+      // Out of this board: they watch the rest of it, their phone still connected (unless banned).
+      else outOfBoard(room, m, action.kind === 'ban' ? 'banned' : 'kicked');
       return null;
     }
-    case 'rejoinCode': {
-      const code = newRejoinCode(room.rejoinCodes);
-      for (const [existing, id] of Object.entries(room.rejoinCodes)) if (id === action.player) delete room.rejoinCodes[existing];
-      room.rejoinCodes[code] = action.player;
+    case 'unban':
+      unban(room, action.player);
       return null;
-    }
     case 'transferHost': {
       const next = room.members.find((m) => m.id === action.player && !m.absent);
       if (next) handOverHost(room, next, env.now);
@@ -546,12 +577,16 @@ function admin(room: GridRoom, action: GridAdmin, env: Env): string | null {
     case 'newBoard':
       if (room.phase !== 'over') return 'Finish this board first';
       return deal(room, env);
-    case 'lobby':
+    case 'lobby': {
       room.phase = 'lobby';
       room.board = null;
-      for (const m of room.members.filter((x) => x.absent)) dropFromLobby(room, m.id);
-      room.kicked = [];
+      // Everyone here is in the lobby, those who sat the board out too; nobody banned, nor anyone out and gone.
+      const next = nextGameMembers(room);
+      for (const m of room.members) if (!next.some((n) => n.id === m.id)) dropFromLobby(room, m.id);
+      room.members = next;
+      if (room.hostId && !room.members.some((m) => m.id === room.hostId)) handOverHost(room, room.members.find((m) => m.connected), env.now);
       return null;
+    }
     default:
       return 'Not now';
   }
@@ -563,14 +598,11 @@ export function gridNextAlarm(room: GridRoom): number | null {
   const times: number[] = [];
   // Handing the host over needs someone connected to take it; when everyone has left, a reconnect does it instead.
   if (room.hostId && room.hostLostAt !== null && room.members.some((m) => here(m) && m.id !== room.hostId)) times.push(room.hostLostAt + HOST_GRACE_MS);
-  if (room.phase === 'play') for (const m of room.members) if (!m.connected && !m.absent) times.push(m.lastSeen + ABSENT_AFTER_MS);
   return times.length ? Math.min(...times) : null;
 }
 
 export function tickGrid(room: GridRoom, env: Env) {
   tickHost(room, env.now);
-  if (room.phase !== 'play') return;
-  for (const m of room.members) if (!m.connected && !m.absent && env.now >= m.lastSeen + ABSENT_AFTER_MS) m.absent = true;
 }
 
 /* ---------- views ---------- */
@@ -588,7 +620,8 @@ export interface GridRoomView {
   phase: GridRoom['phase'];
   settings: GridSettings;
   hostName: string | null;
-  players: { id: PlayerId; name: string; connected: boolean; absent: boolean; isHost: boolean; team: GridTeam | null; leader: GridTeam | null }[];
+  /** `absent`: out of this board (kicked, left, banned, or arrived mid-board); `out` says why. */
+  players: { id: PlayerId; name: string; connected: boolean; absent: boolean; out?: OutReason; isHost: boolean; team: GridTeam | null; leader: GridTeam | null }[];
   leaders: Record<GridTeam, PlayerId | null>;
   /** Why the host can't deal a board yet, if they can't. */
   problem: string | null;
@@ -596,6 +629,8 @@ export interface GridRoomView {
     id: PlayerId;
     name: string;
     isHost: boolean;
+    /** Set when you're out of this board: you watch, with nothing private, and you're in the next one. */
+    out: OutReason | null;
     team: GridTeam | null;
     /** The team this phone leads, if any. */
     leader: GridTeam | null;
@@ -623,15 +658,16 @@ export interface GridRoomView {
     last: number | null;
   } | null;
   cue: GridRoom['cue'];
-  rejoinCodes: { code: string; name: string }[] | null;
   tvConnected: boolean;
 }
 
 export function viewGrid(room: GridRoom, viewer: PlayerId | 'tv'): GridRoomView {
   const me = viewer === 'tv' ? undefined : room.members.find((m) => m.id === viewer);
   const b = room.board;
-  const myLead = me ? GRID_TEAMS.find((t) => room.leaders[t] === me.id) ?? null : null;
-  // The key: a leader's phone during play, and everyone once the board is over. Never the TV mid-board.
+  // Nobody out of the board leads in it (taking a leader out empties their slot; this is a second line of defence).
+  const myLead = me && !me.absent ? GRID_TEAMS.find((t) => room.leaders[t] === me.id) ?? null : null;
+  // The key: a current leader's phone during play, and everyone once the board is over. Never the TV mid-board, nor a
+  // leader who was replaced or taken out.
   const seesKey = !!b && (room.phase === 'over' || (room.phase === 'play' && myLead !== null));
   const voting = room.phase === 'play' && !!b && room.settings.mode === 'vote';
   const guessers = voting ? guessersOf(room, b!.turn) : [];
@@ -647,6 +683,7 @@ export function viewGrid(room: GridRoom, viewer: PlayerId | 'tv'): GridRoomView 
       name: m.name,
       connected: m.connected,
       absent: m.absent,
+      out: m.out,
       isHost: m.id === room.hostId,
       team: teamOf(room, m.id),
       leader: GRID_TEAMS.find((t) => room.leaders[t] === m.id) ?? null,
@@ -658,10 +695,11 @@ export function viewGrid(room: GridRoom, viewer: PlayerId | 'tv'): GridRoomView 
           id: me.id,
           name: me.name,
           isHost: me.id === room.hostId,
+          out: me.absent ? me.out ?? 'kicked' : null,
           team: myTeam,
           leader: myLead,
-          canVote: voting && myLead === null && myTeam === b!.turn && !b!.sawKey?.includes(me.id),
-          vote: b?.votes[me.id] ?? null,
+          canVote: voting && !me.absent && myLead === null && myTeam === b!.turn && !b!.sawKey?.includes(me.id),
+          vote: !me.absent ? b?.votes[me.id] ?? null : null,
         }
       : null,
     board: b
@@ -683,7 +721,6 @@ export function viewGrid(room: GridRoom, viewer: PlayerId | 'tv'): GridRoomView 
         }
       : null,
     cue: room.cue,
-    rejoinCodes: me && me.id === room.hostId ? Object.entries(room.rejoinCodes).map(([code, id]) => ({ code, name: nameOf(room, id) })) : null,
     tvConnected: room.tvConnected,
   };
 }

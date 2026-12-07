@@ -8,7 +8,7 @@ import { answerRejoin, roomCommand, setRoomOptions, useRoomOptions } from '../li
 import { Button, Card, Chip, Screen } from './ui';
 
 type Lang = 'en' | 'bn';
-export type GameKind = 'mafia' | 'quest' | 'words';
+export type GameKind = 'mafia' | 'quest' | 'words' | 'grid';
 
 /** Someone the host can kick or ban. */
 export interface Person {
@@ -69,6 +69,7 @@ const TEXT = {
       mafia: 'Their character dies, revealed as the house rules say.',
       quest: 'Their seat stays: their votes count as approve and their cards as Success.',
       words: 'They sit out the rest of this game; their score stays.',
+      grid: "They watch the rest of this board and play the next one. If they lead a team, you pick its new leader; a guesser's votes stop counting.",
     } as Record<GameKind, string>,
     leave: '🚪 Leave',
     leaveTitle: 'Leave?',
@@ -83,6 +84,7 @@ const TEXT = {
         mafia: `Your character dies and you're out of this game. ${COME_BACK_EN}`,
         quest: `You're out of this game: your votes count as approve and your cards as Success. ${COME_BACK_EN}`,
         words: `You sit out the rest of this game; your score stays. ${COME_BACK_EN}`,
+        grid: `You're out of this board and watch the rest of it. If you lead a team, the host picks its new leader; your votes stop counting. ${COME_BACK_EN}`,
       } as Record<GameKind, string>,
     },
     outTitle: {
@@ -133,6 +135,7 @@ const TEXT = {
       mafia: 'তাঁর চরিত্র মারা যাবে, ঘরের নিয়ম অনুযায়ী প্রকাশ হবে।',
       quest: 'তাঁর আসন থাকবে: তাঁর ভোট সমর্থন আর তাঁর কার্ড সফল হিসেবে গোনা হবে।',
       words: 'এই খেলার বাকিটা তিনি বসে থাকবেন; তাঁর পয়েন্ট থেকে যাবে।',
+      grid: 'এই ছকের বাকিটা তিনি দেখবেন, পরের ছকে খেলবেন। দলনেতা হলে আপনি দলের নতুন দলনেতা বাছবেন; আন্দাজকারী হলে তাঁর ভোট আর গোনা হবে না।',
     } as Record<GameKind, string>,
     leave: '🚪 বেরিয়ে যান',
     leaveTitle: 'বেরিয়ে যাবেন?',
@@ -147,6 +150,7 @@ const TEXT = {
         mafia: `আপনার চরিত্র মারা যাবে, আপনি এই খেলার বাইরে। ${COME_BACK_BN}`,
         quest: `আপনি এই খেলার বাইরে: আপনার ভোট সমর্থন আর কার্ড সফল হিসেবে গোনা হবে। ${COME_BACK_BN}`,
         words: `এই খেলার বাকিটা আপনি বসে থাকবেন; আপনার পয়েন্ট থেকে যাবে। ${COME_BACK_BN}`,
+        grid: `আপনি এই ছকের বাইরে, বাকিটা দেখবেন। দলনেতা হলে হোস্ট দলের নতুন দলনেতা বাছবেন; আপনার ভোট আর গোনা হবে না। ${COME_BACK_BN}`,
       } as Record<GameKind, string>,
     },
     outTitle: {

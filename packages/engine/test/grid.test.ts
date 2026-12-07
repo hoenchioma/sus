@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { grid, type Env, type Member } from '../src';
 
-const { applyGrid, createGridRoom, gridNextAlarm, joinGrid, setGridConnected, tickGrid, useGridRejoinCode, viewGrid, GRID_WORD_LISTS, otherTeam } = grid;
+const { applyGrid, createGridRoom, gridNextAlarm, gridOffline, joinGrid, setGridConnected, tickGrid, viewGrid, GRID_WORD_LISTS, otherTeam } = grid;
 type GridRoom = grid.GridRoom;
 type GridTeam = grid.GridTeam;
 
@@ -270,8 +270,8 @@ describe('grid game votes', () => {
     expect(r.board!.turn).toBe(team);
   });
 
-  it("counts only connected guessers, but a phone dropping never settles a vote on its own", () => {
-    const { r, run, team, guessers, env } = voteRoom(23);
+  it('waits for offline guessers: they still count toward the majority, and a phone dropping never settles a vote', () => {
+    const { r, run, team, guessers, env, advance } = voteRoom(23);
     // Put three guessers on the turn's team, so one vote isn't a majority.
     if (guessers.length === 2) {
       const extra = r.members.find((m) => r.teams[m.id] === otherTeam(team) && r.leaders[otherTeam(team)] !== m.id)!;
@@ -280,14 +280,20 @@ describe('grid game votes', () => {
     }
     const card = cardsOf(r, team)[0]!;
     run(guessers[0]!.id, { type: 'vote', card });
-    run(guessers[1]!.id, { type: 'vote', card: null });
     expect(r.board!.cards[card]!.revealed).toBe(false);
-    // Two of three phones drop: a lone "what about this?" vote must not turn into a reveal by itself.
+    // Two of three phones drop, for as long as you like: they stay in the board, and the majority stays 2 of 3.
     setGridConnected(r, guessers[1]!.id, false, env().now);
     setGridConnected(r, guessers[2]!.id, false, env().now);
-    expect(r.board!.cards[card]!.revealed).toBe(false);
-    // The one still here is a majority of those here, once they vote again.
+    advance(10 * 60_000);
+    tickGrid(r, env());
+    expect(guessers.every((g) => !g.absent)).toBe(true);
+    expect(gridNextAlarm(r)).toBeNull();
     run(guessers[0]!.id, { type: 'vote', card });
+    expect(r.board!.cards[card]!.revealed).toBe(false);
+    expect(viewGrid(r, 'tv').board).toMatchObject({ voters: 3, needed: 2 });
+    // One phone back, and its vote settles it.
+    setGridConnected(r, guessers[1]!.id, true, env().now);
+    run(guessers[1]!.id, { type: 'vote', card });
     expect(r.board!.cards[card]!.revealed).toBe(true);
   });
 
@@ -362,11 +368,12 @@ describe('grid game host and presence', () => {
     const { r, run, host, members, env, advance } = room(4);
     run(host, { type: 'start' });
     setGridConnected(r, host, false, env().now);
-    expect(gridNextAlarm(r)).toBe(env().now + 45_000);
+    expect(gridNextAlarm(r)).toBe(env().now + 60_000);
     advance(60_000);
     tickGrid(r, env());
     expect(r.hostId).toBe(members[1]!.id);
-    expect(members[0]!.absent).toBe(true);
+    // Offline isn't out: they're still in the board.
+    expect(members[0]!.absent).toBe(false);
     // The stand-in can run the board.
     const team = r.board!.turn;
     expect(applyGrid(r, members[1]!.id, { type: 'admin', action: { kind: 'endTurn', team } }, env())).toBeNull();
@@ -375,18 +382,8 @@ describe('grid game host and presence', () => {
     expect(members[0]!.absent).toBe(false);
   });
 
-  it('carries the room over from another game, and lets a removed player back only with a rejoin code', () => {
-    const { r, run, host, admin, members, env } = room(4);
-    run(host, { type: 'start' });
-    admin({ kind: 'kick', player: members[3]!.id });
-    expect(members[3]!.absent).toBe(true);
-    setGridConnected(r, members[3]!.id, true, env().now);
-    expect(members[3]!.absent).toBe(true);
-    admin({ kind: 'rejoinCode', player: members[3]!.id });
-    const code = viewGrid(r, host).rejoinCodes![0]!.code;
-    expect(useGridRejoinCode(r, code, env())?.id).toBe(members[3]!.id);
-    expect(members[3]!.absent).toBe(false);
-
+  it('carries the room over from another game', () => {
+    const { r, host } = room(4);
     const next = grid.gridRoomWithPeople(r);
     if (typeof next === 'string') throw new Error(next);
     expect(next.kind).toBe('grid');
@@ -406,5 +403,228 @@ describe('grid game host and presence', () => {
     expect(r.members.map((m) => m.id)).not.toContain(members[5]!.id);
     expect(r.teams[members[5]!.id]).toBeUndefined();
     expect(r.leaders).toEqual({ a: members[1]!.id, b: members[2]!.id });
+  });
+});
+
+describe('grid game: who is in the board', () => {
+  const leak = (v: grid.GridRoomView) => !!v.board && v.board.cards.some((c) => !c.revealed && c.kind !== null);
+  /** Nobody out of the board, and no phone but a current leader's, may be sent a hidden card's colour mid-board. */
+  const noLeaks = (r: GridRoom) => {
+    for (const m of r.members) {
+      const leads = !m.absent && (r.leaders.a === m.id || r.leaders.b === m.id);
+      expect(leak(viewGrid(r, m.id))).toBe(leads);
+    }
+    expect(leak(viewGrid(r, 'tv'))).toBe(false);
+  };
+
+  it('tells the host which phones the board is waiting for: leaders, and in vote mode guessers', () => {
+    const host = room(5);
+    host.run(host.host, { type: 'start' });
+    for (const m of host.members.slice(1)) setGridConnected(host.r, m.id, false, 5);
+    // Host picks: only the leaders' phones matter.
+    expect(gridOffline(host.r).map((o) => o.id).sort()).toEqual([host.members[1]!.id, host.members[2]!.id].sort());
+    expect(gridOffline(host.r)[0]!.since).toBe(5);
+    setGridConnected(host.r, host.members[1]!.id, true, 6);
+    expect(gridOffline(host.r).map((o) => o.id)).toEqual([host.members[2]!.id]);
+
+    const vote = room(6, 'vote', 51);
+    vote.run(vote.host, { type: 'pickTeam', team: 'a' });
+    vote.run(vote.host, { type: 'start' });
+    for (const m of vote.members) setGridConnected(vote.r, m.id, false, 7);
+    // Everyone on a team, the host aside; nobody before the board or after it.
+    expect(gridOffline(vote.r)).toHaveLength(5);
+    vote.admin({ kind: 'kick', player: vote.members[5]!.id });
+    expect(gridOffline(vote.r).map((o) => o.id)).not.toContain(vote.members[5]!.id);
+    vote.admin({ kind: 'end' });
+    expect(gridOffline(vote.r)).toEqual([]);
+  });
+
+  it("takes a kicked guesser out: phone still connected, no vote, their vote dropped, recounted only on someone's next vote", () => {
+    const { r, run, admin, host, members } = room(7, 'vote', 52);
+    run(host, { type: 'pickTeam', team: 'a' });
+    run(host, { type: 'start' });
+    const team = r.board!.turn;
+    // Exactly two guessers on the turn's team, P3 and P4, so one vote isn't a majority.
+    for (const m of members.slice(3)) r.teams[m.id] = otherTeam(team);
+    r.teams[host] = otherTeam(team);
+    const [stay, kicked] = [members[3]!, members[4]!];
+    r.teams[stay.id] = team;
+    r.teams[kicked.id] = team;
+    const card = cardsOf(r, team)[0]!;
+    const token = kicked.token;
+    run(stay.id, { type: 'vote', card });
+    run(kicked.id, { type: 'vote', card: cardsOf(r, team)[1]! });
+    expect(r.board!.guesses).toBe(0);
+    expect(admin({ kind: 'kick', player: kicked.id })).toBeNull();
+    expect(kicked).toMatchObject({ absent: true, out: 'kicked', connected: true, token });
+    expect(r.board!.votes[kicked.id]).toBeUndefined();
+    // Now one vote of one guesser is a majority, but a kick never settles a vote by itself.
+    expect(r.board!.cards[card]!.revealed).toBe(false);
+    expect(viewGrid(r, 'tv').board).toMatchObject({ voters: 1, needed: 1 });
+    expect(run(kicked.id, { type: 'vote', card })).toBe("You're not in this game");
+    expect(run(kicked.id, { type: 'pickTeam', team })).toBe("You're not in this game");
+    expect(viewGrid(r, kicked.id).you).toMatchObject({ out: 'kicked', canVote: false, vote: null });
+    // Reconnecting doesn't bring them back into this board.
+    setGridConnected(r, kicked.id, false, 1);
+    setGridConnected(r, kicked.id, true, 2);
+    expect(kicked.absent).toBe(true);
+    run(stay.id, { type: 'vote', card });
+    expect(r.board!.cards[card]!.revealed).toBe(true);
+    noLeaks(r);
+    // The board ends: they're back for the next one, on their team.
+    admin({ kind: 'end' });
+    expect(kicked.absent).toBe(false);
+    expect(kicked.out).toBeUndefined();
+    expect(admin({ kind: 'newBoard' })).toBeNull();
+    expect(r.teams[kicked.id]).toBe(team);
+    expect(kicked.absent).toBe(false);
+  });
+
+  it("takes a kicked leader's key away and leaves the team to the host's new pick", () => {
+    for (const mode of ['host', 'vote'] as const) {
+      const { r, run, admin, host, members } = room(7, mode, 53);
+      if (mode === 'vote') run(host, { type: 'pickTeam', team: 'a' });
+      run(host, { type: 'start' });
+      const team = r.board!.turn;
+      const old = r.leaders[team]!;
+      expect(leak(viewGrid(r, old))).toBe(true);
+      expect(admin({ kind: 'kick', player: old })).toBeNull();
+      expect(r.leaders[team]).toBeNull();
+      expect(r.board!.sawKey).toContain(old);
+      const v = viewGrid(r, old);
+      expect(v.you).toMatchObject({ out: 'kicked', leader: null, canVote: false });
+      expect(leak(v)).toBe(false);
+      expect(JSON.stringify(v)).not.toMatch(/assassin|neutral/);
+      expect(run(old, { type: 'clue', word: 'zebra', count: 1 })).toBe("You're not in this game");
+      noLeaks(r);
+      // The board goes on (the host can still reveal); the host picks who takes over the key.
+      expect(admin({ kind: 'reveal', card: cardsOf(r, team)[0]!, team })).toBeNull();
+      expect(admin({ kind: 'leader', team, player: old })).toBe('Pick a player who is here');
+      const next = members.find((m) => m.id !== host && !m.absent && m.id !== r.leaders[otherTeam(team)] && (mode === 'host' || r.teams[m.id] === team))!;
+      expect(admin({ kind: 'leader', team, player: next.id })).toBeNull();
+      expect(leak(viewGrid(r, next.id))).toBe(true);
+      expect(leak(viewGrid(r, old))).toBe(false);
+      noLeaks(r);
+      // Back for the next board as a player, not as the leader: the team keeps its new one.
+      admin({ kind: 'end' });
+      expect(admin({ kind: 'newBoard' })).toBeNull();
+      expect(r.leaders[team]).toBe(next.id);
+      expect(members.find((m) => m.id === old)!.absent).toBe(false);
+    }
+  });
+
+  it('lets a leader leave: out of the board, every phone closed, back by name only to watch', () => {
+    const { r, run, admin, host, members, env } = room(5, 'host', 54);
+    run(host, { type: 'start' });
+    const leaver = members.find((m) => m.id === r.leaders.a)!;
+    const token = leaver.token;
+    expect(run(leaver.id, { type: 'leave' })).toBeNull();
+    expect(leaver).toMatchObject({ absent: true, out: 'left', connected: false });
+    expect(leaver.token).not.toBe(token);
+    expect(r.leaders.a).toBeNull();
+    // Back by name (the server seats the phone and marks it connected): watching, no key.
+    setGridConnected(r, leaver.id, true, env().now);
+    expect(viewGrid(r, leaver.id).you).toMatchObject({ out: 'left', leader: null });
+    expect(leak(viewGrid(r, leaver.id))).toBe(false);
+    expect(run(leaver.id, { type: 'clue', word: 'zebra', count: 1 })).toBe("You're not in this game");
+    // The host picks a new leader before another board: the next board waits for it.
+    admin({ kind: 'end' });
+    expect(leaver.absent).toBe(false);
+    expect(admin({ kind: 'newBoard' })).toBe('Choose a leader for each team');
+    expect(admin({ kind: 'leader', team: 'a', player: members[3]!.id })).toBeNull();
+    expect(admin({ kind: 'newBoard' })).toBeNull();
+  });
+
+  it("drops a leaving guesser's vote, and someone who left and stayed away isn't in the next lobby", () => {
+    const { r, run, admin, host, members } = room(7, 'vote', 55);
+    run(host, { type: 'pickTeam', team: 'a' });
+    run(host, { type: 'start' });
+    const team = r.board!.turn;
+    const guesser = members.find((m) => m.id !== host && r.teams[m.id] === team && r.leaders[team] !== m.id)!;
+    run(guesser.id, { type: 'vote', card: cardsOf(r, team)[0]! });
+    run(guesser.id, { type: 'leave' });
+    expect(r.board!.votes[guesser.id]).toBeUndefined();
+    expect(viewGrid(r, 'tv').board!.votes).toEqual([]);
+    admin({ kind: 'end' });
+    // Gone: still out, and left out of the lobby.
+    expect(guesser.absent).toBe(true);
+    admin({ kind: 'lobby' });
+    expect(r.members.map((m) => m.id)).not.toContain(guesser.id);
+    expect(r.teams[guesser.id]).toBeUndefined();
+  });
+
+  it('lets a newcomer watch mid-board, with nothing secret, and play the next board', () => {
+    const { r, run, admin, host, env } = room(6, 'vote', 56);
+    run(host, { type: 'pickTeam', team: 'a' });
+    run(host, { type: 'start' });
+    const eve = joinGrid(r, 'Eve', env()) as Member;
+    expect(eve).toMatchObject({ absent: true, out: 'watching' });
+    expect(viewGrid(r, eve.id).you).toMatchObject({ out: 'watching', canVote: false, leader: null });
+    expect(leak(viewGrid(r, eve.id))).toBe(false);
+    expect(run(eve.id, { type: 'pickTeam', team: 'a' })).toBe("You're not in this game");
+    expect(run(eve.id, { type: 'vote', card: 0 })).toBe("You're not in this game");
+    expect(admin({ kind: 'leader', team: 'a', player: eve.id })).toBe('Pick a player who is here');
+    noLeaks(r);
+    // Between boards she picks a team, and plays the next one.
+    admin({ kind: 'end' });
+    expect(eve.absent).toBe(false);
+    expect(run(eve.id, { type: 'pickTeam', team: 'b' })).toBeNull();
+    expect(admin({ kind: 'newBoard' })).toBeNull();
+    expect(viewGrid(r, eve.id).you).toMatchObject({ out: null, team: 'b' });
+    // In the next lobby too.
+    admin({ kind: 'end' });
+    admin({ kind: 'lobby' });
+    expect(r.members.map((m) => m.name)).toContain('Eve');
+  });
+
+  it('bans by name, phone and token, keeps the banned out of the next board and lobby, and unbans', () => {
+    const { r, run, admin, host, members, env } = room(6, 'vote', 57);
+    run(host, { type: 'pickTeam', team: 'a' });
+    run(host, { type: 'start' });
+    const team = r.board!.turn;
+    const banned = members.find((m) => m.id === r.leaders[team])!;
+    banned.phone = 'phone-key-1';
+    const token = banned.token;
+    expect(admin({ kind: 'ban', player: host })).toBe("You can't remove yourself");
+    expect(admin({ kind: 'ban', player: banned.id })).toBeNull();
+    expect(banned).toMatchObject({ absent: true, out: 'banned', connected: false });
+    expect(banned.token).not.toBe(token);
+    expect(r.leaders[team]).toBeNull();
+    expect(r.banned).toMatchObject([{ id: banned.id, name: banned.name, phone: 'phone-key-1', tokens: [token] }]);
+    expect(joinGrid(r, banned.name.toLowerCase(), env())).toBe('The host has banned you from this room.');
+    expect(leak(viewGrid(r, banned.id))).toBe(false);
+    noLeaks(r);
+    // Nobody banned comes back by reconnecting, not even between boards.
+    admin({ kind: 'end' });
+    setGridConnected(r, banned.id, true, env().now);
+    expect(banned.absent).toBe(true);
+    const next = members.find((m) => !m.absent && m.id !== host && r.teams[m.id] === team && m.id !== r.leaders[otherTeam(team)])!;
+    expect(admin({ kind: 'leader', team, player: next.id })).toBeNull();
+    expect(admin({ kind: 'newBoard' })).toBeNull();
+    expect(banned.absent).toBe(true);
+    // Unbanned, they're simply out of this board, and in the next lobby once here.
+    expect(admin({ kind: 'unban', player: banned.id })).toBeNull();
+    expect(r.banned).toEqual([]);
+    expect(banned.out).toBe('kicked');
+    expect(joinGrid(r, 'Someone', env())).toMatchObject({ out: 'watching' });
+    admin({ kind: 'end' });
+    admin({ kind: 'lobby' });
+    expect(r.members.map((m) => m.id)).toContain(banned.id);
+  });
+
+  it('in the lobby, a kick removes a player who can join again, and a ban keeps them out', () => {
+    const { r, admin, members, env } = room(5, 'vote', 58);
+    const leader = members[1]!;
+    expect(admin({ kind: 'kick', player: leader.id })).toBeNull();
+    expect(r.members.map((m) => m.id)).not.toContain(leader.id);
+    expect(r.leaders.a).toBeNull();
+    expect(r.teams[leader.id]).toBeUndefined();
+    const back = joinGrid(r, leader.name, env()) as Member;
+    expect(back.absent).toBe(false);
+    expect(admin({ kind: 'ban', player: back.id })).toBeNull();
+    expect(r.members.map((m) => m.id)).not.toContain(back.id);
+    expect(joinGrid(r, leader.name, env())).toBe('The host has banned you from this room.');
+    expect(admin({ kind: 'unban', player: back.id })).toBeNull();
+    expect(joinGrid(r, leader.name, env())).toMatchObject({ name: leader.name, absent: false });
   });
 });

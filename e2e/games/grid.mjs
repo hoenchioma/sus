@@ -4,9 +4,14 @@
 // and picks leaders, and the guessers vote words open (checking the live markers on teammates' phones and the TV),
 // vote a turn to an end, and finally vote for the assassin. Every view the server sends to the TV and to a phone that
 // isn't leading a team is checked for the colour of a hidden card, and so are their screens.
+// Then who is in a board, with phones as plain WebSocket clients in vote mode: an offline guesser is waited for (and the
+// host told); a newcomer watches; a kicked guesser's vote is dropped and only the next vote settles it; a kicked
+// leader loses the key and the host picks a new one; a leaver comes back by name to watch; a ban keeps token, phone and
+// name out until unbanned; everyone here plays the next board and is in the next lobby, where kick and ban work too.
 // Set E2E_SHOTS to a folder to save screenshots of the TV and phones along the way.
 import { mkdirSync } from 'node:fs';
 import { phone, saveScreens, sleep, visible } from '../lib.mjs';
+import { until as wsUntil, wsRoom } from '../ws.mjs';
 
 const SHOTS = process.env.E2E_SHOTS;
 const PHONE = { deviceScaleFactor: 2 };
@@ -154,7 +159,8 @@ async function hostMode(browser, base, artifacts, errors) {
     await until(() => s.views.get('tv')?.leaders.b, 'both leaders');
     await shot(tv, 'tv-lobby');
     await h.getByRole('button', { name: 'Start', exact: true }).click();
-    await until(() => s.views.get('tv')?.phase === 'play', 'the board');
+    // The TV can hear of the board a moment before the phones do.
+    await until(() => ['tv', 'Ada', 'Hana Host', ben.name].every((who) => s.views.get(who)?.phase === 'play'), 'the board');
     const leaderOf = (team) => (s.views.get('tv').leaders[team] === s.views.get('Ada').you.id ? ada : ben);
     const kinds = s.views.get('Ada').board.cards.map((c) => c.kind);
     if (kinds.some((k) => k === null)) throw new Error("a leader's phone has no key");
@@ -264,7 +270,8 @@ async function voteMode(browser, base, artifacts, errors) {
     await shot(h, 'phone-host-lobby-vote');
     await shot(tv, 'tv-lobby-vote');
     await h.getByRole('button', { name: 'Start', exact: true }).click();
-    await until(() => s.views.get('tv')?.phase === 'play', 'the board');
+    // The TV can hear of the board a moment before the phones do.
+    await until(() => s.views.get('tv')?.phase === 'play' && names.every((who) => s.views.get(who)?.phase === 'play'), 'the board');
 
     const tvView = () => s.views.get('tv');
     const nameOf = (id) => tvView().players.find((p) => p.id === id).name;
@@ -363,9 +370,166 @@ async function voteMode(browser, base, artifacts, errors) {
   }
 }
 
+async function roomRules(base) {
+  const room = await wsRoom(base, { game: 'grid' });
+  const { open, admin, command, attempt } = room;
+  const errorOf = async (p, cmd) => (await attempt(p, cmd)) ?? 'no error';
+  const problems = [];
+  // Every view any phone gets: no hidden card's colour unless it's a current leader's, mid-board.
+  const watch = (p) =>
+    p.socket.addEventListener('message', (e) => {
+      const msg = JSON.parse(e.data);
+      const v = msg.type === 'view' ? msg.view : null;
+      if (!v?.board || v.phase !== 'play') return;
+      const leaked = v.board.cards.filter((c) => !c.revealed && c.kind !== null).length;
+      if (leaked && (!v.you?.leader || v.you.out)) problems.push(`${p.name} (${v.you?.out ?? 'in'}) was sent ${leaked} hidden colours`);
+    });
+  const join = async (args) => {
+    const r = await open(args);
+    if (r.ok) watch(r.p);
+    return r;
+  };
+  try {
+    const names = ['Hana', 'Ada', 'Abe', 'Amy', 'Bo', 'Bill', 'Bea'];
+    const phones = [];
+    for (const name of names) {
+      const r = await join({ name });
+      if (!r.ok) throw new Error(`${name} couldn't join: ${r.error}`);
+      phones.push(r.p);
+    }
+    const [host] = phones;
+    const byName = (name) => phones.find((p) => p.name === name);
+    const id = (p) => p.view.you.id;
+    command(host, { type: 'configure', settings: { mode: 'vote' } });
+    for (const p of phones.slice(1)) command(p, { type: 'pickTeam', team: p.name.startsWith('A') ? 'a' : 'b' });
+    await wsUntil(() => host.view.players.filter((p) => p.team).length === 6, 'the teams');
+    admin(host, { kind: 'leader', team: 'a', player: id(byName('Ada')) });
+    admin(host, { kind: 'leader', team: 'b', player: id(byName('Bo')) });
+    await wsUntil(() => host.view.leaders.a && host.view.leaders.b, 'the leaders');
+    command(host, { type: 'start' });
+    await wsUntil(() => phones.every((p) => p.view?.phase === 'play'), 'the board');
+    const T = host.view.board.turn;
+    const O = T === 'a' ? 'b' : 'a';
+    const team = (t) => phones.filter((p) => p.view.you.team === t && !p.view.you.leader);
+    const leaderOf = (t) => phones.find((p) => p.view.you.leader === t);
+    const leaderT = leaderOf(T);
+    const kinds = leaderT.view.board.cards.map((c) => c.kind);
+    const own = () => kinds.flatMap((k, i) => (k === T && !host.view.board.cards[i].revealed ? [i] : []));
+    let [g1, g2] = team(T);
+    const [o1, o2] = team(O);
+
+    // 1. A guesser's phone goes offline: still in the board, still counted, the host is told; their vote is waited for.
+    g2.socket.close();
+    await wsUntil(() => host.options?.offline?.some((o) => o.name === g2.name), "the host's offline notice");
+    if (g1.options?.offline) throw new Error('a player who is not the host sees the offline notice');
+    const x = own()[0];
+    command(g1, { type: 'vote', card: x });
+    await wsUntil(() => host.view.board.votes.length === 1, 'the first vote');
+    await sleep(300);
+    if (host.view.board.cards[x].revealed) throw new Error('a vote settled without the offline guesser');
+    if (host.view.board.needed !== 2 || host.view.board.voters !== 2) throw new Error(`an offline guesser changed the majority: ${host.view.board.needed}/${host.view.board.voters}`);
+    if (host.view.players.find((p) => p.name === g2.name).absent) throw new Error('an offline guesser was taken out');
+    const back = await join({ name: g2.name, token: g2.token });
+    if (!back.ok) throw new Error(`the offline phone couldn't reconnect: ${JSON.stringify(back)}`);
+    phones[phones.indexOf(g2)] = back.p;
+    g2 = back.p;
+    await wsUntil(() => !host.options?.offline?.length, 'the offline notice to go');
+    command(g2, { type: 'vote', card: x });
+    await wsUntil(() => host.view.board.cards[x].revealed, 'the vote to reveal once they are back');
+
+    // 2. Eve arrives mid-board: she watches, with nothing secret, and can't vote.
+    const eve = await join({ name: 'Eve' });
+    if (!eve.ok || eve.p.view.you?.out !== 'watching') throw new Error(`a newcomer mid-board got ${eve.error ?? JSON.stringify(eve.p.view?.you)}`);
+    const eveTried = await errorOf(eve.p, { type: 'vote', card: own()[0] });
+    if (!/not in this game/.test(eveTried)) throw new Error(`a newcomer could vote: ${eveTried}`);
+
+    // 3. The host kicks a guesser who has voted: still connected, out, their vote dropped; the next vote settles it.
+    const y = own()[0];
+    command(g2, { type: 'vote', card: y });
+    await wsUntil(() => host.view.board.votes.length === 1, "the guesser's vote");
+    admin(host, { kind: 'kick', player: id(g2) });
+    await wsUntil(() => g2.view.you?.out === 'kicked', "the kicked guesser's phone to show they're out");
+    if (g2.socket.readyState !== WebSocket.OPEN) throw new Error("a kicked guesser's phone was closed");
+    if (host.view.board.votes.length || host.view.board.needed !== 1) throw new Error(`a kicked guesser's vote still counts: ${JSON.stringify(host.view.board.votes)}`);
+    if (host.view.board.cards[y].revealed) throw new Error('a kick settled a vote');
+    const kickedTried = await errorOf(g2, { type: 'vote', card: y });
+    if (!/not in this game/.test(kickedTried)) throw new Error(`a kicked guesser could vote: ${kickedTried}`);
+    command(g1, { type: 'vote', card: y });
+    await wsUntil(() => host.view.board.cards[y].revealed, 'the next vote to settle it');
+
+    // 4. The host kicks the guessing team's leader: no key for them; the team waits for the host's new pick.
+    admin(host, { kind: 'kick', player: id(leaderT) });
+    await wsUntil(() => leaderT.view.you?.out === 'kicked' && host.view.leaders[T] === null, 'the leader to be out');
+    if (leaderT.view.you.leader || leaderT.view.board.cards.some((c) => !c.revealed && c.kind !== null)) throw new Error('a kicked leader still sees the key');
+    const leaderTried = await errorOf(leaderT, { type: 'clue', word: 'zebra', count: 1 });
+    if (!/not in this game/.test(leaderTried)) throw new Error(`a kicked leader could give a clue: ${leaderTried}`);
+    admin(host, { kind: 'leader', team: T, player: id(g1) });
+    await wsUntil(() => g1.view.you?.leader === T, 'the new leader');
+    if (g1.view.board.cards.some((c) => c.kind === null)) throw new Error('the new leader has no key');
+    admin(host, { kind: 'endTurn', team: T });
+    await wsUntil(() => host.view.board.turn === O, 'the turn to pass');
+
+    // 5. A guesser leaves: every phone on the seat closed, the old token gets nowhere; back by name, they watch.
+    const leaverToken = o1.token;
+    command(o1, { type: 'leave' });
+    await wsUntil(() => o1.closed !== null, "the leaver's phone to be closed");
+    const old = await join({ name: o1.name, token: leaverToken });
+    if (!old.needJoin) throw new Error(`a left player's old token got back in: ${JSON.stringify(old)}`);
+    const returned = await join({ name: o1.name, phone: o1.phone });
+    if (!returned.ok || returned.p.view.you?.out !== 'left') throw new Error(`the leaver came back as ${returned.error ?? JSON.stringify(returned.p.view?.you)}`);
+    const leaverTried = await errorOf(returned.p, { type: 'vote', card: own()[0] });
+    if (!/not in this game/.test(leaverTried)) throw new Error(`a player who left could vote: ${leaverTried}`);
+
+    // 6. A ban: the phone is closed; token, phone key and name are refused, until the host unbans.
+    const bannedToken = o2.token;
+    admin(host, { kind: 'ban', player: id(o2) });
+    await wsUntil(() => o2.closed !== null, "the banned player's phone to be closed");
+    await wsUntil(() => host.options?.banned?.some((b) => b.name === o2.name), 'the banned list');
+    const byToken = await join({ name: o2.name, token: bannedToken });
+    if (!byToken.banned) throw new Error(`a banned token got ${JSON.stringify(byToken)}`);
+    const byPhone = await join({ name: 'Someone New', phone: o2.phone });
+    if (!byPhone.banned) throw new Error(`a banned phone got ${JSON.stringify(byPhone)}`);
+    const byBannedName = await join({ name: o2.name.toUpperCase() });
+    if (byBannedName.ok || !/banned/.test(byBannedName.error ?? '')) throw new Error(`a banned name got ${JSON.stringify(byBannedName)}`);
+    admin(host, { kind: 'unban', player: id(o2) });
+    await wsUntil(() => !host.options?.banned?.length, 'the unban');
+    const unbanned = await join({ name: o2.name, phone: o2.phone });
+    if (!unbanned.ok || !unbanned.p.view.you?.out) throw new Error(`the unbanned player came back as ${unbanned.error ?? JSON.stringify(unbanned.p.view?.you)}`);
+
+    // 7. The board ends: everyone here plays the next one, and is in the next lobby.
+    admin(host, { kind: 'end' });
+    await wsUntil(() => host.view.phase === 'over', 'the board to end');
+    const watchers = [eve.p, g2, leaderT, returned.p, unbanned.p];
+    await wsUntil(() => watchers.every((p) => p.view.phase === 'over' && !p.view.you?.out), 'everyone to be back in between boards');
+    admin(host, { kind: 'lobby' });
+    await wsUntil(() => host.view.phase === 'lobby', 'the next lobby');
+    const lobby = host.view.players.map((p) => p.name).sort();
+    if (lobby.join() !== [...names, 'Eve'].sort().join()) throw new Error(`the next lobby holds ${lobby.join(', ')}`);
+
+    // 8. In the lobby: a kick removes Eve (closing her phone) and she can join again; a ban keeps her out.
+    admin(host, { kind: 'kick', player: id(eve.p) });
+    await wsUntil(() => eve.p.closed !== null, "Eve's phone to be closed");
+    const eveAgain = await join({ name: 'Eve', phone: eve.p.phone });
+    if (!eveAgain.ok) throw new Error(`Eve couldn't join again after a kick: ${eveAgain.error}`);
+    admin(host, { kind: 'ban', player: id(eveAgain.p) });
+    await wsUntil(() => eveAgain.p.closed !== null, "Eve's phone to be closed by the ban");
+    const eveBanned = await join({ name: 'Evelyn', phone: eve.p.phone });
+    if (!eveBanned.banned) throw new Error(`a banned phone joined the lobby: ${JSON.stringify(eveBanned)}`);
+
+    if (problems.length) throw new Error(problems.slice(0, 3).join(' | '));
+    return 'room rules: an offline guesser was waited for (host told); a newcomer watched; a kicked guesser\'s vote was dropped until the next vote; a kicked leader lost the key to the host\'s new pick; a leaver came back to watch; a ban refused token, phone and name until unbanned; all were back for the next board and lobby; lobby kick and ban worked; no hidden colour reached anyone out';
+  } finally {
+    room.close();
+  }
+}
+
 export async function play(browser, base, artifacts) {
   const errors = [];
-  const results = [await hostMode(browser, base, `${artifacts}/host`, errors), await voteMode(browser, base, `${artifacts}/vote`, errors)];
+  const results = [
+    await hostMode(browser, base, `${artifacts}/host`, errors),
+    await voteMode(browser, base, `${artifacts}/vote`, errors),
+    await roomRules(base),
+  ];
   if (errors.length) throw new Error(`page errors: ${errors.slice(0, 3).join(' | ')}`);
   return results.join('; ');
 }

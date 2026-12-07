@@ -7,13 +7,13 @@ import { wordsTextIn, type WordsUi } from '../words/text';
 
 type Team = grid.GridTeam;
 
-/** Interface strings for the grid game, in English and Bangla. Joining, rejoining and the quota notices come from the word game's. */
+/** Interface strings for the grid game, in English and Bangla. Joining and the quota notices come from the word game's. */
 export interface GridUi
   extends Pick<
     WordsUi,
-    | 'join' | 'yourName' | 'rejoinCode' | 'rejoinHint' | 'useRejoinCode' | 'joinNew' | 'roomMissing' | 'home' | 'quotaTitle'
-    | 'quotaBody' | 'quotaBanner' | 'connectTv' | 'gameLabel' | 'playNext' | 'tvHint' | 'host' | 'players' | 'waitingForHost'
-    | 'waitingHost' | 'start' | 'wordLanguage' | 'howToPlay' | 'remove' | 'makeHost' | 'leave' | 'away'
+    | 'join' | 'yourName' | 'roomMissing' | 'home' | 'quotaTitle' | 'quotaBody' | 'quotaBanner' | 'connectTv' | 'gameLabel'
+    | 'playNext' | 'tvHint' | 'host' | 'players' | 'waitingForHost' | 'waitingHost' | 'start' | 'wordLanguage' | 'howToPlay'
+    | 'makeHost'
   > {
   game: string;
   board: (n: number) => string;
@@ -33,6 +33,9 @@ export interface GridUi
   noTeam: string;
   makeLeader: string;
   changeLeader: string;
+  /** A team whose leader was taken out mid-board (or between boards): the host picks who takes over the key. */
+  needLeader: (team: Team) => string;
+  needLeaderHint: string;
   rules: string[];
   problems: Record<string, string>;
 
@@ -60,6 +63,9 @@ export interface GridUi
   voteHint: (needed: number, of: number) => string;
   votesNeeded: (needed: number, of: number) => string;
   voteEnd: string;
+  /** Votes that already make a majority (someone was taken out since): any guesser confirms them. */
+  agreed: (word: string) => string;
+  agreedEnd: string;
   firstGuess: string;
   theyGuess: (team: string) => string;
   watching: string;
@@ -81,10 +87,6 @@ const bnBase = wordsTextIn('bn').t;
 const pick = (base: WordsUi) => ({
   join: base.join,
   yourName: base.yourName,
-  rejoinCode: base.rejoinCode,
-  rejoinHint: base.rejoinHint,
-  useRejoinCode: base.useRejoinCode,
-  joinNew: base.joinNew,
   roomMissing: base.roomMissing,
   home: base.home,
   quotaTitle: base.quotaTitle,
@@ -101,10 +103,7 @@ const pick = (base: WordsUi) => ({
   start: base.start,
   wordLanguage: base.wordLanguage,
   howToPlay: base.howToPlay,
-  remove: base.remove,
   makeHost: base.makeHost,
-  leave: base.leave,
-  away: base.away,
 });
 
 const enTeam: Record<Team, string> = { a: 'Gold', b: 'Purple' };
@@ -131,6 +130,8 @@ const en: GridUi = {
   noTeam: 'No team yet',
   makeLeader: 'Make leader',
   changeLeader: 'Change a leader',
+  needLeader: (team) => `${enTeam[team]} has no leader`,
+  needLeaderHint: 'Pick who takes over the key. They see the colours on their phone.',
   rules: [
     'Two teams, Gold and Purple, each with a leader. The leaders see which of the 25 words are their team’s.',
     'On your turn, your leader says one word and a number out loud: a clue that links that many of your words.',
@@ -163,6 +164,8 @@ const en: GridUi = {
   voteHint: (needed, of) => `Tap a word to vote. ${en.votesNeeded(needed, of)}`,
   votesNeeded: (needed, of) => `${needed} of ${of} guessers must agree.`,
   voteEnd: 'Vote to end turn',
+  agreed: (word) => `Most of the team agrees on “${word}”.`,
+  agreedEnd: 'Most of the team agrees to end the turn.',
   firstGuess: 'Make one guess first',
   theyGuess: (team) => `${team} is guessing`,
   watching: 'You’re watching this board.',
@@ -211,6 +214,8 @@ const bn: GridUi = {
   noTeam: 'এখনো কোনো দলে নেই',
   makeLeader: 'দলনেতা করুন',
   changeLeader: 'দলনেতা বদলান',
+  needLeader: (team) => `${bnTeam[team]} দলের দলনেতা নেই`,
+  needLeaderHint: 'কে উত্তর দেখবেন, বাছুন। তিনি নিজের ফোনে রং দেখবেন।',
   rules: [
     'দুই দল, সোনালি আর বেগুনি, প্রত্যেক দলে একজন দলনেতা। ২৫টা শব্দের কোনগুলো নিজের দলের, তা শুধু দলনেতারা দেখেন।',
     'নিজের পালায় দলনেতা জোরে একটা শব্দ আর একটা সংখ্যা বলেন: এমন সূত্র, যা দলের ততগুলো শব্দকে মেলায়।',
@@ -247,6 +252,8 @@ const bn: GridUi = {
   voteHint: (needed, of) => `ভোট দিতে শব্দে চাপ দিন। ${bn.votesNeeded(needed, of)}`,
   votesNeeded: (needed, of) => `${bd(of)} জনের মধ্যে ${bd(needed)} জন একমত হলে খুলবে।`,
   voteEnd: 'পালা শেষের ভোট',
+  agreed: (word) => `দলের বেশিরভাগ “${word}”-এ একমত।`,
+  agreedEnd: 'দলের বেশিরভাগ পালা শেষ করতে একমত।',
   firstGuess: 'আগে একটা আন্দাজ করুন',
   theyGuess: (team) => `${team} দল আন্দাজ করছে`,
   watching: 'আপনি এই ছকটা দেখছেন।',
