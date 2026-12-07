@@ -1,4 +1,4 @@
-import { RejoinPrompts } from './components/RoomControls';
+import { RoomNotices } from './components/RoomControls';
 import { useEffect, useState } from 'react';
 import { newGame, type Game, type PresetId, type RoleCounts, type RoleId, type RuleChoices } from '@sus/engine';
 import { Sky } from './components/ui';
@@ -124,7 +124,7 @@ function RoomGate({ code, tv }: { code: string; tv: boolean }) {
   return (
     <>
       {game === 'quest' ? <QuestPlay code={code} /> : game === 'words' ? <WordsPlay code={code} /> : <Play code={code} />}
-      <RejoinPrompts />
+      <RoomNotices />
     </>
   );
 }

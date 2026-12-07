@@ -3,7 +3,7 @@ import type { Command, RoomView } from '@sus/engine';
 import { deviceForJoin, isTestPhone, randomId } from './stats';
 import type { GameFamily } from '../config/games';
 
-type Status = 'connecting' | 'needJoin' | 'live' | 'missing' | 'quota';
+type Status = 'connecting' | 'needJoin' | 'live' | 'missing' | 'quota' | 'banned';
 
 /** The server's free daily storage allowance is used up; phone games work again at `resetAt`. */
 export class QuotaError extends Error {
@@ -35,6 +35,14 @@ export interface RoomOptions {
   requests?: { id: string; name: string }[];
   /** For a phone that asked: the seat it asked for, while the host decides. */
   asking?: string | null;
+  /** For the host: in-game players whose phones are offline, and since when (server time). */
+  offline?: { id: string; name: string; since: number }[];
+  /** For the host: players they banned from the room. */
+  banned?: { id: string; name: string }[];
+  /** Server time minus this phone's time. */
+  clockOffset?: number;
+  /** The language the game on screen is shown in, for the room-level notices. */
+  lang?: 'en' | 'bn';
 }
 let options: RoomOptions = { rejoinByName: true };
 function setOptions(next: RoomOptions) {
@@ -46,6 +54,21 @@ function setOptions(next: RoomOptions) {
 /** The host lets a phone back into the seat it asked for, or doesn't. */
 export function answerRejoin(id: string, allow: boolean) {
   if (optionsSocket?.readyState === WebSocket.OPEN) optionsSocket.send(JSON.stringify({ type: 'answerRejoin', id, allow }));
+}
+
+/**
+ * Sends a game command from a room-level control, e.g. the host's offline notice removing someone. Only commands
+ * that every game takes the same way (`{ type: 'admin', action: { kind: 'kick', player } }`).
+ */
+export function roomCommand(command: unknown) {
+  if (optionsSocket?.readyState === WebSocket.OPEN) optionsSocket.send(JSON.stringify({ type: 'command', command }));
+}
+
+/** Tells the room-level notices which language the game on screen is in. */
+export function useRoomLang(lang: 'en' | 'bn') {
+  useEffect(() => {
+    if (options.lang !== lang) setOptions({ ...options, lang });
+  }, [lang]);
 }
 
 /**
@@ -95,7 +118,7 @@ function saveToken(code: string, token: string) {
   try {
     localStorage.setItem(tokenKey(code), token);
   } catch {
-    // Without storage the player can still use a rejoin code from the host.
+    // Without storage the player can still come back by typing their name.
   }
 }
 
@@ -148,7 +171,17 @@ export function useRoom<V = RoomView, C = Command>(code: string, as: 'player' | 
         if (msg.type === 'view') {
           setView(msg.view);
           if (as === 'player') optionsSocket = ws;
-          if (msg.options) setOptions({ ...options, rejoinByName: msg.options.rejoinByName, requests: msg.options.requests });
+          if (msg.options) {
+            setOptions({
+              ...options,
+              rejoinByName: msg.options.rejoinByName,
+              requests: msg.options.requests,
+              offline: msg.options.offline,
+              banned: msg.options.banned,
+              // Rounded, so a new view doesn't count as a change just for the clock.
+              clockOffset: Math.round((msg.now - Date.now()) / 1000) * 1000,
+            });
+          }
           setClockOffset(msg.now - Date.now());
           setStorageFullUntil(msg.storageFullUntil ?? null);
           setStatus('live');
@@ -161,6 +194,10 @@ export function useRoom<V = RoomView, C = Command>(code: string, as: 'player' | 
           // The host switched games; reloading brings this screen back in as the other game, using the saved token.
           closed = true;
           location.reload();
+        } else if (msg.type === 'banned') {
+          // The host banned this phone: reconnecting won't help.
+          closed = true;
+          setStatus('banned');
         } else if (msg.type === 'needJoin') {
           setStatus('needJoin');
         } else if (msg.type === 'asking') {
@@ -218,10 +255,6 @@ export function useRoom<V = RoomView, C = Command>(code: string, as: 'player' | 
     storageFullUntil,
     send: useCallback((command: C) => sendRaw({ type: 'command', command }), [sendRaw]),
     join: useCallback((name: string) => sendRaw({ type: 'join', name, device: deviceForJoin(), phone: phoneKey(), test: isTestPhone() || undefined }), [sendRaw]),
-    rejoin: useCallback(
-      (rejoinCode: string) => sendRaw({ type: 'rejoin', code: rejoinCode, device: deviceForJoin(), phone: phoneKey(), test: isTestPhone() || undefined }),
-      [sendRaw],
-    ),
     switchGame: useCallback((game: GameFamily) => sendRaw({ type: 'switchGame', game }), [sendRaw]),
   };
 }

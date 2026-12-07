@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { HostRoomControls, ShareRoomLink } from '../components/RoomControls';
+import { BannedScreen, HostRoomControls, JoinNameHint, LeaveButton, OutOfGame, PeopleControls, ShareRoomLink, usePeopleActions, type Moment, type Person, type Stage } from '../components/RoomControls';
 import QRCode from 'qrcode';
 import { effectiveRules, teamOf, type CardView, type Command, type RoleId, type RoomView } from '@sus/engine';
 import { emptyDraft, type Draft } from '../App';
@@ -65,7 +65,8 @@ export function Play({ code }: { code: string }) {
       />
     );
   }
-  if (status === 'needJoin') return <JoinForm code={code} onJoin={room.join} onRejoin={room.rejoin} error={room.error} />;
+  if (status === 'banned') return <BannedScreen />;
+  if (status === 'needJoin') return <JoinForm code={code} onJoin={room.join} error={room.error} />;
   if (!view || !view.you) {
     return (
       <Screen className="items-center justify-center">
@@ -76,7 +77,9 @@ export function Play({ code }: { code: string }) {
 
   const you = view.you;
   const night = view.night;
-  const blackout = night?.style === 'narrated' && night.stage !== 'ready' && !night.awake && you.alive;
+  // Out of the game being played (taken out, left, or arrived after it started): watching, with nothing to do.
+  const out = !!you.out && (view.phase === 'reveal' || view.phase === 'night' || view.phase === 'day');
+  const blackout = !out && night?.style === 'narrated' && night.stage !== 'ready' && !night.awake && you.alive;
 
   return (
     <Screen className={blackout ? 'bg-black' : ''}>
@@ -86,10 +89,18 @@ export function Play({ code }: { code: string }) {
       <div className="flex flex-1 flex-col">
         {room.storageFullUntil && !blackout && <StorageBanner>{`The server can't save games until ${formatClock(room.storageFullUntil)}. This game keeps going, but if every phone drops it may be lost.`}</StorageBanner>}
         {view.phase === 'lobby' && <Lobby view={view} send={room.send} switchGame={room.switchGame} />}
-        {view.phase === 'reveal' && <RevealRole view={view} skin={skin} send={room.send} />}
-        {(view.phase === 'night' || view.phase === 'day') && !blackout && you.role && <RolePeek view={view} skin={skin} />}
-        {view.phase === 'night' && <Night view={view} skin={skin} send={room.send} />}
-        {view.phase === 'day' && <Day view={view} skin={skin} send={room.send} clockOffset={room.clockOffset} />}
+        {out ? (
+          <OutOfGame reason={you.out!}>
+            <Watching view={view} skin={skin} />
+          </OutOfGame>
+        ) : (
+          <>
+            {view.phase === 'reveal' && <RevealRole view={view} skin={skin} send={room.send} />}
+            {(view.phase === 'night' || view.phase === 'day') && !blackout && you.role && <RolePeek view={view} skin={skin} />}
+            {view.phase === 'night' && <Night view={view} skin={skin} send={room.send} />}
+            {view.phase === 'day' && <Day view={view} skin={skin} send={room.send} clockOffset={room.clockOffset} />}
+          </>
+        )}
         {view.phase === 'over' && <Over view={view} skin={skin} send={room.send} switchGame={room.switchGame} />}
       </div>
       {!blackout && <Announcements view={view} skin={skin} send={room.send} />}
@@ -102,19 +113,8 @@ export function Play({ code }: { code: string }) {
   );
 }
 
-function JoinForm({
-  code,
-  onJoin,
-  onRejoin,
-  error,
-}: {
-  code: string;
-  onJoin: (name: string) => void;
-  onRejoin: (code: string) => void;
-  error: string | null;
-}) {
+function JoinForm({ code, onJoin, error }: { code: string; onJoin: (name: string) => void; error: string | null }) {
   const [name, setName] = useState('');
-  const [rejoin, setRejoin] = useState(false);
   return (
     <Screen className="justify-center">
       <div className="text-center animate-rise">
@@ -126,23 +126,21 @@ function JoinForm({
         className="mt-8 flex flex-col gap-3"
         onSubmit={(e) => {
           e.preventDefault();
-          if (name.trim()) (rejoin ? onRejoin : onJoin)(name.trim());
+          if (name.trim()) onJoin(name.trim());
         }}
       >
         <input
           autoFocus
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder={rejoin ? 'Rejoin code from the host' : 'Your name'}
+          placeholder="Your name"
           maxLength={20}
           className="min-h-14 rounded-2xl bg-night-700 px-5 text-lg font-bold text-ink outline-none ring-1 ring-white/10 placeholder:text-haze focus:ring-sky"
         />
         <Button type="submit" className="h-14 text-lg" disabled={!name.trim()}>
-          {rejoin ? 'Rejoin' : 'Join'}
+          Join
         </Button>
-        <button type="button" className="text-sm font-bold text-sky" onClick={() => setRejoin(!rejoin)}>
-          {rejoin ? 'Join as a new player instead' : 'Already in this game? Use a rejoin code'}
-        </button>
+        <JoinNameHint />
         {error && <p className="text-center font-bold text-mafia">{error}</p>}
       </form>
     </Screen>
@@ -165,7 +163,7 @@ function Header({ view, send, sound, setSound }: { view: RoomView; send: Send; s
         <div className="text-xs font-bold text-mist">
           {you.name}
           {you.isHost && ' · host'} · room {view.code}
-          {!you.alive && ' · 👻 out'}
+          {you.out ? ' · 👀 watching' : !you.alive && view.phase !== 'lobby' && ' · 👻 out'}
         </div>
       </div>
       {you.isHost && !view.tvConnected && (
@@ -186,16 +184,26 @@ function Header({ view, send, sound, setSound }: { view: RoomView; send: Send; s
   );
 }
 
+/** Everyone in the room, for the host's kick and ban list: the game's players, then anyone watching. */
+const peopleOf = (view: RoomView): Person[] => [
+  ...view.players,
+  ...view.watchers.map((w) => ({ ...w, absent: true, out: 'watching' as const })),
+];
+
+const stageOf = (view: RoomView): Stage => (view.phase === 'lobby' ? 'lobby' : view.phase === 'over' ? 'over' : 'game');
+
 function MenuSheet({ open, onClose, view, send }: { open: boolean; onClose: () => void; view: RoomView; send: Send }) {
   const you = view.you!;
-  const [leaving, setLeaving] = useState(false);
-  const [successor, setSuccessor] = useState<string | null>(null);
   const admin = (action: Extract<Command, { type: 'admin' }>['action']) => send({ type: 'admin', action });
   const others = view.players.filter((p) => p.id !== you.id && !p.absent);
   const inGame = view.phase !== 'lobby' && view.phase !== 'over';
+  const moment: Moment = view.phase === 'lobby' ? 'lobby' : view.phase === 'over' ? 'over' : you.out || !you.alive ? 'out' : 'playing';
 
   return (
     <Sheet open={open} onClose={onClose} title={you.isHost ? 'Host controls' : 'Menu'}>
+      <div className="mb-5">
+        <LeaveButton code={view.code} game="mafia" moment={moment} isHost={you.isHost} others={others} onLeave={(successor) => send({ type: 'leave', successor })} />
+      </div>
       {you.isHost && (
         <div className="mb-5">
           <HostRoomControls code={view.code} />
@@ -215,37 +223,13 @@ function MenuSheet({ open, onClose, view, send }: { open: boolean; onClose: () =
         </div>
       )}
 
-      {you.isHost && view.host && view.host.absent.length > 0 && (
-        <div className="mb-5">
-          <div className="mb-2 text-xs font-black uppercase tracking-widest text-haze">Left the game</div>
-          {view.host.absent.map((p) => (
-            <div key={p.id} className="mb-2 flex items-center gap-2 rounded-2xl bg-night-700/60 p-3">
-              <span className="flex-1 font-bold">{p.name}</span>
-              <Button tone="ghost" className="min-h-9 text-sm" onClick={() => admin({ kind: 'rejoinCode', player: p.id })}>
-                Rejoin code
-              </Button>
-              <Button tone="danger" className="min-h-9 text-sm" onClick={() => admin({ kind: 'remove', player: p.id })}>
-                Remove
-              </Button>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {you.isHost && view.host && view.host.rejoinCodes.length > 0 && (
-        <div className="mb-5 rounded-2xl bg-night-700/60 p-3">
-          <div className="mb-1 text-xs font-black uppercase tracking-widest text-haze">Rejoin codes</div>
-          {view.host.rejoinCodes.map((c) => (
-            <div key={c.code} className="flex justify-between font-bold">
-              <span>{c.name}</span>
-              <span className="tracking-widest text-sky">{c.code}</span>
-            </div>
-          ))}
-          <p className="mt-1 text-xs text-mist">Enter it on the new phone under "Use a rejoin code".</p>
-        </div>
-      )}
-
       {you.isHost && (
+        <div className="mb-5">
+          <PeopleControls people={peopleOf(view)} you={you.id} game="mafia" stage={stageOf(view)} admin={admin} />
+        </div>
+      )}
+
+      {you.isHost && others.length > 0 && (
         <div className="mb-5">
           <div className="mb-2 text-xs font-black uppercase tracking-widest text-haze">Make someone else host</div>
           <div className="flex flex-wrap gap-1.5">
@@ -264,48 +248,11 @@ function MenuSheet({ open, onClose, view, send }: { open: boolean; onClose: () =
         </p>
       )}
 
-      <div className="flex flex-col gap-2">
-        {you.isHost && inGame && (
-          <Button tone="ghost" onClick={() => confirm('End the game for everyone?') && admin({ kind: 'end' })}>
-            End game
-          </Button>
-        )}
-        {!leaving ? (
-          <Button tone="danger" onClick={() => setLeaving(true)}>
-            Leave room
-          </Button>
-        ) : (
-          <div className="rounded-2xl bg-night-700/60 p-4">
-            {you.isHost && others.length > 0 && (
-              <>
-                <p className="mb-2 text-sm text-mist">Who should be the new host?</p>
-                <div className="mb-3 flex flex-wrap gap-1.5">
-                  {others.map((p) => (
-                    <Chip key={p.id} active={successor === p.id} onClick={() => setSuccessor(p.id)}>
-                      {p.name}
-                    </Chip>
-                  ))}
-                </div>
-              </>
-            )}
-            <Button
-              tone="danger"
-              className="w-full"
-              onClick={() => {
-                send({ type: 'leave', successor: successor ?? undefined });
-                try {
-                  localStorage.removeItem(`sus.token.${view.code}`);
-                } catch {
-                  // Nothing to clean up.
-                }
-                setTimeout(() => location.assign('/'), 150);
-              }}
-            >
-              Leave{view.phase !== 'lobby' ? ` (you'll count as absent)` : ''}
-            </Button>
-          </div>
-        )}
-      </div>
+      {you.isHost && inGame && (
+        <Button tone="ghost" className="w-full" onClick={() => confirm('End the game for everyone?') && admin({ kind: 'end' })}>
+          End game
+        </Button>
+      )}
     </Sheet>
   );
 }
@@ -317,6 +264,7 @@ function Lobby({ view, send, switchGame }: { view: RoomView; send: Send; switchG
   const joinUrl = `${location.origin}/play/${view.code}`;
   const total = Object.values(view.settings.counts).reduce((a, b) => a + (b ?? 0), 0);
   const skin = SKINS[view.settings.skin as SkinId];
+  const people = usePeopleActions({ game: 'mafia', stage: 'lobby', admin: (action) => send({ type: 'admin', action }) });
 
   useEffect(() => {
     QRCode.toString(joinUrl, { type: 'svg', margin: 0, color: { dark: '#eef1ff', light: '#00000000' } }).then(setQr);
@@ -377,13 +325,14 @@ function Lobby({ view, send, switchGame }: { view: RoomView; send: Send; switchG
               {p.name}
               {p.isHost && ' 👑'}
               {you.isHost && p.id !== you.id && (
-                <button aria-label={`Remove ${p.name}`} className="ml-1 text-mafia" onClick={() => send({ type: 'admin', action: { kind: 'kick', player: p.id } })}>
+                <button aria-label={`Kick ${p.name}`} className="ml-1 text-mafia" onClick={() => people.ask('kick', p)}>
                   ✕
                 </button>
               )}
             </li>
           ))}
         </ul>
+        {people.dialog}
       </Card>
 
       {you.isHost ? (
@@ -717,6 +666,24 @@ function MafiaChat({ view, send }: { view: RoomView; send: Send }) {
   );
 }
 
+/** What someone out of the game sees of it: who is still in, and what's public about who isn't. */
+function Watching({ view, skin }: { view: RoomView; skin: Skin }) {
+  return (
+    <Card>
+      <ul className="grid grid-cols-2 gap-2">
+        {view.players.map((p) => (
+          <li key={p.id} className={`rounded-2xl bg-night-800 px-3 py-2 ${p.alive ? '' : 'opacity-60'}`}>
+            <div className={`line-clamp-2 break-words text-sm font-extrabold leading-tight ${p.alive ? '' : 'line-through'}`}>{p.name}</div>
+            <div className="text-xs font-bold text-mist">
+              {p.alive ? 'alive' : p.shownRole ? skin.roles[p.shownRole].name : p.shownTeam ? skin.teams[p.shownTeam as keyof Skin['teams']] : 'out'}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
 function Ghost({ skin, text }: { skin: Skin; text: string }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center text-center">
@@ -923,14 +890,18 @@ function Announcements({ view, skin, send }: { view: RoomView; skin: Skin; send:
     return (
       <div className="fixed inset-0 z-40 flex items-center justify-center bg-night-950/80 p-6 backdrop-blur-sm">
         <Card className="w-full max-w-sm text-center animate-rise">
-          <div className="text-xl font-black">Remove {confirmRemove.name}?</div>
+          <div className="text-xl font-black">{confirmRemove.ban ? 'Ban' : 'Remove'} {confirmRemove.name}?</div>
           <p className="mt-2 text-mist">This ends the game: {skin.wins[confirmRemove.winner]}.</p>
           <div className="mt-5 flex gap-2">
             <Button tone="ghost" className="flex-1" onClick={() => send({ type: 'admin', action: { kind: 'cancelRemove' } })}>
               Cancel
             </Button>
-            <Button tone="danger" className="flex-1" onClick={() => send({ type: 'admin', action: { kind: 'remove', player: confirmRemove.player, confirm: true } })}>
-              Remove
+            <Button
+              tone="danger"
+              className="flex-1"
+              onClick={() => send({ type: 'admin', action: { kind: confirmRemove.ban ? 'ban' : 'kick', player: confirmRemove.player, confirm: true } })}
+            >
+              {confirmRemove.ban ? 'Ban' : 'Remove'}
             </Button>
           </div>
         </Card>
