@@ -346,7 +346,7 @@ export function applyWords(room: WordsRoom, playerId: PlayerId, cmd: WordsComman
     }
 
     case 'seen': {
-      if (!r || r.stage !== 'reveal') return null;
+      if (!r || r.stage !== 'reveal' || !r.order.includes(playerId)) return null;
       if (!r.seen.includes(playerId)) r.seen.push(playerId);
       afterPresenceChange(room);
       return null;
