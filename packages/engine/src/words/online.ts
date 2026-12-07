@@ -2,7 +2,7 @@
 // topic; the impostor only knows the topic. Players go round the table saying one clue word each, out loud: the app
 // shows the order but tracks no turns, and the host moves on when everyone has spoken. Then everyone votes in secret
 // for the impostor. A caught impostor gets one guess at the word to escape. Points carry across rounds.
-import { handOverHost, newRejoinCode, peopleOf, type Env, type Member, type RoomPeople } from '../mafia/online';
+import { chooseHost, forgetOwner, handOverHost, hostIsBack, newRejoinCode, peopleOf, tickHost, type Env, type Member, type RoomPeople } from '../mafia/online';
 import { TOPICS, topicById, type Word, type WordLang } from './topics';
 
 type PlayerId = string;
@@ -64,6 +64,8 @@ export interface WordsRoom {
   members: Member[];
   hostId: PlayerId | null;
   hostLostAt: number | null;
+  /** The host chosen on purpose, who gets the room back when they return (see `chooseHost`). */
+  ownerId?: PlayerId | null;
   settings: WordsSettings;
   phase: 'lobby' | 'round' | 'over';
   round: WordsRound | null;
@@ -162,7 +164,7 @@ export function joinWords(room: WordsRoom, name: string, env: Env): Member | str
   if (room.members.length >= MAX_WORDS_PLAYERS) return 'The room is full';
   const member: Member = { id: env.id(), name: clean, token: env.id(), connected: true, lastSeen: env.now, absent: false };
   room.members.push(member);
-  room.hostId ??= member.id;
+  if (room.hostId === null) chooseHost(room, member, env.now);
   return member;
 }
 
@@ -175,7 +177,7 @@ export function useWordsRejoinCode(room: WordsRoom, code: string, env: Env): Mem
   member.absent = false;
   member.connected = true;
   room.kicked = room.kicked?.filter((id) => id !== member.id);
-  room.hostId ??= member.id;
+  hostIsBack(room, member);
   return member;
 }
 
@@ -189,13 +191,12 @@ export function setWordsConnected(room: WordsRoom, playerId: PlayerId, connected
   }
   member.connected = connected;
   member.lastSeen = now;
-  if (connected) member.absent = false;
-  if (playerId === room.hostId) room.hostLostAt = connected ? null : now;
-  // The host left while everyone else was away for a moment: whoever comes back first takes over.
-  if (connected && room.hostId === null) {
-    room.hostId = playerId;
-    room.hostLostAt = null;
+  if (!connected) {
+    if (playerId === room.hostId) room.hostLostAt = now;
+    return;
   }
+  member.absent = false;
+  hostIsBack(room, member);
 }
 
 /* ---------- rounds ---------- */
@@ -315,6 +316,7 @@ export function applyWords(room: WordsRoom, playerId: PlayerId, cmd: WordsComman
       return 'Already joined';
 
     case 'leave': {
+      forgetOwner(room, playerId);
       if (room.phase === 'lobby') room.members = room.members.filter((m) => m.id !== playerId);
       else {
         member.absent = true;
@@ -393,6 +395,7 @@ function admin(room: WordsRoom, action: WordsAdmin, env: Env): string | null {
   switch (action.kind) {
     case 'kick': {
       if (action.player === room.hostId) return null;
+      forgetOwner(room, action.player);
       if (room.phase === 'lobby') room.members = room.members.filter((m) => m.id !== action.player);
       else {
         const m = room.members.find((x) => x.id === action.player);
@@ -417,8 +420,7 @@ function admin(room: WordsRoom, action: WordsAdmin, env: Env): string | null {
     case 'transferHost': {
       const next = room.members.find((m) => m.id === action.player && !m.absent);
       if (!next) return null;
-      room.hostId = next.id;
-      room.hostLostAt = next.connected ? null : env.now;
+      handOverHost(room, next, env.now);
       return null;
     }
     case 'skip':
@@ -476,19 +478,7 @@ export function wordsNextAlarm(room: WordsRoom): number | null {
 }
 
 export function tickWords(room: WordsRoom, env: Env) {
-  if (room.hostId === null) {
-    // Nobody was around to take over when the host left; the first person here now does.
-    const next = room.members.find((m) => m.connected && !m.absent);
-    if (next) room.hostId = next.id;
-  }
-  if (room.hostId && room.hostLostAt !== null && env.now >= room.hostLostAt + HOST_GRACE_MS) {
-    const start = room.members.findIndex((m) => m.id === room.hostId);
-    const next = [...room.members.slice(start + 1), ...room.members.slice(0, start)].find((m) => m.connected && !m.absent);
-    if (next) {
-      room.hostId = next.id;
-      room.hostLostAt = null;
-    }
-  }
+  tickHost(room, env.now);
   if (room.phase === 'round') {
     let changed = false;
     for (const m of room.members) {

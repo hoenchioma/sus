@@ -240,6 +240,8 @@ export interface UiText {
   spyPick: string;
   spyWaiting: (spy: string) => string;
   spyResult: (target: string, side: string) => string;
+  spyDone: (target: string) => string;
+  holdToSeeSpy: string;
   spyChecked: (spy: string, target: string) => string;
   lastChance: (guesser: string) => string;
   guessPrompt: string;
@@ -277,6 +279,8 @@ export interface UiText {
   timer: string;
   off: string;
   random: string;
+  teamSizes: string;
+  standard: string;
   hostPicks: string;
   firstCommander: string;
   cues: Record<string, string>;
@@ -338,6 +342,8 @@ const en: UiText = {
   spyPick: 'Choose someone to inspect',
   spyWaiting: (s) => `${s} is inspecting someone…`,
   spyResult: (t, side) => `${t} is on the ${side} side.`,
+  spyDone: (t) => `You inspected ${t}.`,
+  holdToSeeSpy: 'Hold to see their side',
   spyChecked: (s, t) => `${s} inspected ${t}`,
   lastChance: (g) => `Last chance: ${g} is choosing…`,
   guessPrompt: 'Who is protected by the other side? Point them out.',
@@ -395,6 +401,8 @@ const en: UiText = {
   timer: 'Discussion timer',
   off: 'Off',
   random: 'Random',
+  teamSizes: 'Team size for each round',
+  standard: 'Standard',
   hostPicks: 'Host picks',
   firstCommander: 'First Commander',
   locked: 'Not available with these settings',
@@ -469,6 +477,8 @@ const bn: UiText = {
   spyPick: 'কাকে পরীক্ষা করবেন বেছে নিন',
   spyWaiting: (s) => `${s} একজনকে পরীক্ষা করছেন…`,
   spyResult: (t, side) => `${t} ${side} পক্ষের।`,
+  spyDone: (t) => `আপনি ${t}-কে পরীক্ষা করলেন।`,
+  holdToSeeSpy: 'কোন পক্ষের তা দেখতে চেপে ধরুন',
   spyChecked: (s, t) => `${s} ${t}-কে পরীক্ষা করেছেন`,
   lastChance: (g) => `শেষ সুযোগ: ${g} বাছাই করছেন…`,
   guessPrompt: 'অন্য পক্ষ কাকে রক্ষা করছে? তাকে দেখিয়ে দিন।',
@@ -526,6 +536,8 @@ const bn: UiText = {
   timer: 'আলোচনার সময়',
   off: 'বন্ধ',
   random: 'এলোমেলো',
+  teamSizes: 'প্রতি রাউন্ডে দলের আকার',
+  standard: 'সাধারণ',
   hostPicks: 'হোস্ট বাছবেন',
   firstCommander: 'প্রথম সেনাপতি',
   locked: 'এই সেটিংসে পাওয়া যাবে না',

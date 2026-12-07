@@ -5,6 +5,8 @@ A helper app for in-person social deduction games: Mafia / Werewolf, Polashi / A
 - **Mode 1 — Host tracker:** one phone; the host runs the game out loud and the app tracks choices, deaths, votes, and lets you step back and forth.
 - **Mode 2 — Everyone on their phone:** the app runs the game, with an optional TV dashboard.
 
+In Mode 2 the first person in a room is its host. If the host's phone drops for more than a minute, the next person who's really there stands in (a phone that has said nothing for 35 seconds counts as gone, even if it never disconnected), and the host gets the room back the moment they return. Handing over, or leaving on purpose, passes it on for good.
+
 ## Games
 
 ### Mafia / Werewolf
@@ -55,6 +57,7 @@ Optional rules:
 - **Spy / Lady of the Lake:** after rounds 2–4, the holder secretly learns one player's side.
 - **Anonymous votes:** hides who voted for or against each team.
 - **Choosing the first commander:** host's pick or random.
+- **Team sizes:** each round's team size follows the table for the player count; on phones the host can change any of them in the lobby (from 1 to the number of players), or go back to the standard sizes.
 
 Presets: First game, Classic and Full.
 
@@ -86,7 +89,7 @@ npm run build        # typecheck + production build
 npm run dev          # web app on http://localhost:5173 (Mode 1 works on its own)
 npm run dev:server   # Mode 2: builds the web app and serves it + rooms on http://localhost:8787
 npm run typecheck    # tsc across engine, web and server
-npm run e2e          # simulated games (Mafia, Polashi, Avalon and the hidden-word game): starts the local Worker and plays full games with bot phones in Chromium
+npm run e2e          # simulated games (Mafia, Polashi, Avalon and the hidden-word game) plus a host hand-over check: starts the local Worker and plays full games with bot phones in Chromium
 ```
 
 For Mode 2 with hot reload, run `npm run dev:server` and `npm run dev` side by side; Vite proxies `/api` to the local Worker.

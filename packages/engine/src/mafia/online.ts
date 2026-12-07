@@ -116,6 +116,8 @@ export interface Room {
   members: Member[];
   hostId: PlayerId | null;
   hostLostAt: number | null;
+  /** The host chosen on purpose, who gets the room back when they return (see `chooseHost`). */
+  ownerId?: PlayerId | null;
   settings: RoomSettings;
   phase: 'lobby' | 'reveal' | 'night' | 'day' | 'over';
   setup: Setup | null;
@@ -199,10 +201,67 @@ export function newRejoinCode(existing: Record<string, string>): string {
   }
 }
 
-/** Who takes over when the host leaves on purpose; if their phone is off, start the hand-over timer for them. */
+/*
+ * The host is whoever was chosen: the first to join, or whoever the host handed over to (`ownerId`). If the host's
+ * phone drops for longer than the grace period, the next person who's really here stands in, and the chosen host
+ * takes the room back as soon as they return. The chosen host leaving or handing over passes it on for good; someone
+ * standing in who hands over passes on only the standing in.
+ */
+
+/** Makes the first person in a room its chosen host. */
+export function chooseHost(room: RoomPeople, first: Member, now: number) {
+  room.hostId = first.id;
+  room.ownerId = first.id;
+  room.hostLostAt = first.connected ? null : now;
+}
+
+/** The host hands over (or leaves, naming who takes over); if the new host's phone is off, the grace timer starts. */
 export function handOverHost(room: RoomPeople, next: Member | undefined, now: number) {
+  const chosen = room.ownerId == null || room.ownerId === room.hostId;
   room.hostId = next?.id ?? null;
+  if (chosen) room.ownerId = room.hostId;
   room.hostLostAt = next && !next.connected ? now : null;
+}
+
+/** A player who leaves or is removed for good stops being the host the room goes back to. */
+export function forgetOwner(room: RoomPeople, playerId: PlayerId) {
+  if (room.ownerId === playerId) room.ownerId = room.hostId === playerId ? null : room.hostId;
+}
+
+/**
+ * A player's phone is back (reconnected, or let back in with a rejoin code). The chosen host takes the room back
+ * from whoever stood in, and with nobody hosting, whoever is back first takes it. True when they became host.
+ */
+export function hostIsBack(room: RoomPeople, member: Member): boolean {
+  if (member.id === room.hostId) {
+    room.hostLostAt = null;
+    return false;
+  }
+  if (room.hostId !== null && room.ownerId !== member.id) return false;
+  room.hostId = member.id;
+  room.ownerId ??= member.id;
+  room.hostLostAt = null;
+  return true;
+}
+
+/**
+ * Moves the host on when it's needed: nobody holds it (the first person here takes it), or the host's phone has been
+ * gone past the grace period (the next person here in seating order stands in until the chosen host returns).
+ * Returns the new host, if it changed.
+ */
+export function tickHost(room: RoomPeople, now: number): Member | null {
+  const here = (m: Member) => m.connected && !m.absent;
+  let next: Member | undefined;
+  if (room.hostId === null) next = room.members.find(here);
+  else if (room.hostLostAt !== null && now >= room.hostLostAt + HOST_GRACE_MS) {
+    const start = room.members.findIndex((m) => m.id === room.hostId);
+    next = [...room.members.slice(start + 1), ...room.members.slice(0, start)].find(here);
+  }
+  if (!next) return null;
+  room.ownerId ??= room.hostId ?? next.id;
+  room.hostId = next.id;
+  room.hostLostAt = null;
+  return next;
 }
 export const ABSENT_AFTER_MS = 45_000;
 const RESULT_MS = 10_000;
@@ -271,7 +330,7 @@ export function join(room: Room, name: string, env: Env): Member | string {
   if (room.members.length >= 20) return 'The room is full';
   const member: Member = { id: env.id(), name: clean, token: env.id(), connected: true, lastSeen: env.now, absent: false };
   room.members.push(member);
-  room.hostId ??= member.id;
+  if (room.hostId === null) chooseHost(room, member, env.now);
   syncCounts(room);
   return member;
 }
@@ -284,6 +343,7 @@ export function useRejoinCode(room: Room, code: string, env: Env): Member | null
   member.token = env.id();
   member.absent = false;
   member.connected = true;
+  if (hostIsBack(room, member)) announce(room, 'host', `${member.name} is now the host`);
   return member;
 }
 
@@ -292,14 +352,12 @@ export function setConnected(room: Room, playerId: PlayerId, connected: boolean,
   if (!member) return;
   member.connected = connected;
   member.lastSeen = now;
-  if (connected) member.absent = false;
-  if (playerId === room.hostId) room.hostLostAt = connected ? null : now;
-  // The host left while everyone else was away for a moment: whoever comes back first takes over.
-  if (connected && room.hostId === null) {
-    room.hostId = playerId;
-    room.hostLostAt = null;
-    announce(room, 'host', `${member.name} is now the host`);
+  if (!connected) {
+    if (playerId === room.hostId) room.hostLostAt = now;
+    return;
   }
+  member.absent = false;
+  if (hostIsBack(room, member)) announce(room, 'host', `${member.name} is now the host`);
 }
 
 /** Who is in a room, independent of the game being played there. */
@@ -309,6 +367,8 @@ export interface RoomPeople {
   members: Member[];
   hostId: PlayerId | null;
   hostLostAt: number | null;
+  /** The host chosen on purpose, who gets the room back when they return; absent in rooms saved before it existed. */
+  ownerId?: PlayerId | null;
   rejoinCodes: Record<string, PlayerId>;
   tvConnected: boolean;
 }
@@ -323,6 +383,7 @@ export function peopleOf(room: RoomPeople): RoomPeople {
     members,
     hostId: hostStays ? room.hostId : members.find((m) => m.connected)?.id ?? members[0]?.id ?? null,
     hostLostAt: hostStays ? room.hostLostAt : null,
+    ownerId: members.some((m) => m.id === room.ownerId) ? room.ownerId : hostStays ? room.hostId : null,
     rejoinCodes: { ...room.rejoinCodes },
     tvConnected: room.tvConnected,
   };
@@ -691,6 +752,7 @@ export function apply(room: Room, playerId: PlayerId, cmd: Command, env: Env): s
       return 'Already joined';
 
     case 'leave': {
+      forgetOwner(room, playerId);
       if (room.phase === 'lobby') {
         room.members = room.members.filter((m) => m.id !== playerId);
       } else {
@@ -845,6 +907,7 @@ function admin(room: Room, action: AdminAction, env: Env): string | null {
   switch (action.kind) {
     case 'kick':
       if (room.phase !== 'lobby') return admin(room, { kind: 'remove', player: action.player }, env);
+      forgetOwner(room, action.player);
       room.members = room.members.filter((m) => m.id !== action.player);
       syncCounts(room);
       return null;
@@ -861,6 +924,7 @@ function admin(room: Room, action: AdminAction, env: Env): string | null {
         return null;
       }
       room.confirmRemove = null;
+      forgetOwner(room, action.player);
       target.absent = true;
       room.pendingAdjust[action.player] = false;
       if (winner) {
@@ -888,8 +952,7 @@ function admin(room: Room, action: AdminAction, env: Env): string | null {
     case 'transferHost': {
       const next = room.members.find((m) => m.id === action.player && !m.absent);
       if (!next) return null;
-      room.hostId = next.id;
-      room.hostLostAt = next.connected ? null : env.now;
+      handOverHost(room, next, env.now);
       announce(room, 'host', `${next.name} is now the host`);
       return null;
     }
@@ -994,24 +1057,8 @@ export function nextAlarm(room: Room): number | null {
 }
 
 export function tick(room: Room, env: Env) {
-  if (room.hostId === null) {
-    // Nobody was around to take over when the host left; the first person here now does.
-    const next = room.members.find((m) => m.connected && !m.absent);
-    if (next) {
-      room.hostId = next.id;
-      announce(room, 'host', `${next.name} is now the host`);
-    }
-  }
-  if (room.hostId &&room.hostLostAt !== null && env.now >= room.hostLostAt + HOST_GRACE_MS) {
-    const order = room.members;
-    const start = order.findIndex((m) => m.id === room.hostId);
-    const next = [...order.slice(start + 1), ...order.slice(0, start)].find((m) => m.connected && !m.absent);
-    if (next) {
-      room.hostId = next.id;
-      room.hostLostAt = null;
-      announce(room, 'host', `${next.name} is now the host`);
-    }
-  }
+  const newHost = tickHost(room, env.now);
+  if (newHost) announce(room, 'host', `${newHost.name} is now the host`);
 
   if (room.phase !== 'lobby' && room.phase !== 'over') {
     let changed = false;
