@@ -1,5 +1,5 @@
-// Two boards of the grid game. Host-picks mode: a TV, the host's phone and the two leaders' phones play a board to the
-// end, with clues typed now and then (checking the number + 1 limit), a cancelled mis-tap, a host "End turn" and the
+// Two boards of the grid game. Host-picks mode: a TV, the host's phone and the two leaders' phones play a board of
+// Bangla words to the end (the phones' own screens stay in English), with clues typed now and then (checking the number + 1 limit), a cancelled mis-tap, a host "End turn" and the
 // leader's hide-colours toggle. Everyone-votes mode: six phones join, one picks a team, the host shuffles the teams
 // and picks leaders, and the guessers vote words open (checking the live markers on teammates' phones and the TV),
 // vote a turn to an end, and finally vote for the assassin. Every view the server sends to the TV and to a phone that
@@ -147,7 +147,7 @@ async function hostMode(browser, base, artifacts, errors) {
   const pages = [['tv', tv], ...phones.map((p) => [p.name, p.page])];
   try {
     const h = host.page;
-    await h.getByRole('button', { name: 'English', exact: true }).click();
+    await h.getByRole('button', { name: 'বাংলা', exact: true }).click();
     if (!(await h.getByRole('button', { name: 'Choose a leader for each team' }).isDisabled())) throw new Error('Start was allowed without leaders');
     await h.locator('[data-team="a"]').getByRole('button', { name: 'Ada', exact: true }).click();
     await h.locator('[data-team="b"]').getByRole('button', { name: ben.name, exact: true }).click();
@@ -158,6 +158,7 @@ async function hostMode(browser, base, artifacts, errors) {
     const leaderOf = (team) => (s.views.get('tv').leaders[team] === s.views.get('Ada').you.id ? ada : ben);
     const kinds = s.views.get('Ada').board.cards.map((c) => c.kind);
     if (kinds.some((k) => k === null)) throw new Error("a leader's phone has no key");
+    if (!s.views.get('tv').board.cards.every((c) => /^[\u0980-\u09FF]+$/.test(c.word))) throw new Error('the board is not in Bangla');
     if (s.views.get('Hana Host').board.cards.some((c) => c.kind !== null)) throw new Error("the host's phone got the key");
 
     const tally = { hit: 0, miss: 0, limit: 0, cancelled: 0, ended: 0, clues: 0 };
@@ -226,7 +227,8 @@ async function hostMode(browser, base, artifacts, errors) {
     const end = s.views.get('tv');
     if (end.phase !== 'over') throw new Error('the host-mode board did not finish');
     await tv.locator('li[data-card][data-kind]').nth(24).waitFor();
-    if (!(await tv.getByText(/wins!$/).first().isVisible())) throw new Error('the TV has no winner headline');
+    // The TV speaks the room's word language.
+    if (!(await tv.getByText(/জিতেছে!$/).first().isVisible())) throw new Error('the TV has no winner headline');
     await shot(tv, 'tv-over');
     await h.getByRole('button', { name: 'New board', exact: true }).waitFor();
     if (await ada.page.getByRole('button', { name: 'New board' }).count()) throw new Error('a leader can deal a new board');

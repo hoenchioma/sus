@@ -698,8 +698,8 @@ function Over({ view, text, send, switchGame }: { view: View; text: GridText; se
   return (
     <div className="flex flex-col gap-3 animate-rise">
       <div className="text-center">
-        <h1 className={`text-3xl font-black ${ending.team ? TEAM_STYLE[ending.team].text : ''}`}>{ending.headline}</h1>
-        {b.ending === 'assassin' && b.winner && <p className="mt-1 font-bold text-mist">{t.wins(t.team[b.winner])}</p>}
+        <h1 className={`text-3xl font-black ${ending.tone}`}>{ending.headline}</h1>
+        {b.ending === 'assassin' && b.winner && <p className={`mt-1 text-xl font-black ${TEAM_STYLE[b.winner].text}`}>{t.wins(t.team[b.winner])}</p>}
       </div>
       <Card className="p-3">
         <div className="mb-2 px-1 text-xs font-black uppercase tracking-widest text-haze">{t.key}</div>

@@ -120,12 +120,12 @@ export function votesByCard(view: GridView, withNames: boolean) {
   return out;
 }
 
-/** How a board ended, as a headline, and the team colour to show it in. */
-export function endingOf(view: GridView, text: GridText): { headline: string; team: Team | null } {
+/** How a board ended, as a headline and its colour: the winner's, or the alarm colour for the assassin. */
+export function endingOf(view: GridView, text: GridText): { headline: string; tone: string } {
   const b = view.board!;
-  if (b.ending === 'host' || !b.winner) return { headline: text.t.stopped, team: null };
-  if (b.ending === 'assassin') return { headline: text.t.assassinFound(text.t.team[grid.otherTeam(b.winner)]), team: b.winner };
-  return { headline: text.t.wins(text.t.team[b.winner]), team: b.winner };
+  if (b.ending === 'host' || !b.winner) return { headline: text.t.stopped, tone: '' };
+  if (b.ending === 'assassin') return { headline: `☠ ${text.t.assassinFound(text.t.team[grid.otherTeam(b.winner)])}`, tone: 'text-mafia' };
+  return { headline: text.t.wins(text.t.team[b.winner]), tone: TEAM_STYLE[b.winner].text };
 }
 
 /** A team's name in its colour. */

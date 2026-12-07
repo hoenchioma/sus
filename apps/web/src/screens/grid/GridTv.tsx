@@ -128,8 +128,8 @@ function Play({ view, text }: { view: View; text: GridText }) {
       <aside className="flex flex-col gap-[1.2vw]">
         {over && ending ? (
           <div className="text-center">
-            <div className={`text-[3vw] font-black leading-tight animate-rise ${ending.team ? TEAM_STYLE[ending.team].text : ''}`}>{ending.headline}</div>
-            {b.ending === 'assassin' && b.winner && <div className="mt-[0.5vw] text-[1.8vw] font-bold text-mist">{t.wins(t.team[b.winner])}</div>}
+            <div className={`text-[3vw] font-black leading-tight animate-rise ${ending.tone}`}>{ending.headline}</div>
+            {b.ending === 'assassin' && b.winner && <div className={`mt-[0.5vw] text-[2.2vw] font-black ${TEAM_STYLE[b.winner].text}`}>{t.wins(t.team[b.winner])}</div>}
           </div>
         ) : (
           <div className={`rounded-[1.4vw] p-[1.2vw] text-center ring-[0.25vw] ${TEAM_STYLE[b.turn].soft} ${TEAM_STYLE[b.turn].ring}`}>
