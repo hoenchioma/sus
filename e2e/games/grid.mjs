@@ -277,9 +277,14 @@ async function voteMode(browser, base, artifacts, errors) {
       const before = tvView();
       if (before.phase !== 'play') break;
       const turn = before.board.turn;
-      const guessers = phones.filter((p) => s.views.get(p.name)?.you?.canVote);
       const expected = tvView().players.filter((p) => p.team === turn && !p.leader).length;
-      if (guessers.length !== expected || expected < 1) throw new Error(`${guessers.length} phones can vote, expected ${expected}`);
+      const canVote = () => phones.filter((p) => s.views.get(p.name)?.you?.canVote && s.views.get(p.name)?.board?.turn === turn);
+      // The TV can hear of a new turn a moment before the phones do.
+      await until(() => canVote().length === expected, `${expected} phones able to vote`).catch(() => {
+        throw new Error(`${canVote().length} phones can vote, expected ${expected}`);
+      });
+      if (expected < 1) throw new Error('nobody on the team can vote');
+      const guessers = canVote();
       // The other team's phones have nothing to tap.
       const outsider = phones.find((p) => s.views.get(p.name).you.team === other(turn) && !s.views.get(p.name).you.leader && !s.views.get(p.name).you.isHost);
       if (outsider && (await outsider.page.locator('li[data-card] button').count())) throw new Error(`${outsider.name} can tap words on the other team's turn`);
