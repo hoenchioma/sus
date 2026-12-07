@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
 import { grid } from '@sus/engine';
 import { Button, Card, Chip, Screen, Sheet } from '../../components/ui';
+import { TestControls } from '../../components/TestControls';
 import { BannedScreen, Confirm, HostRoomControls, JoinNameHint, LeaveButton, OutOfGame, PeopleControls, ShareRoomLink, type Moment, type Stage } from '../../components/RoomControls';
 import { unlockAudio, useQuestCues } from '../../lib/audio';
 import { formatClock, useRoom, useRoomLang } from '../../lib/room';
@@ -179,6 +180,7 @@ function Menu({ open, onClose, view, text, send }: { open: boolean; onClose: () 
       <div className={`flex flex-col gap-2 ${text.font}`}>
         <LeaveButton code={view.code} game="grid" moment={moment} isHost={you.isHost} others={others} lang={text.lang} onLeave={(next) => send({ type: 'leave', successor: next })} className="mb-3" />
         {you.isHost && <HostRoomControls code={view.code} lang={text.lang} />}
+        <TestControls lang={text.lang} />
         {you.isHost && view.phase === 'lobby' && (
           <p className="text-sm text-mist">
             {t.tvHint}: <span className="font-bold text-ink">{location.host}/tv/{view.code}</span>

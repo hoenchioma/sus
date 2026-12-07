@@ -2,7 +2,7 @@
 // topic; the impostor only knows the topic. Players go round the table saying one clue word each, out loud: the app
 // shows the order but tracks no turns, and the host moves on when everyone has spoken. Then everyone votes in secret
 // for the impostor. A caught impostor gets one guess at the word to escape. Points carry across rounds.
-import { chooseHost, forgetOwner, handOverHost, hostIsBack, peopleOf, tickHost, type Env, type Member, type RoomPeople } from '../mafia/online';
+import { canStandIn, chooseHost, forgetOwner, handOverHost, hostIsBack, peopleOf, tickHost, type Env, type Member, type RoomPeople } from '../mafia/online';
 import { banMember, BANNED_MESSAGE, isBanned, leaveGame, nextGameMembers, offlinePlayers, takeOut, unban, type Ban, type OutReason } from '../core/people';
 import { TOPICS, topicById, type Word, type WordLang } from './topics';
 
@@ -84,6 +84,8 @@ export interface WordsRoom {
   gameId?: string;
   startedAt?: number;
   recorded?: string;
+  /** See `RoomPeople.test`. */
+  test?: boolean;
 }
 
 export type WordsCommand =
@@ -457,7 +459,7 @@ export function wordsNextAlarm(room: WordsRoom): number | null {
   const times: number[] = [];
   if (room.deadline !== null) times.push(room.deadline);
   // Handing the host over needs someone connected to take it; when everyone has left, a reconnect does it instead.
-  if (room.hostId && room.hostLostAt !== null && room.members.some((m) => m.connected && !m.absent && m.id !== room.hostId)) {
+  if (room.hostId && room.hostLostAt !== null && canStandIn(room)) {
     times.push(room.hostLostAt + HOST_GRACE_MS);
   }
   return times.length ? Math.min(...times) : null;

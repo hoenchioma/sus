@@ -1,4 +1,4 @@
-import { chooseHost, forgetOwner, handOverHost, hostIsBack, peopleOf, tickHost, type Env, type Member, type RoomPeople } from '../mafia/online';
+import { canStandIn, chooseHost, forgetOwner, handOverHost, hostIsBack, peopleOf, tickHost, type Env, type Member, type RoomPeople } from '../mafia/online';
 import { banMember, BANNED_MESSAGE, isBanned, leaveGame, nextGameMembers, offlinePlayers, takeOut, unban, type Ban, type OutReason } from '../core/people';
 import { questBalance, type QuestBalance } from './balance';
 import { cardFaces, type QuestSkinId } from './cards';
@@ -80,6 +80,8 @@ export interface QuestRoom {
   startedAt?: number;
   /** The server's note that this game's result has been saved to stats. */
   recorded?: string;
+  /** See `RoomPeople.test`. */
+  test?: boolean;
 }
 
 export type QuestCommand =
@@ -524,7 +526,7 @@ function afterPresenceChange(room: QuestRoom, env: Env) {
 export function questNextAlarm(room: QuestRoom): number | null {
   const times: number[] = [];
   // Handing the host over needs someone connected to take it; when everyone has left, a reconnect does it instead.
-  if (room.hostId && room.hostLostAt !== null && room.members.some((m) => m.connected && !m.absent && m.id !== room.hostId)) {
+  if (room.hostId && room.hostLostAt !== null && canStandIn(room)) {
     times.push(room.hostLostAt + HOST_GRACE_MS);
   }
   return times.length ? Math.min(...times) : null;

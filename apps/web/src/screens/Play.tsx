@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { TestControls } from '../components/TestControls';
 import { BannedScreen, HostRoomControls, JoinNameHint, LeaveButton, OutOfGame, PeopleControls, ShareRoomLink, usePeopleActions, type Moment, type Person, type Stage } from '../components/RoomControls';
 import QRCode from 'qrcode';
 import { effectiveRules, teamOf, type CardView, type Command, type RoleId, type RoomView } from '@sus/engine';
@@ -209,6 +210,7 @@ function MenuSheet({ open, onClose, view, send }: { open: boolean; onClose: () =
           <HostRoomControls code={view.code} />
         </div>
       )}
+      <TestControls className="mb-5" />
       {you.isHost && inGame && (
         <div className="mb-5 grid grid-cols-2 gap-2">
           {view.paused ? (

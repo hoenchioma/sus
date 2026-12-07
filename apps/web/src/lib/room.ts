@@ -28,6 +28,47 @@ export const formatClock = (at: number, lang: 'en' | 'bn' = 'en') =>
 
 const tokenKey = (code: string) => `sus.token.${code}`;
 
+/**
+ * A test room's host opening a dummy's phone: the link carries the dummy's seat token (`/play/CODE#as=TOKEN`), and this
+ * tab plays that seat. Only this tab: the token saved for the room (the tester's own seat) is left alone.
+ */
+const hashToken = typeof location === 'undefined' ? null : /(?:^#|&)as=([\w-]+)/.exec(location.hash)?.[1] ?? null;
+/** The seat this tab plays when it isn't the saved one: the `#as=` token, or a seat joined from such a tab. */
+let tabToken: string | null = hashToken;
+/** Whether this tab is playing a dummy's phone (opened from a test room's test tools). */
+export const playingDummy = hashToken !== null;
+
+/** A dummy in a test room, as its host sees it. */
+export interface TestDummy {
+  id: string;
+  name: string;
+  /** The seat's token, for the link that opens its phone. */
+  token: string;
+  /** Someone has its phone open, so it isn't playing on its own. */
+  held: boolean;
+  absent?: boolean;
+}
+
+/** A test room's controls, as the server sends them: everyone in a test room gets `{}`, its host the details. */
+export interface TestOptions {
+  dummies?: TestDummy[];
+  /** Points in this game the host can jump to (empty in the lobby and once it's over). */
+  targets?: { id: string; label: string }[];
+  lobby?: boolean;
+  /** The most dummies a room takes. */
+  max?: number;
+  /** Whether this game has dummies that play (false: a game without test tools yet). */
+  bots?: boolean;
+}
+
+/** What the host's last jump came to. */
+export interface TestResult {
+  target: string;
+  reached: boolean;
+  steps: number;
+  at: number;
+}
+
 /* Room-level options (the same in every game), kept here so any game's host menu can show and change them. */
 export interface RoomOptions {
   rejoinByName: boolean;
@@ -43,6 +84,10 @@ export interface RoomOptions {
   clockOffset?: number;
   /** The language the game on screen is shown in, for the room-level notices. */
   lang?: 'en' | 'bn';
+  /** Set in a test room (see `TestOptions`). */
+  test?: TestOptions;
+  /** For a test room's host: how the last jump went. */
+  testResult?: TestResult | null;
 }
 let options: RoomOptions = { rejoinByName: true };
 function setOptions(next: RoomOptions) {
@@ -62,6 +107,11 @@ export function answerRejoin(id: string, allow: boolean) {
  */
 export function roomCommand(command: unknown) {
   if (optionsSocket?.readyState === WebSocket.OPEN) optionsSocket.send(JSON.stringify({ type: 'command', command }));
+}
+
+/** A test room's controls (host only; the server refuses them anywhere else). */
+export function testCommand(action: { kind: string; [key: string]: unknown }) {
+  if (optionsSocket?.readyState === WebSocket.OPEN) optionsSocket.send(JSON.stringify({ type: 'test', action }));
 }
 
 /** Tells the room-level notices which language the game on screen is in. */
@@ -122,7 +172,7 @@ function saveToken(code: string, token: string) {
   }
 }
 
-export async function createRoom(options: { game?: GameFamily; skin?: string } = {}): Promise<string> {
+export async function createRoom(options: { game?: GameFamily; skin?: string; test?: boolean } = {}): Promise<string> {
   const res = await fetch('/api/rooms', { method: 'POST', body: JSON.stringify(options) });
   const quota = await quotaFrom(res);
   if (quota) throw quota;
@@ -147,7 +197,7 @@ export function useRoom<V = RoomView, C = Command>(code: string, as: 'player' | 
     const connect = () => {
       const params = new URLSearchParams();
       if (as === 'tv') params.set('tv', '1');
-      const token = readToken(code);
+      const token = tabToken ?? readToken(code);
       if (token && as === 'player') params.set('token', token);
       const proto = location.protocol === 'https:' ? 'wss' : 'ws';
       const ws = new WebSocket(`${proto}://${location.host}/api/rooms/${code}/ws?${params}`);
@@ -178,6 +228,7 @@ export function useRoom<V = RoomView, C = Command>(code: string, as: 'player' | 
               requests: msg.options.requests,
               offline: msg.options.offline,
               banned: msg.options.banned,
+              test: msg.options.test,
               // Rounded, so a new view doesn't count as a change just for the clock.
               clockOffset: Math.round((msg.now - Date.now()) / 1000) * 1000,
             });
@@ -206,7 +257,11 @@ export function useRoom<V = RoomView, C = Command>(code: string, as: 'player' | 
           setOptions({ ...options, asking: null });
         } else if (msg.type === 'joined') {
           setOptions({ ...options, asking: null });
-          saveToken(code, msg.token);
+          // A tab playing someone else's seat keeps its seat to itself.
+          if (tabToken !== null) tabToken = msg.token;
+          else saveToken(code, msg.token);
+        } else if (msg.type === 'testResult') {
+          setOptions({ ...options, testResult: { target: msg.target, reached: msg.reached, steps: msg.steps, at: Date.now() } });
         } else if (msg.type === 'error') {
           setError(msg.message);
         }

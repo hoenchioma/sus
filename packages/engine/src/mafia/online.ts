@@ -43,6 +43,11 @@ export interface Member {
   phone?: string;
   /** Set by the simulated-game tests so their games can be left out of stats. */
   test?: boolean;
+  /**
+   * A dummy player in a test room (see core/bots.ts): it plays on its own, always counts as connected and here, and is
+   * never the host.
+   */
+  bot?: boolean;
 }
 
 export type CardKind = 'action' | 'predictDeath' | 'predictRole';
@@ -163,6 +168,8 @@ export interface Room {
   killVotes?: { night: number; by: PlayerId; target: PlayerId | null }[];
   /** The server's note that this game's result has been saved to stats. */
   recorded?: string;
+  /** See `RoomPeople.test`. */
+  test?: boolean;
 }
 
 export type Command =
@@ -222,6 +229,8 @@ export function chooseHost(room: RoomPeople, first: Member, now: number) {
 
 /** The host hands over (or leaves, naming who takes over); if the new host's phone is off, the grace timer starts. */
 export function handOverHost(room: RoomPeople, next: Member | undefined, now: number) {
+  // A dummy (test rooms) is never the host: the next person who is really here takes it instead.
+  if (next?.bot) next = room.members.find((m) => !m.bot && !m.absent && m.connected && m.id !== room.hostId);
   const chosen = room.ownerId == null || room.ownerId === room.hostId;
   room.hostId = next?.id ?? null;
   if (chosen) room.ownerId = room.hostId;
@@ -238,6 +247,8 @@ export function forgetOwner(room: RoomPeople, playerId: PlayerId) {
  * from whoever stood in, and with nobody hosting, whoever is back first takes it. True when they became host.
  */
 export function hostIsBack(room: RoomPeople, member: Member): boolean {
+  // Someone opening a dummy's phone (test rooms) doesn't make the dummy the host.
+  if (member.bot) return false;
   if (member.id === room.hostId) {
     room.hostLostAt = null;
     return false;
@@ -258,7 +269,7 @@ export function hostIsBack(room: RoomPeople, member: Member): boolean {
  * Returns the new host, if it changed.
  */
 export function tickHost(room: RoomPeople, now: number): Member | null {
-  const here = (m: Member) => m.connected && !m.absent;
+  const here = (m: Member) => m.connected && !m.absent && !m.bot;
   const host = room.members.find((m) => m.id === room.hostId);
   const after = () => {
     const start = room.members.findIndex((m) => m.id === room.hostId);
@@ -403,7 +414,18 @@ export interface RoomPeople {
   rejoinByName?: boolean;
   /** Players the host banned: none of them can join the room again until unbanned. */
   banned?: Ban[];
+  /**
+   * A test room: made at /test, never recorded in the stats, and the only kind of room that takes dummy players and the
+   * host's test controls. Only set when the room is created; it stays through game switches.
+   */
+  test?: boolean;
 }
+
+/**
+ * Whether someone other than the host is here to stand in for a host whose phone dropped (dummies never do), so the
+ * grace timer is worth an alarm.
+ */
+export const canStandIn = (room: RoomPeople) => room.members.some((m) => m.connected && !m.absent && !m.bot && m.id !== room.hostId);
 
 /** The people to carry into the next game (see `nextGameMembers`), with the host kept if they are. */
 export function peopleOf(room: RoomPeople): RoomPeople {
@@ -413,12 +435,13 @@ export function peopleOf(room: RoomPeople): RoomPeople {
     code: room.code,
     createdAt: room.createdAt,
     members,
-    hostId: hostStays ? room.hostId : members.find((m) => m.connected)?.id ?? members[0]?.id ?? null,
+    hostId: hostStays ? room.hostId : members.find((m) => m.connected && !m.bot)?.id ?? members.find((m) => !m.bot)?.id ?? null,
     hostLostAt: hostStays ? room.hostLostAt : null,
     ownerId: members.some((m) => m.id === room.ownerId) ? room.ownerId : hostStays ? room.hostId : null,
     tvConnected: room.tvConnected,
     rejoinByName: room.rejoinByName,
     banned: room.banned ? [...room.banned] : undefined,
+    ...(room.test ? { test: true } : {}),
   };
 }
 
@@ -1148,7 +1171,7 @@ function afterPresenceChange(room: Room, env: Env) {
 export function nextAlarm(room: Room): number | null {
   const times = [room.deadline];
   // Handing the host over needs someone connected to take it; when everyone has left, a reconnect does it instead.
-  if (room.hostId && room.hostLostAt !== null && room.members.some((m) => m.connected && !m.absent && m.id !== room.hostId)) {
+  if (room.hostId && room.hostLostAt !== null && canStandIn(room)) {
     times.push(room.hostLostAt + HOST_GRACE_MS);
   }
   const valid = times.filter((t): t is number => t !== null);
