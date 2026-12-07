@@ -396,6 +396,8 @@ function admin(room: QuestRoom, action: QuestAdmin, env: Env): string | null {
         if (m && m.id !== room.hostId) {
           m.absent = true;
           m.connected = false;
+          // Their saved token stops working, so the server closes their sockets and their phone can't play on.
+          m.token = env.id();
           if (!room.kicked?.includes(m.id)) room.kicked = [...(room.kicked ?? []), m.id];
         }
         afterPresenceChange(room, env);

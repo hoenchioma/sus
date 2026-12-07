@@ -29,6 +29,11 @@ export interface Member {
   absent: boolean;
   /** Random per-phone ID for stats, so the same phone can be recognised across games. */
   device?: string;
+  /**
+   * A random key the phone's browser keeps for this app (not for stats): a phone that comes back by name with the
+   * same key is the same phone, and gets its seat back without asking the host.
+   */
+  phone?: string;
   /** Set by the simulated-game tests so their games can be left out of stats. */
   test?: boolean;
 }

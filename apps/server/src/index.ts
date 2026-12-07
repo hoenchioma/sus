@@ -76,16 +76,21 @@ interface Attachment {
   heard?: number;
   /** Closed for going quiet: no longer counted as here. */
   silent?: boolean;
+  /** Waiting for the host to let this phone back into a seat (rejoin by name from another phone). */
+  ask?: { id: string; seat: string; name: string };
 }
 
 type ClientMessage =
-  | { type: 'join'; name: string; device?: string; test?: boolean }
-  | { type: 'rejoin'; code: string; device?: string; test?: boolean }
+  | { type: 'join'; name: string; device?: string; phone?: string; test?: boolean }
+  | { type: 'rejoin'; code: string; device?: string; phone?: string; test?: boolean }
+  | { type: 'answerRejoin'; id: string; allow: boolean }
   | { type: 'ping' }
   | { type: 'command'; command: unknown }
   | { type: 'switchGame'; game: GameId }
   | { type: 'roomOptions'; rejoinByName?: boolean };
 
+/** A phone's key for this app: a random ID its browser keeps (see apps/web/src/lib/room.ts). */
+const isPhoneKey = (key: unknown): key is string => typeof key === 'string' && /^[0-9a-f-]{16,40}$/i.test(key);
 const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
 /**
  * A phone that hasn't sent anything for this long has gone (it pings every 10 seconds), even if its socket never
@@ -253,12 +258,28 @@ export class RoomObject extends DurableObject<Env> {
     }
   }
 
+  /**
+   * Puts a phone into a player's seat (rejoin by name): it shares the seat's token, so the player's own phone, if it
+   * comes back, still works too.
+   */
+  private seat(ws: WebSocket, att: Attachment, seatId: string) {
+    const member = this.room!.members.find((m) => m.id === seatId)!;
+    ws.serializeAttachment({ playerId: member.id, tv: false, token: member.token, heard: att.heard } satisfies Attachment);
+    games.connected(this.room!, member.id, true, Date.now());
+    ws.send(JSON.stringify({ type: 'joined', token: member.token }));
+  }
+
+  /** Phones asking the host to let them back into a seat, for the host's screen. */
+  private requests() {
+    return this.sockets().flatMap(({ att }) => (att.ask ? [{ id: att.ask.id, name: att.ask.name }] : []));
+  }
+
   private viewMessage(att: Attachment) {
     return {
       type: 'view',
       now: Date.now(),
       view: games.view(this.room!, att.tv ? 'tv' : att.playerId!),
-      options: { rejoinByName: this.room!.rejoinByName !== false },
+      options: { rejoinByName: this.room!.rejoinByName !== false, ...(att.playerId && att.playerId === this.room!.hostId ? { requests: this.requests() } : {}) },
       storageFullUntil: this.storageFull ? quotaResetsAt() : null,
     };
   }
@@ -373,17 +394,22 @@ export class RoomObject extends DurableObject<Env> {
     games.tick(room, env);
     const fail = (message: string) => ws.send(JSON.stringify({ type: 'error', message }));
 
-    // With rejoin by name on, joining with the name of someone who is offline gives their seat back, the way a rejoin
-    // code does; the name of someone who is here is refused. A player the host removed still needs a code.
+    // Rejoin by name: joining with a name already in the room is that player coming back. From the same phone (its
+    // browser's key matches) they go straight back into their seat; from another phone the host is asked first, so
+    // nobody can take a seat (and see its role) just by typing a name. A player the host removed still needs a code.
     if (msg.type === 'join' && room.rejoinByName !== false) {
       const name = String(msg.name ?? '').trim().toLowerCase();
       const seat = room.members.find((m) => m.name.toLowerCase() === name);
       if (seat) {
-        if (seat.connected && !seat.absent) return fail('That name is taken by someone who is here now');
         if ('kicked' in room && room.kicked?.includes(seat.id)) return fail('The host removed that player. Ask the host for a rejoin code.');
-        const code = `NAME${crypto.randomUUID()}`.toUpperCase();
-        room.rejoinCodes[code] = seat.id;
-        msg = { type: 'rejoin', code, device: msg.device, test: msg.test };
+        if (!isPhoneKey(msg.phone) || seat.phone !== msg.phone) {
+          ws.serializeAttachment({ ...att, ask: { id: crypto.randomUUID(), seat: seat.id, name: seat.name } } satisfies Attachment);
+          ws.send(JSON.stringify({ type: 'asking', name: seat.name }));
+          this.broadcast();
+          return;
+        }
+        this.seat(ws, att, seat.id);
+        return this.commit();
       }
     }
 
@@ -403,6 +429,7 @@ export class RoomObject extends DurableObject<Env> {
       }
       // A random ID from the phone, so the same phone can be recognised across games in the stats.
       if (statsReady(this.env) && isDeviceId(msg.device)) result.device = msg.device;
+      if (isPhoneKey(msg.phone)) result.phone = msg.phone;
       if (msg.test === true) result.test = true;
       ws.serializeAttachment({ playerId: result.id, tv: false, token: result.token, heard: att.heard } satisfies Attachment);
       ws.send(JSON.stringify({ type: 'joined', token: result.token }));
@@ -413,7 +440,24 @@ export class RoomObject extends DurableObject<Env> {
 
     if (msg.type === 'roomOptions') {
       if (att.playerId !== room.hostId) return fail('Only the host can change that');
-      if (typeof msg.rejoinByName === 'boolean') room.rejoinByName = msg.rejoinByName;
+      if (typeof msg.rejoinByName !== 'boolean' || msg.rejoinByName === (room.rejoinByName !== false)) return;
+      room.rejoinByName = msg.rejoinByName;
+      return this.commit();
+    }
+
+    if (msg.type === 'answerRejoin') {
+      if (att.playerId !== room.hostId) return fail('Only the host can let someone back in');
+      const asker = this.sockets().find((s) => s.att.ask?.id === msg.id);
+      if (!asker) return;
+      const { seat } = asker.att.ask!;
+      if (msg.allow !== true || !room.members.some((m) => m.id === seat)) {
+        asker.ws.serializeAttachment({ ...asker.att, ask: undefined } satisfies Attachment);
+        asker.ws.send(JSON.stringify({ type: 'error', message: "The host didn't let you back in." }));
+        asker.ws.send(JSON.stringify({ type: 'askDone' }));
+        this.broadcast();
+        return;
+      }
+      this.seat(asker.ws, asker.att, seat);
       return this.commit();
     }
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Command, RoomView } from '@sus/engine';
-import { deviceForJoin, isTestPhone } from './stats';
+import { deviceForJoin, isTestPhone, randomId } from './stats';
 import type { GameFamily } from '../config/games';
 
 type Status = 'connecting' | 'needJoin' | 'live' | 'missing' | 'quota';
@@ -31,8 +31,39 @@ const tokenKey = (code: string) => `sus.token.${code}`;
 /* Room-level options (the same in every game), kept here so any game's host menu can show and change them. */
 export interface RoomOptions {
   rejoinByName: boolean;
+  /** For the host: phones asking to be let back into a seat (rejoin by name from another phone). */
+  requests?: { id: string; name: string }[];
+  /** For a phone that asked: the seat it asked for, while the host decides. */
+  asking?: string | null;
 }
 let options: RoomOptions = { rejoinByName: true };
+function setOptions(next: RoomOptions) {
+  if (JSON.stringify(next) === JSON.stringify(options)) return;
+  options = next;
+  for (const l of optionListeners) l();
+}
+
+/** The host lets a phone back into the seat it asked for, or doesn't. */
+export function answerRejoin(id: string, allow: boolean) {
+  if (optionsSocket?.readyState === WebSocket.OPEN) optionsSocket.send(JSON.stringify({ type: 'answerRejoin', id, allow }));
+}
+
+/**
+ * A random key this browser keeps for the app (not used for stats): it tells the server a phone coming back by name
+ * is the same phone, so it gets its seat back without the host being asked.
+ */
+function phoneKey(): string {
+  try {
+    let key = localStorage.getItem('sus.phone');
+    if (!key) {
+      key = randomId();
+      localStorage.setItem('sus.phone', key);
+    }
+    return key;
+  } catch {
+    return randomId();
+  }
+}
 let optionsSocket: WebSocket | null = null;
 const optionListeners = new Set<() => void>();
 
@@ -117,10 +148,7 @@ export function useRoom<V = RoomView, C = Command>(code: string, as: 'player' | 
         if (msg.type === 'view') {
           setView(msg.view);
           if (as === 'player') optionsSocket = ws;
-          if (msg.options && msg.options.rejoinByName !== options.rejoinByName) {
-            options = { ...options, ...msg.options };
-            for (const l of optionListeners) l();
-          }
+          if (msg.options) setOptions({ ...options, rejoinByName: msg.options.rejoinByName, requests: msg.options.requests });
           setClockOffset(msg.now - Date.now());
           setStorageFullUntil(msg.storageFullUntil ?? null);
           setStatus('live');
@@ -135,7 +163,12 @@ export function useRoom<V = RoomView, C = Command>(code: string, as: 'player' | 
           location.reload();
         } else if (msg.type === 'needJoin') {
           setStatus('needJoin');
+        } else if (msg.type === 'asking') {
+          setOptions({ ...options, asking: msg.name });
+        } else if (msg.type === 'askDone') {
+          setOptions({ ...options, asking: null });
         } else if (msg.type === 'joined') {
+          setOptions({ ...options, asking: null });
           saveToken(code, msg.token);
         } else if (msg.type === 'error') {
           setError(msg.message);
@@ -184,9 +217,9 @@ export function useRoom<V = RoomView, C = Command>(code: string, as: 'player' | 
     quotaResetAt,
     storageFullUntil,
     send: useCallback((command: C) => sendRaw({ type: 'command', command }), [sendRaw]),
-    join: useCallback((name: string) => sendRaw({ type: 'join', name, device: deviceForJoin(), test: isTestPhone() || undefined }), [sendRaw]),
+    join: useCallback((name: string) => sendRaw({ type: 'join', name, device: deviceForJoin(), phone: phoneKey(), test: isTestPhone() || undefined }), [sendRaw]),
     rejoin: useCallback(
-      (rejoinCode: string) => sendRaw({ type: 'rejoin', code: rejoinCode, device: deviceForJoin(), test: isTestPhone() || undefined }),
+      (rejoinCode: string) => sendRaw({ type: 'rejoin', code: rejoinCode, device: deviceForJoin(), phone: phoneKey(), test: isTestPhone() || undefined }),
       [sendRaw],
     ),
     switchGame: useCallback((game: GameFamily) => sendRaw({ type: 'switchGame', game }), [sendRaw]),

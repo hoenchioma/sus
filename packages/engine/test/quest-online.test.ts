@@ -223,8 +223,11 @@ describe('quest removals', () => {
     const { r, members, env } = room(5);
     const host = r.hostId!;
     const gone = members.find((m) => m.id !== host)!;
+    const token = gone.token;
     expect(applyQuest(r, host, { type: 'admin', action: { kind: 'kick', player: gone.id } }, env())).toBeNull();
     expect(r.kicked).toEqual([gone.id]);
+    // Their old token stops working, so the server closes their phone's socket.
+    expect(gone.token).not.toBe(token);
     setQuestConnected(r, gone.id, true, env().now);
     expect(gone.absent).toBe(true);
     expect(gone.connected).toBe(false);
