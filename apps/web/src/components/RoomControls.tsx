@@ -2,6 +2,7 @@
 // the room (kick, ban and the banned list), leaving, the host's notices (phones asking back in, players offline), and
 // what a phone that is out of the game, or banned, shows. Each game passes its own consequences in (`GameKind`).
 import { useEffect, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { OutReason } from '@sus/engine';
 import { answerRejoin, roomCommand, setRoomOptions, useRoomOptions } from '../lib/room';
 import { Button, Card, Chip, Screen } from './ui';
@@ -234,9 +235,10 @@ export function Confirm({
   onCancel: () => void;
   lang?: Lang;
 }) {
-  return (
+  // Straight into the page's body: inside an animated sheet or card, `fixed` would be relative to that, not the screen.
+  return createPortal(
     <div className={`fixed inset-0 z-[60] flex items-center justify-center bg-night-950/80 p-4 backdrop-blur-sm ${font(lang)}`} role="alertdialog" aria-modal aria-label={title}>
-      <Card className="w-full max-w-sm animate-rise">
+      <Card className="w-full max-w-sm !bg-none !bg-night-800 animate-rise">
         <div className="text-xl font-black leading-tight">{title}</div>
         <div className="mt-2 flex flex-col gap-2 text-mist">{children}</div>
         <div className="mt-5 flex gap-2">
@@ -248,7 +250,8 @@ export function Confirm({
           </Button>
         </div>
       </Card>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -330,9 +333,10 @@ export function PeopleControls({
                     </span>
                     {status && <span className="block truncate text-xs text-mist">{status}</span>}
                   </span>
-                  {!p.isHost && (
+                  {/* Nothing more to do to someone banned; someone already out of this game can still be banned. */}
+                  {!p.isHost && p.out !== 'banned' && (
                     <>
-                      {stage !== 'over' && (
+                      {(stage === 'lobby' || (stage === 'game' && !p.absent)) && (
                         <Button tone="ghost" className="min-h-9 px-3 text-sm" onClick={() => ask('kick', p)}>
                           {t.kick}
                         </Button>

@@ -7,7 +7,14 @@ A helper app for in-person social deduction games: Mafia / Werewolf, Polashi / A
 
 In Mode 2 the first person in a room is its host. If the host's phone drops for more than a minute, the next person who's really there stands in (a phone that has said nothing for 35 seconds counts as gone, even if it never disconnected), and the host gets the room back the moment they return. Handing over, or leaving on purpose, passes it on for good.
 
-A phone that drops comes back on its own: it remembers the room. A phone that has lost that (the link reopened in another browser, or the iPhone home-screen app instead of Safari) can type the same name to get their seat back (**Rejoin by name**, on unless the host turns it off in the host menu; with it off, they need a rejoin code from the host). From the same phone, that's straight back in; from another phone, the host gets an Allow / Deny prompt first, so nobody can take a seat, or see its role, just by typing a name. Let in, the new phone shares the seat with the player's own phone. A name someone in the room is using right now is refused, and a player the host removed still needs a code. The host menu and the lobby also have **Share room link**, which opens the phone's share sheet (or copies the link) to send in a chat.
+A phone that drops comes back on its own: it remembers the room. A phone that has lost that (the link reopened in another browser, or the iPhone home-screen app instead of Safari) types the same name to get its seat back (**Rejoin by name**, on unless the host turns it off in the host menu). From the same phone, that's straight back in; from another phone, the host gets an Allow / Deny prompt first, so nobody can take a seat, or see its role, just by typing a name. Let in, the new phone shares the seat with the player's own phone. There are no rejoin codes. The host menu and the lobby also have **Share room link**, which opens the phone's share sheet (or copies the link) to send in a chat.
+
+Who is in the game:
+- **Offline isn't out.** A player whose phone goes offline stays in the game, and the game waits for them when it needs them (a vote, a night action, a card); back, they carry on. The host's phone says who is offline, with **Remove from game** and **Keep waiting** (it comes back if they drop again later). The host's **Skip waiting** still moves the game on, counting missing answers the usual way.
+- **Kick** (host menu, or the ✕ in the lobby): in a game, out of this game and back for the next one; their phone stays and watches. In the lobby, out of the lobby, free to join again.
+- **Ban:** out of the game or the lobby, and kept out of the room (by name, phone, stats device or saved link) until the host unbans them from the **Banned** list in the host menu.
+- **Leave** is at the top of every menu, and says first what leaving means for that game at that moment. Leaving during a game takes you out of it; coming back to the room, you watch, and you're in the next lobby.
+- Someone who arrives after a game started watches it and is in the next lobby. A player out of a game sees nothing private from it.
 
 ## Games
 
@@ -32,7 +39,7 @@ The two games play by the same rules; only the names, art and narration differ. 
 | **Serial Killer / Lone Wolf** | Neutral | Kills every night. Wins when they're the last one standing, or left one-on-one with a non-Mafia player. While they live, nobody else can win. |
 | **Jester / Fool** | Neutral | Wins by getting voted out. |
 
-House rules cover what a death reveals, whether protectors must switch targets, self-protection, how many votes are needed and how ties are broken, ghost votes for the dead, and more. Presets: Classic, Beginner and Hidden roles. On phones, nights are either *quick tap* (everyone taps at once, so nobody can tell who has a power) or *narrated* (the TV or host phone calls each role in turn).
+House rules cover what a death reveals, whether protectors must switch targets, self-protection, how many votes are needed and how ties are broken, ghost votes for the dead, and more. Presets: Classic, Beginner and Hidden roles. On phones, nights are either *quick tap* (everyone taps at once, so nobody can tell who has a power) or *narrated* (the TV or host phone calls each role in turn). A player kicked, banned or leaving during a game on phones dies, revealed as the death-reveal rule says, and their picks and votes that day or night no longer count; if a kick or ban would end the game, the host confirms it first.
 
 ### Polashi / Avalon
 
@@ -61,6 +68,8 @@ Optional rules:
 - **Choosing the first commander:** host's pick or random.
 - **Team sizes:** each round's team size follows the table for the player count; the host can change any of them before dealing (from 1 to the number of players), in the phone lobby or on the one-phone setup screen, or go back to the standard sizes.
 
+On phones, a player kicked, banned or leaving during a game keeps their seat: it approves every team and plays Success. The host's **Skip waiting** proposes a random team for a stuck commander, picks at random for a stuck Spy, and makes a random final guess if nobody on the evil side is there to make it.
+
 Presets: First game, Classic and Full.
 
 ### Chameleon
@@ -78,7 +87,7 @@ A hidden-word bluffing game, played on everyone's phone (with an optional TV). F
 | The impostor is caught but picks the right word | Impostor +1 |
 | The impostor is caught and picks the wrong word | Everyone else +1 |
 
-Rounds repeat with a new word and a new impostor, and the scores carry over until the host ends the game. The host picks the topics, how many times round the clues go, the discussion timer and the language of the words (English or Bangla); each phone can show the rest of the screen in either language. Players who arrive between rounds are dealt in from the next round; a phone that isn't connected when a round starts sits that round out.
+Rounds repeat with a new word and a new impostor, and the scores carry over until the host ends the game. The host picks the topics, how many times round the clues go, the discussion timer and the language of the words (English or Bangla); each phone can show the rest of the screen in either language. Players who arrive during a game are dealt in from the next round (in the middle of one, they watch it); a phone that isn't connected when a round starts sits that round out. A player kicked, banned or leaving sits out the rest of the game, keeping their score, and their vote in the round no longer counts.
 
 The topics and their words are in [`packages/engine/src/words/topics.ts`](packages/engine/src/words/topics.ts). Each topic has exactly 12 words, to fill the 3×4 grid. Every word and topic name needs English; Bangla is optional per word, and where a word has none, a game played in Bangla shows the English instead.
 
@@ -91,7 +100,7 @@ npm run build        # typecheck + production build
 npm run dev          # web app on http://localhost:5173 (Mode 1 works on its own)
 npm run dev:server   # Mode 2: builds the web app and serves it + rooms on http://localhost:8787
 npm run typecheck    # tsc across engine, web and server
-npm run e2e          # simulated games (Mafia, Polashi, Avalon and the hidden-word game) plus host hand-over and rejoin-by-name checks: starts the local Worker and plays full games with bot phones in Chromium
+npm run e2e          # simulated games (Mafia, Polashi, Avalon and the hidden-word game) plus host hand-over, rejoin-by-name and room (offline, kick, leave, ban) checks: starts the local Worker and plays full games with bot phones in Chromium
 ```
 
 For Mode 2 with hot reload, run `npm run dev:server` and `npm run dev` side by side; Vite proxies `/api` to the local Worker.
@@ -194,8 +203,8 @@ A debug build can point at `wrangler dev`; from the Android emulator that's `SUS
 
 ## Layout
 
-- `packages/engine` — pure TypeScript game logic: `mafia/` (roles, night resolution, votes, win checks, house rules, balance meter), `quest/` (Polashi/Avalon tables, rounds, knowledge, balance) and `words/` (the hidden-word game: topics and word lists in English, with optional Bangla, rounds, votes, scores). A game is a setup plus a list of steps; state is always derived by replaying the steps, which is what makes back/forward editing safe.
-- `apps/web` — React + Vite + Tailwind PWA (Mafia, Werewolf, Polashi and Avalon skins in `src/skins/`, Polashi/Avalon screens in `src/screens/quest/`, hidden-word game screens in `src/screens/words/`, SVG character art). The display names of the games live in one file, [`apps/web/src/config/games.ts`](apps/web/src/config/games.ts): edit a name there and every screen picks it up. Routes: `/` (home + Mode 1), `/play/CODE` (player phone), `/tv/CODE` (TV dashboard).
+- `packages/engine` — pure TypeScript game logic: `mafia/` (roles, night resolution, votes, win checks, house rules, balance meter), `quest/` (Polashi/Avalon tables, rounds, knowledge, balance) and `words/` (the hidden-word game: topics and word lists in English, with optional Bangla, rounds, votes, scores). A game is a setup plus a list of steps; state is always derived by replaying the steps, which is what makes back/forward editing safe. `core/people.ts` holds what every phone game shares about who is in a room: taking a player out of a game, bans, and who carries into the next lobby.
+- `apps/web` — React + Vite + Tailwind PWA (Mafia, Werewolf, Polashi and Avalon skins in `src/skins/`, Polashi/Avalon screens in `src/screens/quest/`, hidden-word game screens in `src/screens/words/`, SVG character art; room controls every game shares, from Leave to the host's kick, ban and offline notice, in `src/components/RoomControls.tsx`). The display names of the games live in one file, [`apps/web/src/config/games.ts`](apps/web/src/config/games.ts): edit a name there and every screen picks it up. Routes: `/` (home + Mode 1), `/play/CODE` (player phone), `/tv/CODE` (TV dashboard).
 - `apps/androidtv` — the Android TV app: a small Android wrapper around `/tv` that adds the TV's voice and keeps the screen on.
 - `apps/server` — Cloudflare Worker + `RoomObject` Durable Object. The room logic itself lives in `packages/engine/src/mafia/online.ts`, `packages/engine/src/quest/online.ts` and `packages/engine/src/words/online.ts`; the server only holds sockets, persists the room and sends each client its own view.
 - Narration clips go in `apps/web/public/audio/<skin>/<cue>.mp3` (e.g. `wake-mafia.mp3`, `sleep-doctor.mp3`, `night.mp3`, `dawn.mp3`); until they exist the browser's voice reads the lines.
