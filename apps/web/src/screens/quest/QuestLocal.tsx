@@ -8,7 +8,7 @@ import { sayLine } from '../../lib/audio';
 import { useStored } from '../../lib/storage';
 import { useWakeLock } from '../../lib/wakeLock';
 import { cardName, type QuestSkinId } from '../../skins/quest';
-import { ChapterTrack, CharacterReveal, QuestSettingsPanel, RejectionTrack, SeatList, useQuestText, type QuestText } from './parts';
+import { ChapterTrack, CharacterReveal, QuestSettingsPanel, RejectionTrack, SeatList, TeamSizes, useQuestText, type QuestText } from './parts';
 import { FullscreenButton } from '../../components/FullscreenButton';
 import { fingerprint, randomId, useReportGame } from '../../lib/stats';
 
@@ -18,6 +18,8 @@ interface Draft {
   preset: quest.QuestPresetId;
   skin: QuestSkinId;
   firstCommander: number | null;
+  /** Team sizes chosen instead of the table's, for the player count they were chosen at. */
+  teams?: quest.CustomTeams | null;
 }
 
 interface Saved {
@@ -51,6 +53,7 @@ export function QuestLocal() {
         onDeal={() => {
           const players = draft.names.map((name) => ({ id: randomId(), name }));
           const setup = quest.dealQuest(players, draft.rules, Math.random, quest.cardFaces(draft.skin), draft.firstCommander ?? undefined);
+          if (draft.teams?.players === players.length) setup.teams = draft.teams;
           setSaved({ stage: 'reveal', skin: draft.skin, setup, steps: [], redo: [], id: randomId(), startedAt: Date.now() });
         }}
       />
@@ -153,19 +156,24 @@ function SetupQuest({
           text={text}
           onChange={(p) => setDraft({ ...draft, ...p })}
           extra={
-            <div className="rounded-2xl bg-night-800/70 p-4">
-              <div className="mb-2 font-extrabold">{t.firstCommander}</div>
-              <div className="flex flex-wrap gap-2">
-                <Chip active={draft.firstCommander === null} onClick={() => setDraft({ ...draft, firstCommander: null })}>
-                  {t.random}
-                </Chip>
-                {draft.names.map((p, i) => (
-                  <Chip key={p} active={draft.firstCommander === i} onClick={() => setDraft({ ...draft, firstCommander: i })}>
-                    {p}
+            <>
+              {n >= quest.MIN_QUEST_PLAYERS && n <= quest.MAX_QUEST_PLAYERS && (
+                <TeamSizes players={n} custom={draft.teams ?? null} text={text} onChange={(teams) => setDraft({ ...draft, teams })} />
+              )}
+              <div className="rounded-2xl bg-night-800/70 p-4">
+                <div className="mb-2 font-extrabold">{t.firstCommander}</div>
+                <div className="flex flex-wrap gap-2">
+                  <Chip active={draft.firstCommander === null} onClick={() => setDraft({ ...draft, firstCommander: null })}>
+                    {t.random}
                   </Chip>
-                ))}
+                  {draft.names.map((p, i) => (
+                    <Chip key={p} active={draft.firstCommander === i} onClick={() => setDraft({ ...draft, firstCommander: i })}>
+                      {p}
+                    </Chip>
+                  ))}
+                </div>
               </div>
-            </div>
+            </>
           }
         />
       </div>
@@ -335,7 +343,7 @@ function Board({ saved, setSaved, text, onExit }: { saved: Saved; setSaved: (s: 
 
       <Card className="!p-4">
         <ChapterTrack
-          teams={quest.tableFor(n).teams}
+          teams={quest.teamsFor(n, saved.setup.teams)}
           doubleFail={[1, 2, 3, 4, 5].map((c) => quest.failsNeeded(n, c) === 2)}
           results={state.results}
           chapter={state.chapter}
@@ -371,7 +379,7 @@ interface StepProps {
 }
 
 function Propose({ setup, state, text, onCommit }: StepProps) {
-  const size = quest.teamSize(setup.players.length, state.chapter);
+  const size = quest.teamsFor(setup.players.length, setup.teams)[state.chapter - 1]!;
   const [team, setTeam] = useState<string[]>([]);
   return (
     <Card>

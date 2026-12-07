@@ -57,7 +57,7 @@ Optional rules:
 - **Spy / Lady of the Lake:** after rounds 2–4, the holder secretly learns one player's side.
 - **Anonymous votes:** hides who voted for or against each team.
 - **Choosing the first commander:** host's pick or random.
-- **Team sizes:** each round's team size follows the table for the player count; on phones the host can change any of them in the lobby (from 1 to the number of players), or go back to the standard sizes.
+- **Team sizes:** each round's team size follows the table for the player count; the host can change any of them before dealing (from 1 to the number of players), in the phone lobby or on the one-phone setup screen, or go back to the standard sizes.
 
 Presets: First game, Classic and Full.
 
