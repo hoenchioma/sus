@@ -1,19 +1,20 @@
 import { useEffect, useState } from 'react';
 import { TestControls } from '../../components/TestControls';
-import { BannedScreen, HostRoomControls, JoinNameHint, LeaveButton, OutOfGame, PeopleControls, ShareRoomLink, usePeopleActions, type Moment, type Person, type Stage } from '../../components/RoomControls';
+import { BannedScreen, Confirm, HostRoomControls, JoinNameHint, LeaveButton, OutOfGame, PeopleControls, ShareRoomLink, usePeopleActions, type Moment, type Person, type Stage } from '../../components/RoomControls';
 import QRCode from 'qrcode';
 import { quest } from '@sus/engine';
 import { CardBack } from '../../art/RoleArt';
 import { QuestArt } from '../../art/QuestArt';
 import { Button, Card, Chip, HoldButton, Screen, Sheet } from '../../components/ui';
-import { unlockAudio, useQuestCues } from '../../lib/audio';
+import { useQuestCues, useSpeaker, type Speaker } from '../../lib/audio';
+import { SoundPrompt, SoundToggle } from '../../components/Sound';
 import { formatClock, useRoom, useRoomLang, useSecondsLeft } from '../../lib/room';
 import { QuotaNotice, StorageBanner } from '../../components/Quota';
 import { ConnectTv } from '../../components/ConnectTv';
 import { GamePicker } from '../../components/GamePicker';
 import { useWakeLock } from '../../lib/wakeLock';
 import { cardName } from '../../skins/quest';
-import { ChapterTrack, CharacterReveal, LangToggle, QuestSettingsPanel, RejectionTrack, RoundVotes, SeatList, TeamSizes, useDragOrder, useQuestText, type QuestText } from './parts';
+import { ChapterTrack, CharacterReveal, LangToggle, LastGuess, QuestSettingsPanel, RejectionTrack, RoundVotes, SeatList, TeamSizes, useDragOrder, useQuestText, type QuestText } from './parts';
 import { FullscreenButton } from '../../components/FullscreenButton';
 import { familyLabel, type GameFamily } from '../../config/games';
 
@@ -26,10 +27,11 @@ export function QuestPlay({ code }: { code: string }) {
   const { view, status } = room;
   const skin = view?.settings.skin ?? 'polashi';
   const text = useQuestText(skin);
-  const [sound, setSound] = useState(false);
+  // With no TV in the room, the host's phone is its speaker.
+  const speaker = useSpeaker(!!view?.you?.isHost && !view.tvConnected);
   useWakeLock();
   useRoomLang(text.lang);
-  useQuestCues(view?.cue ?? null, { enabled: sound && !!view?.you?.isHost && !view.tvConnected, skin, lang: text.lang, lines: text.t.cues });
+  useQuestCues(view?.cue ?? null, { enabled: speaker.enabled, skin, lang: text.lang, lines: text.t.cues, onBlocked: speaker.onBlocked });
 
   if (status === 'missing') {
     return (
@@ -64,7 +66,8 @@ export function QuestPlay({ code }: { code: string }) {
 
   return (
     <Screen className={text.font}>
-      <Header view={view} text={text} send={room.send} sound={sound} setSound={setSound} />
+      <SoundPrompt speaker={speaker} lang={text.lang} />
+      <Header view={view} text={text} send={room.send} speaker={speaker} />
       <div className="flex flex-1 flex-col gap-3">
         {room.storageFullUntil && <StorageBanner>{text.t.quotaBanner(formatClock(room.storageFullUntil, text.lang))}</StorageBanner>}
         {view.phase === 'lobby' && <Lobby view={view} text={text} send={room.send} switchGame={room.switchGame} />}
@@ -127,7 +130,7 @@ function JoinQuest({ code, text, onJoin, error }: { code: string; text: QuestTex
   );
 }
 
-function Header({ view, text, send, sound, setSound }: { view: View; text: QuestText; send: Send; sound: boolean; setSound: (s: boolean) => void }) {
+function Header({ view, text, send, speaker }: { view: View; text: QuestText; send: Send; speaker: Speaker }) {
   const [menu, setMenu] = useState(false);
   const you = view.you!;
   const title =
@@ -142,11 +145,7 @@ function Header({ view, text, send, sound, setSound }: { view: View; text: Quest
         </div>
       </div>
       <LangToggle text={text} skin={view.settings.skin} />
-      {you.isHost && !view.tvConnected && (
-        <button className={`h-10 rounded-full px-3 text-sm font-bold ${sound ? 'bg-sky text-night-950' : 'bg-night-700'}`} onClick={() => setSound(!sound && unlockAudio() !== undefined)}>
-          {sound ? '🔊' : '🔇'}
-        </button>
-      )}
+      {you.isHost && !view.tvConnected && <SoundToggle speaker={speaker} lang={text.lang} />}
       <button className="h-10 rounded-full bg-night-700 px-4 text-sm font-bold" onClick={() => setMenu(true)}>
         ☰
       </button>
@@ -170,6 +169,7 @@ function Menu({ open, onClose, view, text, send }: { open: boolean; onClose: () 
   const admin = (action: quest.QuestAdmin) => send({ type: 'admin', action });
   const others = view.players.filter((p) => p.id !== you.id && !p.absent);
   const [successor, setSuccessor] = useState<string | null>(null);
+  const [ending, setEnding] = useState(false);
   const moment: Moment = view.phase === 'lobby' ? 'lobby' : view.phase === 'over' ? 'over' : you.out ? 'out' : 'playing';
   return (
     <Sheet open={open} onClose={onClose} title={you.isHost ? t.host : '☰'}>
@@ -213,9 +213,31 @@ function Menu({ open, onClose, view, text, send }: { open: boolean; onClose: () 
           </div>
         )}
         {you.isHost && view.phase === 'game' && (
-          <Button tone="ghost" onClick={() => confirm(t.endGame + '?') && admin({ kind: 'end' })}>
+          <Button
+            tone="ghost"
+            onClick={() => {
+              // While the last guess is open the game only looks over: say so before ending it.
+              if (view.board?.phase === 'guess') setEnding(true);
+              else if (confirm(t.endGame + '?')) admin({ kind: 'end' });
+            }}
+          >
             {t.endGame}
           </Button>
+        )}
+        {ending && view.phase === 'game' && view.board?.phase === 'guess' && (
+          <Confirm
+            lang={text.lang}
+            title={`${t.endGame}?`}
+            confirm={t.lastGuess.endAnyway}
+            cancel={t.lastGuess.cancel}
+            onCancel={() => setEnding(false)}
+            onConfirm={() => {
+              setEnding(false);
+              admin({ kind: 'end' });
+            }}
+          >
+            <p className="font-bold text-ink">{t.lastGuess.endWarning(text.terms.guesser)}</p>
+          </Confirm>
         )}
       </div>
     </Sheet>
@@ -389,10 +411,12 @@ function Reveal({ view, text, send }: { view: View; text: QuestText; send: Send 
 /** What someone out of the game sees of it: the public board and the seats. */
 function Watching({ view, text }: { view: View; text: QuestText }) {
   const b = view.board!;
+  const guessing = b.phase === 'guess';
   return (
     <>
+      {guessing && <LastGuess text={text} rounds={goodRounds(b)} />}
       <Card className="!p-4">
-        <ChapterTrack teams={b.teams} doubleFail={b.doubleFail} results={b.results} chapter={b.chapter} text={text} />
+        <ChapterTrack teams={b.teams} doubleFail={b.doubleFail} results={b.results} chapter={b.chapter} text={text} guessPending={guessing} />
         <div className="mt-3">
           <RejectionTrack count={b.rejections} text={text} />
         </div>
@@ -442,9 +466,35 @@ function Game({ view, text, send, clockOffset }: { view: View; text: QuestText; 
   const isCommander = b.commander === you.id;
 
   useEffect(() => setTeam([]), [b.phase, b.commander, b.chapter]);
+  const guessing = b.phase === 'guess';
 
   return (
     <>
+      {guessing && (
+        <LastGuess text={text} rounds={goodRounds(b)}>
+          {you.canGuess ? (
+            <div className="mt-4">
+              <p className="font-black text-ink">🎯 {t.lastGuess.yours(terms.roleNames.merlin)}</p>
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                {view.players
+                  .filter((p) => p.id !== you.id && !you.knows.players.some((k) => k.name === p.name))
+                  .map((p) => (
+                    <Button key={p.id} tone="danger" onClick={() => confirm(`${p.name}?`) && send({ type: 'guess', target: p.id })}>
+                      {p.name}
+                    </Button>
+                  ))}
+              </div>
+            </div>
+          ) : (
+            <p className="mt-3 font-black text-sun">{t.lastGuess.waiting(terms.guesser)}</p>
+          )}
+          {you.side === 'evil' && (
+            <p className="mt-2 text-sm text-mafia">
+              {t.youKnow.team} {you.knows.players.map((p) => `${p.name}${p.card ? ` (${cardName(p.card, text.lang)})` : ''}`).join(', ')}
+            </p>
+          )}
+        </LastGuess>
+      )}
       {view.paused && (
         <Card className="flex items-center justify-between gap-3 !p-4 ring-1 ring-sun/40">
           <span className="font-black text-sun">{t.pausedByHost}</span>
@@ -456,7 +506,7 @@ function Game({ view, text, send, clockOffset }: { view: View; text: QuestText; 
         </Card>
       )}
       <Card className="!p-4">
-        <ChapterTrack teams={b.teams} doubleFail={b.doubleFail} results={b.results} chapter={b.chapter} text={text} onPick={setRound} />
+        <ChapterTrack teams={b.teams} doubleFail={b.doubleFail} results={b.results} chapter={b.chapter} text={text} onPick={setRound} guessPending={guessing} />
         <div className="mt-3 flex items-center justify-between gap-2">
           <RejectionTrack count={b.rejections} text={text} />
           {left !== null && <span className="font-black tabular-nums text-sun">{text.time(left)}</span>}
@@ -618,33 +668,12 @@ function Game({ view, text, send, clockOffset }: { view: View; text: QuestText; 
           <Card className="text-center font-bold">🕵️ {t.spyWaiting(b.spy ? nameOf(b.spy) : '?')}</Card>
         ))}
 
-      {b.phase === 'guess' && (
-        <Card>
-          <div className="text-xl font-black">{t.lastChance(terms.guesser)}</div>
-          {you.side === 'evil' && (
-            <p className="mt-2 text-sm text-mafia">
-              {t.youKnow.team} {you.knows.players.map((p) => `${p.name}${p.card ? ` (${cardName(p.card, text.lang)})` : ''}`).join(', ')}
-            </p>
-          )}
-          {you.canGuess && (
-            <>
-              <p className="mt-2 text-mist">{t.guessPrompt}</p>
-              <div className="mt-3 grid grid-cols-2 gap-2">
-                {view.players
-                  .filter((p) => p.id !== you.id && !you.knows.players.some((k) => k.name === p.name))
-                  .map((p) => (
-                    <Button key={p.id} tone="danger" onClick={() => confirm(`${p.name}?`) && send({ type: 'guess', target: p.id })}>
-                      {p.name}
-                    </Button>
-                  ))}
-              </div>
-            </>
-          )}
-        </Card>
-      )}
     </>
   );
 }
+
+/** How many rounds the good side has won (three, while the last guess is open). */
+const goodRounds = (b: NonNullable<View['board']>) => b.results.filter((r) => r.winner === 'good').length;
 
 function Over({ view, text, send, switchGame }: { view: View; text: QuestText; send: Send; switchGame: SwitchGame }) {
   const o = view.outcome!;
@@ -735,6 +764,12 @@ export function QuestAnnouncement({ view, text, big = false }: { view: View; tex
         <div className={`mt-3 font-black ${a.chapterWinner === 'good' ? 'text-village' : 'text-mafia'} animate-rise`} style={{ animationDelay: `${400 + cards.length * 500}ms` }}>
           {terms.sides[a.chapterWinner!]} {t.wins[a.chapterWinner!]}
         </div>
+        {/* The round that gave good its third win: it isn't the end, and the overlay says so too. */}
+        {view.board?.phase === 'guess' && (
+          <div className="mt-3 font-black text-sun animate-rise" style={{ animationDelay: `${600 + cards.length * 500}ms` }}>
+            ⏳ {t.lastGuess.title}: {t.lastGuess.waiting(terms.guesser)}
+          </div>
+        )}
       </>
     );
   } else if (a.kind === 'spy') {

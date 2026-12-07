@@ -32,7 +32,7 @@ type View = MysteryView;
  */
 export function MysteryTv({ code }: { code: string }) {
   const { view, status, clockOffset, quotaResetAt, storageFullUntil } = useRoom<View, mystery.MysteryCommand>(code, 'tv');
-  const [sound, setSound] = useState(() => inTvApp && (unlockAudio() || true));
+  const [sound, setSound] = useState(() => inTvApp && (void unlockAudio(), true));
   useWakeLock();
   const narrates = view?.settings.narration === 'tv';
   useMysteryVoice(view, sound && narrates);
@@ -61,7 +61,7 @@ export function MysteryTv({ code }: { code: string }) {
               onClick={() => {
                 // A browser only lets a page speak after a tap, so say something now, while there's one.
                 speakPassage('Narration on.');
-                setSound(unlockAudio() || true);
+                setSound((void unlockAudio(), true));
               }}
             >
               🔊 Narrate

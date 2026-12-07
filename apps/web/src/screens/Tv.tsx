@@ -13,7 +13,7 @@ import { FullscreenButton } from '../components/FullscreenButton';
 
 export function Tv({ code }: { code: string }) {
   const { view, status, clockOffset, quotaResetAt, storageFullUntil } = useRoom(code, 'tv');
-  const [sound, setSound] = useState(() => inTvApp && (unlockAudio() || true));
+  const [sound, setSound] = useState(() => inTvApp && (void unlockAudio(), true));
   const skin = SKINS[(view?.settings.skin as SkinId) ?? 'mafia'];
   useWakeLock();
   useCues(view?.cue ?? null, skin, { enabled: sound, narrated: view?.settings.nightStyle === 'narrated' });
@@ -30,7 +30,7 @@ export function Tv({ code }: { code: string }) {
         </div>
         <div className="flex items-center gap-3">
           {!sound && (
-            <Button tone="ghost" onClick={() => setSound(unlockAudio() || true)}>
+            <Button tone="ghost" onClick={() => setSound((void unlockAudio(), true))}>
               🔊 Tap to turn on sound
             </Button>
           )}
@@ -45,7 +45,7 @@ export function Tv({ code }: { code: string }) {
       <main className="flex flex-1 flex-col items-center justify-center">
         {view.phase === 'lobby' && <TvLobby view={view} />}
         {view.phase === 'reveal' && <Big title="Check your role" sub="Hold your card to peek. Keep it secret." />}
-        {view.phase === 'night' && <TvNight view={view} skin={skin} />}
+        {view.phase === 'night' && <TvNight view={view} skin={skin} clockOffset={clockOffset} />}
         {view.phase === 'day' && <TvDay view={view} clockOffset={clockOffset} />}
         {view.phase === 'over' && <TvOver view={view} skin={skin} />}
       </main>
@@ -98,10 +98,18 @@ function TvLobby({ view }: { view: RoomView }) {
   );
 }
 
-function TvNight({ view, skin }: { view: RoomView; skin: Skin }) {
+function TvDusk({ ends, clockOffset }: { ends: number | null; clockOffset: number }) {
+  const left = useSecondsLeft(ends, clockOffset);
+  return <Big icon="🌙" title="Night falls. Everyone, close your eyes." sub={left ? `The night begins in ${left}…` : undefined} />;
+}
+
+function TvNight({ view, skin, clockOffset }: { view: RoomView; skin: Skin; clockOffset: number }) {
   const night = view.night!;
   if (night.style === 'quick') return <Big icon="🌙" title={`Night ${night.number}`} sub="Make your choices. Keep your screen to yourself." />;
-  if (night.stage === 'ready') return <Big icon="🌙" title="Night is coming" sub={`Tap "I'm ready" on your phone (${night.readyCount} ready)`} />;
+  if (night.stage === 'ready') {
+    return <Big icon="🌙" title="Night is coming" sub={`Tap "I'm ready" on your phone (${night.readyCount} ready). When everyone is, the night falls.`} />;
+  }
+  if (night.stage === 'dusk') return <TvDusk ends={night.duskEnds} clockOffset={clockOffset} />;
   return (
     <Big
       icon={night.stage === 'sleep' ? '😴' : '👁️'}

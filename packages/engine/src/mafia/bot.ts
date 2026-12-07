@@ -122,6 +122,7 @@ export const mafiaBot: GameBot<Room, Command> = {
     if (room.phase === 'night' && room.night) {
       const night = room.night;
       if (night.stage === 'ready') return skip;
+      // Night falling (`dusk`), a role going back to sleep and the quick night's pause all end with their timer.
       if (night.stage !== 'awake') return null;
       if (room.settings.nightStyle === 'quick') return skip;
       // A role called for nobody sleeps when its timer ends.

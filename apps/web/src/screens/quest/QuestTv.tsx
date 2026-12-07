@@ -7,7 +7,7 @@ import { inTvApp, unlockAudio, useQuestCues } from '../../lib/audio';
 import { formatClock, useRoom, useSecondsLeft } from '../../lib/room';
 import { useWakeLock } from '../../lib/wakeLock';
 import { cardName } from '../../skins/quest';
-import { ChapterTrack, RejectionTrack, useQuestText, type QuestText } from './parts';
+import { ChapterTrack, LastGuess, RejectionTrack, useQuestText, type QuestText } from './parts';
 import { QuestAnnouncement } from './QuestPlay';
 import { FullscreenButton } from '../../components/FullscreenButton';
 
@@ -16,7 +16,7 @@ type View = quest.QuestRoomView;
 export function QuestTv({ code }: { code: string }) {
   const { view, status, clockOffset, quotaResetAt, storageFullUntil } = useRoom<View, quest.QuestCommand>(code, 'tv');
   const text = useQuestText(view?.settings.skin ?? 'polashi');
-  const [sound, setSound] = useState(() => inTvApp && (unlockAudio() || true));
+  const [sound, setSound] = useState(() => inTvApp && (void unlockAudio(), true));
   useWakeLock();
   useQuestCues(view?.cue ?? null, { enabled: sound, skin: view?.settings.skin ?? 'polashi', lang: text.lang, lines: text.t.cues });
 
@@ -38,7 +38,7 @@ export function QuestTv({ code }: { code: string }) {
         </div>
         <div className="flex items-center gap-3">
           {!sound && (
-            <Button tone="ghost" onClick={() => setSound(unlockAudio() || true)}>
+            <Button tone="ghost" onClick={() => setSound((void unlockAudio(), true))}>
               🔊
             </Button>
           )}
@@ -109,17 +109,23 @@ function Board({ view, text, clockOffset }: { view: View; text: QuestText; clock
     b.phase === 'chapter' ? `${t.onTeamWaiting} ${text.num(b.playsIn)}/${text.num(b.team?.length ?? 0)}` :
     b.phase === 'spy' ? t.spyWaiting(b.spy ? nameOf(b.spy) : '?') :
     b.phase === 'guess' ? t.lastChance(terms.guesser) : '';
+  const guessing = b.phase === 'guess';
 
   return (
     <div className="flex w-full flex-col items-center gap-[2.5vw]">
+      {guessing && (
+        <LastGuess text={text} rounds={b.results.filter((r) => r.winner === 'good').length} big>
+          <p className="mt-[1.2vw] text-[2.6vw] font-black text-sun animate-pulse">{t.lastGuess.waiting(terms.guesser)}</p>
+        </LastGuess>
+      )}
       <div className="w-[70vw]">
-        <ChapterTrack teams={b.teams} doubleFail={b.doubleFail} results={b.results} chapter={b.chapter} text={text} big />
+        <ChapterTrack teams={b.teams} doubleFail={b.doubleFail} results={b.results} chapter={b.chapter} text={text} big guessPending={guessing} />
       </div>
       <div className="flex items-center gap-[4vw]">
         <RejectionTrack count={b.rejections} text={text} big />
         {left !== null && <span className="text-[3vw] font-black tabular-nums text-sun">{text.time(left)}</span>}
       </div>
-      <p className={`text-center text-[3vw] font-black ${b.phase === 'guess' ? 'text-mafia animate-pulse' : ''}`}>{status}</p>
+      {!guessing && <p className="text-center text-[3vw] font-black">{status}</p>}
       <ul className="flex max-w-[90vw] flex-wrap justify-center gap-[1.2vw]">
         {view.players.map((p) => {
           const onTeam = b.team?.includes(p.id);

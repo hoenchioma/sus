@@ -71,7 +71,11 @@ export interface NightProgress {
   done: PlayerId[];
   queue: { key: PromptKey; fake: boolean }[];
   current: number;
-  stage: 'ready' | 'awake' | 'sleep' | 'pause';
+  /**
+   * Narrated: `ready` (everyone taps I'm ready), then `dusk` (night falls: everyone is told to close their eyes, for
+   * `DUSK_MS`), then each role in turn `awake` and back to `sleep`. Quick: `awake`, then a short `pause`.
+   */
+  stage: 'ready' | 'dusk' | 'awake' | 'sleep' | 'pause';
 }
 
 export interface DayProgress {
@@ -290,6 +294,8 @@ export function tickHost(room: RoomPeople, now: number): Member | null {
 }
 
 const RESULT_MS = 10_000;
+/** How long a narrated night's "close your eyes" lasts before the first role is called. */
+export const DUSK_MS = 6_000;
 
 export function createRoom(code: string, now: number): Room {
   return {
@@ -511,6 +517,17 @@ function startNight(room: Room, env: Env) {
       .filter((p) => p.alive || call)
       .map((p) => ({ key: p.key, fake: !p.alive || !!p.disabled }));
   }
+  // A quick night starts at once. A narrated one first waits for everyone to say they're ready; night falls after.
+  cue(room, room.settings.nightStyle === 'narrated' ? 'nightReady' : 'night');
+}
+
+/**
+ * Everyone is ready (or the host stopped waiting): night falls. Every phone says to close your eyes, with the night
+ * sound and voice, and nobody is called until that has had time to happen.
+ */
+function startDusk(room: Room, env: Env) {
+  room.night!.stage = 'dusk';
+  room.deadline = env.now + DUSK_MS;
   cue(room, 'night');
 }
 
@@ -874,14 +891,14 @@ export function apply(room: Room, playerId: PlayerId, cmd: Command, env: Env): s
       const night = room.night;
       if (room.phase !== 'night' || !night || night.stage !== 'ready') return null;
       if (!night.ready.includes(playerId)) night.ready.push(playerId);
-      if (livingActive(room, state!).every((id) => night.ready.includes(id))) wakeCurrent(room, env);
+      if (livingActive(room, state!).every((id) => night.ready.includes(id))) startDusk(room, env);
       return null;
     }
 
     case 'pick': {
       const night = room.night;
       const card = night?.cards[playerId]?.[cmd.card];
-      if (room.phase !== 'night' || !night || !card || night.stage === 'pause' || night.stage === 'sleep') return 'Not now';
+      if (room.phase !== 'night' || !night || !card || night.stage === 'pause' || night.stage === 'sleep' || night.stage === 'dusk') return 'Not now';
       if (!state!.alive[playerId]) return "You're out";
       if (cmd.target && !state!.alive[cmd.target]) return 'Pick a living player';
       if (card.kind === 'action' && card.key && cmd.target) {
@@ -1141,7 +1158,9 @@ function skipWaiting(room: Room, env: Env) {
   if (room.phase === 'reveal') return startNight(room, env);
   if (room.phase === 'night' && room.night) {
     const night = room.night;
-    if (night.stage === 'ready') return wakeCurrent(room, env);
+    if (night.stage === 'ready') return startDusk(room, env);
+    // Night is falling: it takes a few seconds, and nobody may be woken before everyone has closed their eyes.
+    if (night.stage === 'dusk') return;
     if (room.settings.nightStyle === 'quick') {
       for (const cards of Object.values(night.cards)) for (const c of cards) c.target ??= null;
       return finishNight(room, env);
@@ -1162,7 +1181,7 @@ function afterPresenceChange(room: Room, env: Env) {
   if (room.phase === 'reveal' && room.members.filter((m) => inGame(room, m)).every((m) => room.revealed.includes(m.id))) startNight(room, env);
   else if (room.phase === 'night' && room.night) {
     const state = gameState(room)!;
-    if (room.night.stage === 'ready' && livingActive(room, state).every((id) => room.night!.ready.includes(id))) wakeCurrent(room, env);
+    if (room.night.stage === 'ready' && livingActive(room, state).every((id) => room.night!.ready.includes(id))) startDusk(room, env);
     else if (room.night.stage === 'awake') afterAnswer(room, env);
   } else if (room.phase === 'day' && room.day && (room.day.stage === 'vote' || room.day.stage === 'runoff')) afterVote(room, env);
 }
@@ -1189,6 +1208,7 @@ export function tick(room: Room, env: Env) {
   if (room.phase === 'night' && room.night) {
     const night = room.night;
     if (room.settings.nightStyle === 'quick') return finishNight(room, env);
+    if (night.stage === 'dusk') return wakeCurrent(room, env);
     if (night.stage === 'awake') return sleepCurrent(room, env);
     if (night.stage === 'sleep') {
       night.current += 1;
@@ -1267,6 +1287,11 @@ export interface RoomView {
     readyCount: number;
     needReady: boolean;
     youDone: boolean;
+    /**
+     * While night falls (`dusk`), when the first role is called (server time): it gives nothing away, unlike the
+     * other night timers. Null otherwise, and while the host has paused it.
+     */
+    duskEnds: number | null;
   } | null;
   day: {
     number: number;
@@ -1362,7 +1387,7 @@ export function viewFor(room: Room, viewer: PlayerId | 'tv'): RoomView {
   if (room.night && setup && state) {
     const n = room.night;
     const entry = n.queue[n.current];
-    const calling = room.settings.nightStyle === 'narrated' && n.stage !== 'ready' ? entry?.key ?? null : null;
+    const calling = room.settings.nightStyle === 'narrated' && n.stage !== 'ready' && n.stage !== 'dusk' ? entry?.key ?? null : null;
     const awake =
       !!me && (room.settings.nightStyle === 'quick' || (n.stage === 'awake' && !!entry && holdersOf(setup, entry.key).includes(me.id) && !!state.alive[me.id]));
     const living = room.members.filter((m) => dealt(m) && state.alive[m.id]);
@@ -1396,6 +1421,7 @@ export function viewFor(room: Room, viewer: PlayerId | 'tv'): RoomView {
       readyCount: n.ready.length,
       needReady: n.stage === 'ready' && !!me && !n.ready.includes(me.id) && !!state.alive[me.id],
       youDone: !!me && n.done.includes(me.id),
+      duskEnds: n.stage === 'dusk' ? room.deadline : null,
     };
   }
 

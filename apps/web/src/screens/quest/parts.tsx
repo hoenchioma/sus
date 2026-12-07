@@ -55,6 +55,29 @@ export function LangToggle({ text, skin }: { text: QuestText; skin: QuestSkinId 
   );
 }
 
+/**
+ * The last guess, while it's open: the good side has won three rounds, but the game isn't over until the guesser has
+ * named who they think the protected character is. Shown at the top of every phone and on the TV.
+ */
+export function LastGuess({ text, rounds, big = false, children }: { text: QuestText; rounds: number; big?: boolean; children?: React.ReactNode }) {
+  const { t, terms } = text;
+  const win = (side: quest.Side) => `${terms.sides[side]} ${t.wins[side]}`;
+  return (
+    <div
+      role="status"
+      data-last-guess
+      className={`rounded-card bg-sun/10 ring-2 ring-sun/70 ${big ? 'max-w-[80vw] p-[2.5vw] text-center' : 'p-5'}`}
+    >
+      <div className={`font-black text-sun ${big ? 'text-[4.5vw] leading-none' : 'text-2xl leading-tight'}`}>⏳ {t.lastGuess.title}</div>
+      <p className={`font-bold text-ink ${big ? 'mt-[1.2vw] text-[2.4vw]' : 'mt-2 text-base'}`}>
+        {t.lastGuess.body({ good: terms.sides.good, rounds, chapters: terms.chapters, guesser: terms.guesser, protectedRole: terms.roleNames.merlin })}
+      </p>
+      <p className={`font-bold text-mist ${big ? 'mt-[0.8vw] text-[2vw]' : 'mt-1 text-sm'}`}>{t.lastGuess.stakes(win('evil'), win('good'))}</p>
+      {children}
+    </div>
+  );
+}
+
 const SIDE_COLOR = { good: 'text-village', evil: 'text-mafia' } as const;
 
 export function ChapterTrack({
@@ -65,6 +88,7 @@ export function ChapterTrack({
   text,
   big = false,
   onPick,
+  guessPending = false,
 }: {
   teams: number[];
   doubleFail: boolean[];
@@ -74,33 +98,45 @@ export function ChapterTrack({
   big?: boolean;
   /** Makes the rounds played so far tappable (to see their votes). */
   onPick?: (chapter: number) => void;
+  /** The good side has its three rounds, but the last guess is still open: the track mustn't read as over. */
+  guessPending?: boolean;
 }) {
   return (
-    <div className="grid grid-cols-5 gap-2">
-      {teams.map((size, i) => {
-        const result = results[i];
-        const current = i + 1 === chapter && !result;
-        const Cell = onPick && (result || current) ? 'button' : 'div';
-        return (
-          <Cell
-            key={i}
-            {...(Cell === 'button' ? { type: 'button' as const, onClick: () => onPick!(i + 1), 'aria-label': `${text.terms.chapter} ${i + 1}` } : {})}
-            className={`relative flex aspect-square flex-col items-center justify-center rounded-2xl ring-2 transition ${
-              result?.winner === 'good'
-                ? 'bg-village/25 ring-village'
-                : result?.winner === 'evil'
-                  ? 'bg-mafia/25 ring-mafia'
-                  : current
-                    ? 'bg-night-600 ring-sky'
-                    : 'bg-night-800 ring-white/5'
-            }`}
-          >
-            <span className={`font-black tabular-nums ${big ? 'text-[3vw]' : 'text-2xl'}`}>{text.num(size)}</span>
-            {doubleFail[i] && <span className={`font-black text-sun ${big ? 'text-[1.4vw]' : 'text-[10px]'}`}>★ {text.t.twoNeeded}</span>}
-            {result && <span className={`absolute -right-1 -top-1 ${big ? 'text-[2vw]' : 'text-lg'}`}>{result.winner === 'good' ? '🛡️' : '🗡️'}</span>}
-          </Cell>
-        );
-      })}
+    <div>
+      <div className="grid grid-cols-5 gap-2">
+        {teams.map((size, i) => {
+          const result = results[i];
+          const current = i + 1 === chapter && !result;
+          const Cell = onPick && (result || current) ? 'button' : 'div';
+          return (
+            <Cell
+              key={i}
+              {...(Cell === 'button' ? { type: 'button' as const, onClick: () => onPick!(i + 1), 'aria-label': `${text.terms.chapter} ${i + 1}` } : {})}
+              className={`relative flex aspect-square flex-col items-center justify-center rounded-2xl ring-2 transition ${
+                result?.winner === 'good'
+                  ? 'bg-village/25 ring-village'
+                  : result?.winner === 'evil'
+                    ? 'bg-mafia/25 ring-mafia'
+                    : current
+                      ? 'bg-night-600 ring-sky'
+                      : 'bg-night-800 ring-white/5'
+              }`}
+            >
+              <span className={`font-black tabular-nums ${big ? 'text-[3vw]' : 'text-2xl'}`}>{text.num(size)}</span>
+              {doubleFail[i] && <span className={`font-black text-sun ${big ? 'text-[1.4vw]' : 'text-[10px]'}`}>★ {text.t.twoNeeded}</span>}
+              {result && <span className={`absolute -right-1 -top-1 ${big ? 'text-[2vw]' : 'text-lg'}`}>{result.winner === 'good' ? '🛡️' : '🗡️'}</span>}
+            </Cell>
+          );
+        })}
+      </div>
+      {guessPending && (
+        <div
+          data-guess-pending
+          className={`mt-2 flex items-center justify-center gap-2 rounded-2xl bg-sun/15 font-black text-sun ring-1 ring-sun/50 animate-pulse ${big ? 'py-[0.8vw] text-[2vw]' : 'py-1.5 text-sm'}`}
+        >
+          ⏳ {text.t.lastGuess.pending}
+        </div>
+      )}
     </div>
   );
 }

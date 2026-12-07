@@ -13,6 +13,7 @@ import {
   tick,
   viewFor,
   HOST_GRACE_MS,
+  DUSK_MS,
   type Command,
   type Env,
   type Member,
@@ -53,6 +54,13 @@ const roles = {
   fa: 'villager',
   gu: 'villager',
 } as const;
+
+/** Everyone taps I'm ready, and night falls: the "close your eyes" ends and the first role is called. */
+function nightFalls(room: Room, run: (n: string, c: Command, now?: number) => string | null, now = 0) {
+  for (const m of room.members) run(m.name, { type: 'ready' }, now);
+  expect(room.night?.stage).toBe('dusk');
+  tick(room, env(now + DUSK_MS));
+}
 
 function answerAll(room: Room, run: (n: string, c: Command) => string | null, choose: (name: string, card: number) => string | null) {
   for (const m of room.members) {
@@ -163,7 +171,7 @@ describe('online room: narrated night', () => {
   it('calls roles in order and waits for the sleep timer between them', () => {
     const { room, id, run } = started(roles, { nightStyle: 'narrated', sleepSeconds: 3 });
     expect(room.night?.stage).toBe('ready');
-    for (const m of room.members) run(m.name, { type: 'ready' });
+    nightFalls(room, run);
     expect(room.night?.stage).toBe('awake');
     expect(room.night?.queue.map((q) => q.key)).toEqual(['mafia', 'doctor', 'detective']);
 
@@ -187,6 +195,77 @@ describe('online room: narrated night', () => {
     tick(room, env(9_000));
     expect(room.phase).toBe('day');
     expect(gameState(room)!.alive[id('gu')]).toBe(true);
+  });
+
+  it('asks everyone to get ready, then lets night fall before anyone is called', () => {
+    const { room, id, run } = started(roles, { nightStyle: 'narrated', sleepSeconds: 3 });
+    // The ready stage has its own cue: the night sound and "close your eyes" wait until everyone is ready.
+    expect(room.night?.stage).toBe('ready');
+    expect(room.cue?.id).toBe('nightReady');
+    expect(viewFor(room, id('ed')).night).toMatchObject({ needReady: true, calling: null, duskEnds: null });
+    for (const m of room.members.slice(0, -1)) run(m.name, { type: 'ready' }, 1_000);
+    expect(room.night?.stage).toBe('ready');
+    expect(room.cue?.id).toBe('nightReady');
+
+    run('gu', { type: 'ready' }, 2_000);
+    expect(room.night?.stage).toBe('dusk');
+    expect(room.cue?.id).toBe('night');
+    expect(room.deadline).toBe(2_000 + DUSK_MS);
+    expect(nextAlarm(room)).toBe(2_000 + DUSK_MS);
+    for (const m of [...room.members.map((m) => m.id), 'tv' as const]) {
+      const night = viewFor(room, m).night!;
+      expect(night).toMatchObject({ stage: 'dusk', awake: false, calling: null, cards: [], needReady: false, duskEnds: 2_000 + DUSK_MS });
+      // The usual night rule holds: no deadline goes out at night.
+      expect(viewFor(room, m).deadline).toBeNull();
+    }
+    // Nobody is woken early: not by a pick, not by the host's skip, not by a tick before the time is up.
+    expect(run('ali', { type: 'pick', card: 0, target: id('gu') }, 3_000)).toBe('Not now');
+    expect(run('ali', { type: 'chat', text: 'hi' }, 3_000)).toBe('Not now');
+    run('ali', { type: 'admin', action: { kind: 'skip' } }, 3_000);
+    tick(room, env(2_000 + DUSK_MS - 1));
+    expect(room.night?.stage).toBe('dusk');
+    expect(viewFor(room, id('ali')).night?.awake).toBe(false);
+
+    tick(room, env(2_000 + DUSK_MS));
+    expect(room.night?.stage).toBe('awake');
+    expect(room.cue?.id).toBe('wake:mafia');
+    expect(viewFor(room, id('ali')).night).toMatchObject({ awake: true, calling: 'mafia', duskEnds: null });
+    expect(viewFor(room, id('ed')).night?.awake).toBe(false);
+  });
+
+  it("lets night fall when the host stops waiting for someone who isn't ready", () => {
+    const { room, id, run } = started(roles, { nightStyle: 'narrated' });
+    run('ali', { type: 'ready' });
+    run('ali', { type: 'admin', action: { kind: 'skip' } }, 500);
+    expect(room.night?.stage).toBe('dusk');
+    expect(room.cue?.id).toBe('night');
+    expect(room.deadline).toBe(500 + DUSK_MS);
+    tick(room, env(500 + DUSK_MS));
+    expect(viewFor(room, id('ali')).night?.awake).toBe(true);
+  });
+
+  it('lets night fall when the last player not ready leaves', () => {
+    const { room, run } = started(roles, { nightStyle: 'narrated' });
+    for (const m of room.members.filter((m) => m.name !== 'gu')) run(m.name, { type: 'ready' });
+    run('gu', { type: 'leave' }, 700);
+    expect(room.night?.stage).toBe('dusk');
+    expect(room.deadline).toBe(700 + DUSK_MS);
+  });
+
+  it('keeps going when a player is kicked while night falls', () => {
+    const { room, id, run } = started(roles, { nightStyle: 'narrated', rules: { deathReveal: 'none' } });
+    for (const m of room.members) run(m.name, { type: 'ready' });
+    run('ali', { type: 'admin', action: { kind: 'kick', player: id('cy') } }, 1_000);
+    expect(room.night?.stage).toBe('dusk');
+    tick(room, env(DUSK_MS));
+    expect(room.night?.stage).toBe('awake');
+    expect(room.cue?.id).toBe('wake:mafia');
+  });
+
+  it('plays the night sound as soon as a quick night starts', () => {
+    const { room } = started(roles);
+    expect(room.night?.stage).toBe('awake');
+    expect(room.cue?.id).toBe('night');
   });
 });
 
@@ -327,9 +406,10 @@ describe('online room: playtest regressions', () => {
 
   it('never sends night timers to phones (they would reveal fake calls for dead roles)', () => {
     const { room, id, run } = started(roles, { nightStyle: 'narrated', rules: { deathReveal: 'none' } });
-    for (const m of room.members) run(m.name, { type: 'ready' });
+    nightFalls(room, run);
     expect(viewFor(room, id('ed')).deadline).toBeNull();
     expect(viewFor(room, 'tv').deadline).toBeNull();
+    expect(viewFor(room, 'tv').night?.duskEnds).toBeNull();
   });
 
   it('only lets the Mayor reveal while the day is still deciding', () => {
@@ -402,7 +482,7 @@ describe('online room: the Roleblocker stops the Detective', () => {
 
   it('shows "blocked" on the card in a narrated night, where the Roleblocker acts first', () => {
     const { room, id, run } = started(withBlocker, { nightStyle: 'narrated', sleepSeconds: 3 });
-    for (const m of room.members) run(m.name, { type: 'ready' });
+    nightFalls(room, run);
     let now = 0;
     let shown: string | undefined;
     for (let i = 0; i < 40 && room.phase === 'night'; i++) {
@@ -509,8 +589,8 @@ describe('online room: offline, kick, leave, ban and newcomers', () => {
 
   it('keeps a narrated role awake for a random while when its only holder is taken out during its turn', () => {
     const { room, id, run } = started(roles, { nightStyle: 'narrated', sleepSeconds: 3, rules: { deathReveal: 'none' } });
-    for (const m of room.members) run(m.name, { type: 'ready' });
-    let now = 0;
+    nightFalls(room, run);
+    let now = DUSK_MS;
     for (let i = 0; i < 30; i++) {
       const night = room.night!;
       const entry = night.queue[night.current]!;

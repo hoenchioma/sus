@@ -18,7 +18,7 @@ type View = GridView;
 export function GridTv({ code }: { code: string }) {
   const { view, status, quotaResetAt, storageFullUntil } = useRoom<View, grid.GridCommand>(code, 'tv');
   const text = gridTextIn(view?.settings.lang ?? 'bn');
-  const [sound, setSound] = useState(() => inTvApp && (unlockAudio() || true));
+  const [sound, setSound] = useState(() => inTvApp && (void unlockAudio(), true));
   useWakeLock();
   useQuestCues(view?.cue ?? null, { enabled: sound, skin: 'grid', lang: text.lang, lines: text.t.cues });
 
@@ -42,7 +42,7 @@ export function GridTv({ code }: { code: string }) {
         </div>
         <div className="flex items-center gap-3">
           {!sound && (
-            <Button tone="ghost" onClick={() => setSound(unlockAudio() || true)}>
+            <Button tone="ghost" onClick={() => setSound((void unlockAudio(), true))}>
               🔊
             </Button>
           )}
