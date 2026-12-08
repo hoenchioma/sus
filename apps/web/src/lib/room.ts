@@ -20,7 +20,7 @@ async function quotaFrom(res: Response): Promise<QuotaError | null> {
 
 /** What to send when creating a room for each game family. */
 export const roomOptions = (game: GameFamily): { game?: GameFamily; skin?: string } =>
-  game === 'quest' ? { game: 'quest', skin: 'polashi' } : game === 'words' || game === 'grid' ? { game } : {};
+  game === 'quest' ? { game: 'quest', skin: 'polashi' } : game === 'words' || game === 'grid' || game === 'clocktower' ? { game } : {};
 
 /** A clock time in the viewer's own timezone, with Bangla digits for Bangla. */
 export const formatClock = (at: number, lang: 'en' | 'bn' = 'en') =>

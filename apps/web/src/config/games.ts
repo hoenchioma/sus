@@ -23,6 +23,7 @@ export const GAME_NAMES = {
   avalon: { en: 'Avalon' },
   words: { en: 'Chameleon' },
   grid: { en: 'Codenames' },
+  clocktower: { en: 'Blood on the Clocktower' },
 } satisfies Record<string, GameName>;
 
 export type GameNameId = keyof typeof GAME_NAMES;
@@ -34,7 +35,7 @@ export function gameName(id: GameNameId, lang: NameLang = 'en'): string {
 }
 
 /** The families the host can pick between; each room plays one of them at a time. */
-export type GameFamily = 'mafia' | 'quest' | 'words' | 'grid';
+export type GameFamily = 'mafia' | 'quest' | 'words' | 'grid' | 'clocktower';
 
 /**
  * The label for a family on the game buttons and pickers (the home screen, the lobby's game picker, "Play … next").

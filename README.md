@@ -20,6 +20,11 @@ Who is in the game:
 
 ## Games
 
+### Blood on the Clocktower (phones)
+
+Five to fifteen players join alongside a separate host Storyteller (seven or more for Bad Moon Rising and Sects & Violets). The host chooses characters from all three base scripts and deals private roles. The Storyteller's Grimoire tracks characters, alignment, life, night choices, notes, private information, nominations and votes. The Storyteller adjudicates character abilities, poisoning, registration, deaths and victory, then enters the results. The TV shows only the public town square.
+
+
 ### Mafia / Werewolf
 
 A hidden team kills one player each night; everyone else talks it out by day and votes someone out. The town wins by removing every killer. The Mafia wins once it matches the rest in number, but only after any Serial Killer is dead. If nobody survives, it's a draw. For 5+ players (up to 20 on phones). The setup screen suggests a balanced mix for the player count and scores any mix you pick.
