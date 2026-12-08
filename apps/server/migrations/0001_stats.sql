@@ -11,8 +11,8 @@ CREATE TABLE games (
   started_at TEXT,               -- ISO 8601, UTC
   ended_at TEXT NOT NULL,
   players INTEGER NOT NULL,
-  winner TEXT NOT NULL,          -- mafia: village | mafia | serialKiller | jester | draw; quest: good | evil; none = stopped by the host
-  end_reason TEXT NOT NULL,      -- mafia: win | jester | host; quest: chapters | rejections | guessed | missed | host
+  winner TEXT NOT NULL,          -- mafia: village | mafia | serialKiller | jester | draw; quest: good | evil; none = stopped by the host, or unfinished
+  end_reason TEXT NOT NULL,      -- mafia: win | jester | host; quest: chapters | rejections | guessed | missed | host; both: unfinished (given up mid-game)
   rounds INTEGER NOT NULL,       -- mafia: nights played; quest: chapters played
   balance REAL,                  -- the setup screen's balance score (positive favours the village / good side)
   phone_code TEXT,               -- device code of the phone that ran a one-phone game, or of the host's phone

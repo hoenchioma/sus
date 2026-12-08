@@ -177,7 +177,7 @@ npm run build        # typecheck + production build
 npm run dev          # web app on http://localhost:5173 (Mode 1 works on its own)
 npm run dev:server   # Mode 2: builds the web app and serves it + rooms on http://localhost:8787
 npm run typecheck    # tsc across engine, web and server
-npm run e2e          # simulated games (Mafia, Polashi, Avalon, the hidden-word game, Word Grid and a murder mystery) plus host hand-over, rejoin-by-name, room (offline, kick, leave, ban) and test mode checks: starts the local Worker and plays full games with bot phones in Chromium
+npm run e2e          # simulated games (Mafia, Polashi, Avalon, the hidden-word game, Word Grid and a murder mystery) plus host hand-over, rejoin-by-name, room (offline, kick, leave, ban), test mode and stats (unfinished games) checks: starts the local Worker and plays full games with bot phones in Chromium
 ```
 
 For Mode 2 with hot reload, run `npm run dev:server` and `npm run dev` side by side; Vite proxies `/api` to the local Worker.
@@ -224,7 +224,11 @@ The workflow uses a `production` environment, so you can require an approval in 
 
 ### Game stats
 
-Finished games can be logged anonymously to a Cloudflare D1 database, `sus-stats`, enabled by `GAME_STATS=true`. Players appear as codes, never by name. The tables are described in [`apps/server/migrations/0001_stats.sql`](apps/server/migrations/0001_stats.sql).
+Finished games can be logged anonymously to a Cloudflare D1 database, `sus-stats`, enabled by `GAME_STATS=true`. Players appear as codes, never by name. The tables are described in [`apps/server/migrations/0001_stats.sql`](apps/server/migrations/0001_stats.sql); the shape of the JSON columns is in [`packages/engine/src/stats.ts`](packages/engine/src/stats.ts).
+
+**Unfinished games.** A Mafia/Werewolf or Polashi/Avalon phone game that is given up before its end is saved too, with `end_reason` `unfinished` and winner `none`: when the room goes back to the lobby or to another game mid-game, or when the room expires (everyone gone for a day) with a game still in progress, as of the last time anyone was there. It holds the game so far: seats and roles, the finished nights and days (or team votes and chapters), who died, and where it stopped (`stoppedAt` in the timeline). Night choices and votes still being made in the phase it stopped in aren't recorded. Only a game that played a round is kept (in Mafia its first night, in Polashi/Avalon a team vote); if the same game still ends properly later, that ending replaces it. A game the host ends is saved as before (`host`).
+
+**Test games.** Games in a test room (`/test`) are never recorded. A game with a test phone in it is saved with `is_test` 1: a phone is a test phone when its browser has `sus.test` set to `true` in local storage, and it sends that when it joins (or comes back to a seat by name). Every simulated-game phone is one, browser and plain WebSocket alike, so the smoke tests after each deploy don't count as real games.
 
 ### TV screen
 

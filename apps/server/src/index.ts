@@ -122,6 +122,10 @@ function botGame(room: AnyRoom): BotGame<AnyRoom, unknown> | null {
 /** A test room (made at /test): dummies, the host's test controls, and nothing recorded in the stats. */
 const isTestRoom = (room: AnyRoom) => (room as RoomPeople).test === true;
 
+/** A game that is recorded in the stats (Mafia/Werewolf or Polashi/Avalon, not in a test room), in progress. */
+const recordedInProgress = (room: AnyRoom): room is Room | quest.QuestRoom =>
+  !isTestRoom(room) && (isQuest(room) || gameOf(room) === 'mafia') && room.phase !== 'lobby' && room.phase !== 'over';
+
 /** What the host of a test room can ask for. Everything else refuses these. */
 type TestAction =
   | { kind: 'addDummies'; count: number }
@@ -166,7 +170,7 @@ interface Attachment {
   /** Closed for going quiet: no longer counted as here. */
   silent?: boolean;
   /** Waiting for the host to let this phone back into a seat (rejoin by name from another phone). */
-  ask?: { id: string; seat: string; name: string; replace?: boolean };
+  ask?: { id: string; seat: string; name: string; replace?: boolean; test?: boolean };
 }
 
 type ClientMessage =
@@ -269,6 +273,31 @@ export class RoomObject extends DurableObject<Env> {
       console.error('stats record failed', error);
       return null;
     }
+  }
+
+  /**
+   * The record of a Mafia or Polashi/Avalon game being given up before its end: the room goes back to the lobby or to
+   * another game, or expires. Saved as it stands, marked unfinished, once per game (a proper ending of the same game
+   * later replaces it, under the same id), and only once it has played a round (see `RoomRecordOptions`).
+   */
+  private unfinishedGame(room: AnyRoom, endedAt: number): GameRecord | null {
+    // Already recorded: saved unfinished before, or it ended once and went on after the host undid the ending.
+    if (!recordedInProgress(room) || room.recorded?.startsWith(`${room.gameId}:`) || !statsReady(this.env)) return null;
+    try {
+      const meta = { endedAt };
+      const record = isQuest(room) ? questRoomRecord(room, meta, { unfinished: true }) : mafiaRoomRecord(room, meta, { unfinished: true });
+      if (record) room.recorded = `${room.gameId}:unfinished`;
+      return record;
+    } catch (error) {
+      console.error('stats record failed', error);
+      return null;
+    }
+  }
+
+  /** Saves a game that is being given up, if it is worth recording (see `unfinishedGame`). */
+  private saveUnfinished(room: AnyRoom, endedAt = Date.now()) {
+    const record = this.unfinishedGame(room, endedAt);
+    if (record) this.ctx.waitUntil(saveRecord(this.env, record).catch((error) => console.error('stats not saved', error)));
   }
 
   private async writeRoom(afterAlarm: boolean) {
@@ -666,11 +695,14 @@ export class RoomObject extends DurableObject<Env> {
           const asks = this.sockets().filter((s) => s.att.ask);
           for (const s of asks.filter((x) => x.att.ask!.seat === seat.id)) this.dropAsk(s.ws, s.att);
           if (this.sockets().filter((s) => s.att.ask).length >= MAX_REJOIN_ASKS) return fail('The host has too many requests waiting. Try again in a moment.');
-          ws.serializeAttachment({ ...att, ask: { id: crypto.randomUUID(), seat: seat.id, name: seat.name, ...(replace ? { replace: true } : {}) } } satisfies Attachment);
+          const ask = { id: crypto.randomUUID(), seat: seat.id, name: seat.name, ...(replace ? { replace: true } : {}), ...(msg.test === true ? { test: true } : {}) };
+          ws.serializeAttachment({ ...att, ask } satisfies Attachment);
           ws.send(JSON.stringify({ type: 'asking', name: seat.name }));
           this.broadcast();
           return;
         }
+        // A test phone back in a seat makes the game a test, as when it joined (see `Member.test`).
+        if (msg.test === true) seat.test = true;
         this.seat(ws, att, seat.id);
         return this.commit();
       }
@@ -703,7 +735,7 @@ export class RoomObject extends DurableObject<Env> {
       if (typeof msg.id !== 'string') return;
       const asker = this.sockets().find((s) => s.att.ask?.id === msg.id);
       if (!asker) return;
-      const { seat, replace } = asker.att.ask!;
+      const { seat, replace, test } = asker.att.ask!;
       const member = room.members.find((m) => m.id === seat);
       // A seat whose player has since been banned can't be let back into, even by the host.
       if (msg.allow !== true || !member || member.out === 'banned' || banFor(room, { name: member.name })) {
@@ -715,6 +747,7 @@ export class RoomObject extends DurableObject<Env> {
       }
       // A replacement takes the seat over: the seat gets a new token, so the player's old phone is signed out.
       if (replace) member.token = crypto.randomUUID();
+      if (test) member.test = true;
       this.seat(asker.ws, asker.att, seat);
       return this.commit();
     }
@@ -727,6 +760,8 @@ export class RoomObject extends DurableObject<Env> {
       if (msg.game === gameOf(room)) return;
       const next = roomFor(msg.game, room);
       if (typeof next === 'string') return fail(next);
+      // Only between games today, but a game in progress that is switched away from is kept, unfinished.
+      this.saveUnfinished(room);
       this.room = next;
       await this.save();
       // Every screen reloads into the other game's layout; their saved tokens bring them straight back in.
@@ -747,8 +782,13 @@ export class RoomObject extends DurableObject<Env> {
     if (cmd?.type === 'admin' && cmd.action?.kind === 'transferHost' && room.members.find((m) => m.id === cmd.action!.player)?.bot) {
       return fail("A dummy can't be the host");
     }
+    // A host command can give up the game in progress (a rematch mid-game sends the room back to the lobby): keep a
+    // copy of the game as it stands, to record it unfinished if so.
+    const ongoing = cmd?.type === 'admin' && recordedInProgress(room) ? structuredClone(room) : null;
     const error = games.apply(room, att.playerId, msg.command, env);
     if (error) fail(error);
+    // The same room object, changed in place: given up if it went back to the lobby or another game was dealt.
+    if (ongoing && (room.phase === 'lobby' || (room as typeof ongoing).gameId !== ongoing.gameId)) this.saveUnfinished(ongoing);
     this.dummyMisses = 0;
     await this.commit();
   }
@@ -789,7 +829,12 @@ export class RoomObject extends DurableObject<Env> {
   private async runAlarm() {
     const room = await this.load();
     if (!room) return;
-    if (this.everyoneGone() && Math.max(room.createdAt, ...room.members.map((m) => m.lastSeen)) + ROOM_TTL_MS <= Date.now()) {
+    const lastSeen = Math.max(room.createdAt, ...room.members.map((m) => m.lastSeen));
+    if (this.everyoneGone() && lastSeen + ROOM_TTL_MS <= Date.now()) {
+      // Everyone has long gone: a game still in progress is over in all but name. It's kept, unfinished, as of the
+      // last time anyone was seen, before the room is deleted.
+      const record = this.unfinishedGame(room, lastSeen);
+      if (record) await saveRecord(this.env, record).catch((error) => console.error('stats not saved', error));
       await this.ctx.storage.deleteAll();
       this.room = null;
       return;

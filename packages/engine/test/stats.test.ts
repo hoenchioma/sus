@@ -7,6 +7,8 @@ import {
   join,
   mafiaRoomRecord,
   newGame,
+  quest,
+  questRoomRecord,
   setStep,
   tick,
   trackerRecord,
@@ -99,6 +101,147 @@ describe('stats records', () => {
     run('Ali Khan', { type: 'start' });
     expect(room.gameId).not.toBe(first);
     expect(room.ballots).toEqual([]);
+  });
+});
+
+describe('unfinished games', () => {
+  type Stopped = { stoppedAt: Record<string, unknown>; steps: unknown[]; killVotes: unknown[]; ballots: unknown[]; deaths: { seat: number }[] };
+  const timelineOf = (record: { timeline: unknown }) => record.timeline as Stopped;
+
+  it('records nothing for a game given up before its first night is over', () => {
+    const { room } = phoneGame();
+    expect(room.phase).toBe('night');
+    expect(mafiaRoomRecord(room, { endedAt: 1 }, { unfinished: true })).toBeNull();
+    // Without the option, a game in progress is never recorded.
+    const { room: later, round } = phoneGame();
+    round('Ed', 0);
+    expect(mafiaRoomRecord(later, { endedAt: 1 })).toBeNull();
+  });
+
+  it('records a Mafia game stopped mid-night as it stands: finished phases, deaths, no winner', () => {
+    const { room, members, id, run, round } = phoneGame();
+    round('Ed', 0);
+    expect(room.phase).toBe('night');
+    expect(room.night!.number).toBe(2);
+    // Night 2 under way: the Mafia have voted, and the host has taken Gu out mid-night.
+    run('Ali Khan', { type: 'pick', card: 0, target: id('Fa') });
+    run('Ali Khan', { type: 'admin', action: { kind: 'kick', player: id('Gu') } });
+
+    const record = mafiaRoomRecord(room, { endedAt: 300_000 }, { unfinished: true })!;
+    expectAnonymous(record, members);
+    expect(record).toMatchObject({ id: room.gameId, winner: 'none', endReason: 'unfinished', rounds: 1, players: 7, endedAt: 300_000, startedAt: 5_000 });
+    expect(record.seats.some((s) => s.won)).toBe(false);
+    const timeline = timelineOf(record);
+    // Night 1 and day 1 are in; night 2's choices so far aren't (its kill votes only count once it resolves).
+    expect(timeline.steps).toHaveLength(2);
+    expect(timeline.killVotes.every((k) => (k as { night: number }).night === 1)).toBe(true);
+    expect(timeline.stoppedAt).toMatchObject({ phase: 'night', round: 2, adjust: { 6: false } });
+    // Ed was voted out on day 1; Gu, taken out mid-night, would only die as the night ends.
+    expect(record.seats[4]).toMatchObject({ survived: false, diedRound: 1, diedPhase: 'day', diedCause: 'vote' });
+    expect(record.seats[6]).toMatchObject({ survived: true, diedRound: null });
+  });
+
+  it('records a Mafia game stopped mid-vote, without the votes of the open vote', () => {
+    const { room, members, id, run, round } = phoneGame();
+    round('Ed', 0);
+    // Night 2: nobody acts, and the guesses name Fa (Ed is dead).
+    for (const m of room.members) {
+      (room.night?.cards[m.id] ?? []).forEach((card, i) => run(m.name, { type: 'pick', card: i, target: card.kind === 'action' ? null : id('Fa') }));
+    }
+    for (let t = 110_000; room.phase === 'night' && t < 400_000; t += 10_000) tick(room, env(t));
+    expect(room.phase).toBe('day');
+    if (room.day!.stage === 'discussion') run('Ali Khan', { type: 'admin', action: { kind: 'continue' } });
+    expect(room.day!.stage).toBe('vote');
+    run('Cy', { type: 'vote', target: id('Bo') });
+    run('Di', { type: 'vote', target: id('Bo') });
+
+    const record = mafiaRoomRecord(room, { endedAt: 200_000 }, { unfinished: true })!;
+    expectAnonymous(record, members);
+    expect(record).toMatchObject({ winner: 'none', endReason: 'unfinished', rounds: 2 });
+    const timeline = timelineOf(record);
+    expect(timeline.steps).toHaveLength(3);
+    expect(timeline.stoppedAt).toMatchObject({ phase: 'day', round: 2, stage: 'vote', adjust: {} });
+    // Only day 1's ballots: day 2's vote never closed.
+    expect(timeline.ballots.every((b) => (b as { day: number }).day === 1)).toBe(true);
+  });
+
+  it('is replaced by the proper ending of the same game', () => {
+    const { room, round } = phoneGame();
+    round('Ali Khan', 0);
+    const unfinished = mafiaRoomRecord(room, { endedAt: 100_000 }, { unfinished: true })!;
+    expect(unfinished.endReason).toBe('unfinished');
+    round('Bo', 100_000);
+    // Once over, the same call gives the normal record, under the same id (the database keeps one row per id).
+    const finished = mafiaRoomRecord(room, { endedAt: 200_000 }, { unfinished: true })!;
+    expect(finished).toMatchObject({ id: unfinished.id, winner: 'village', endReason: 'win' });
+    expect(timelineOf(finished).stoppedAt).toBeUndefined();
+    expect(mafiaRoomRecord(room, { endedAt: 200_000 })).toEqual(finished);
+  });
+});
+
+describe('unfinished Polashi / Avalon games', () => {
+  let n = 0;
+  const qenv = (): Env => ({ now: 1_000, random: () => 0.3, id: () => `q${++n}` });
+
+  function questGame() {
+    const room = quest.createQuestRoom('QEST', 0);
+    const members = ['Ana', 'Bo', 'Cy', 'Di', 'Ed'].map((name) => quest.joinQuest(room, name, qenv()) as Member);
+    expect(quest.applyQuest(room, room.hostId!, { type: 'start' }, qenv())).toBeNull();
+    for (const m of members) quest.applyQuest(room, m.id, { type: 'seenRole' }, qenv());
+    expect(room.phase).toBe('game');
+    const state = () => quest.questRoomState(room)!;
+    const propose = () => {
+      const size = quest.viewQuest(room, state().commander).board!.teams[state().chapter - 1]!;
+      expect(quest.applyQuest(room, state().commander, { type: 'propose', team: members.slice(0, size).map((m) => m.id) }, qenv())).toBeNull();
+    };
+    const voteAll = (approve: boolean) => members.forEach((m) => quest.applyQuest(room, m.id, { type: 'vote', approve }, qenv()));
+    const record = () => questRoomRecord(room, { endedAt: 2_000 }, { unfinished: true });
+    return { room, members, state, propose, voteAll, record };
+  }
+
+  it('records nothing before the first team vote, then the game so far', () => {
+    const g = questGame();
+    expect(g.record()).toBeNull();
+    g.propose();
+    expect(g.record()).toBeNull();
+    // A vote under way (secret until everyone is in) is not a vote yet.
+    quest.applyQuest(g.room, g.members[0]!.id, { type: 'vote', approve: true }, qenv());
+    expect(g.record()).toBeNull();
+    // Rejected: a finished vote, so a round played.
+    for (const m of g.members.slice(1)) quest.applyQuest(g.room, m.id, { type: 'vote', approve: false }, qenv());
+    expect(g.state().phase).toBe('propose');
+    const record = g.record()!;
+    expectAnonymous(record, g.members);
+    expect(record).toMatchObject({ family: 'quest', winner: 'none', endReason: 'unfinished', rounds: 0, players: 5 });
+    expect(record.seats.some((s) => s.won)).toBe(false);
+    expect(record.seats[0]!.stats).toMatchObject({ approves: 1 });
+    expect((record.timeline as { stoppedAt: unknown }).stoppedAt).toMatchObject({ phase: 'propose', chapter: 1, rejections: 1, team: null });
+    // Without the option, an unfinished game is never recorded.
+    expect(questRoomRecord(g.room, { endedAt: 1 })).toBeNull();
+  });
+
+  it('records a game stopped mid-vote and mid-chapter without the secret votes and cards cast so far', () => {
+    const g = questGame();
+    g.propose();
+    g.voteAll(true);
+    expect(g.state().phase).toBe('chapter');
+    const team = g.state().team!;
+    quest.applyQuest(g.room, team[0]!, { type: 'play', card: 'success' }, qenv());
+    const midChapter = g.record()!;
+    expect(midChapter).toMatchObject({ endReason: 'unfinished', rounds: 0 });
+    const timeline = midChapter.timeline as { steps: { kind: string }[]; stoppedAt: unknown };
+    expect(timeline.steps.map((s) => s.kind)).toEqual(['propose', 'vote']);
+    expect(timeline.stoppedAt).toMatchObject({ phase: 'chapter', chapter: 1, team: team.map((id) => g.members.findIndex((m) => m.id === id)) });
+
+    for (const id of team.slice(1)) quest.applyQuest(g.room, id, { type: 'play', card: 'success' }, qenv());
+    expect(g.state().results).toHaveLength(1);
+    while (g.state().phase === 'spy') quest.applyQuest(g.room, g.room.hostId!, { type: 'admin', action: { kind: 'skip' } }, qenv());
+    g.propose();
+    quest.applyQuest(g.room, g.members[2]!.id, { type: 'vote', approve: false }, qenv());
+    const midVote = g.record()!;
+    expect(midVote).toMatchObject({ endReason: 'unfinished', rounds: 1 });
+    expect((midVote.timeline as { stoppedAt: unknown }).stoppedAt).toMatchObject({ phase: 'vote', chapter: 2 });
+    expect(midVote.seats[2]!.stats.rejects).toBeUndefined();
   });
 });
 
