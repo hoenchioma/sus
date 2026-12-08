@@ -14,7 +14,7 @@ export const MAX_WORDS_PLAYERS = 12;
 const HOST_GRACE_MS = 60_000;
 
 export interface WordsSettings {
-  /** Language the words are dealt in. Each phone can still show its own interface language. */
+  /** Language the words (and topic names) are dealt in. The interface around them is always English. */
   lang: WordLang;
   /** Topic ids to draw from; empty means all. */
   topics: string[];

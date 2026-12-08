@@ -6,26 +6,27 @@ import { inTvApp, unlockAudio, useQuestCues } from '../../lib/audio';
 import { formatClock, useRoom, useSecondsLeft } from '../../lib/room';
 import { useWakeLock } from '../../lib/wakeLock';
 import { FullscreenButton } from '../../components/FullscreenButton';
-import { wordLangOf, outcomeOf, Scoreboard, SpeakingOrder, topicName, winnersOf, WordGrid, WordsArt, wordText, type WordsView } from './parts';
-import { wordsTextIn, type WordsText } from './text';
+import { outcomeOf, Scoreboard, scriptClass, SpeakingOrder, topicName, winnersOf, wordLangOf, WordGrid, WordsArt, wordText, type WordsView } from './parts';
+import { WORDS_TEXT, type WordsText } from './text';
 
 type View = WordsView;
 
 /**
- * The shared screen. It speaks the room's word language, and never shows the word or who the impostor is until
- * the round's result. From the clues on it shows the topic's grid of words, with nothing lit until the result.
+ * The shared screen. Like the phones, it is in English and says its lines in English; only the words and the topic
+ * follow the room's word language. It never shows the word or who the impostor is until the round's result. From the
+ * clues on it shows the topic's grid of words, with nothing lit until the result.
  */
 export function WordsTv({ code }: { code: string }) {
   const { view, status, clockOffset, quotaResetAt, storageFullUntil } = useRoom<View, words.WordsCommand>(code, 'tv');
-  const text = wordsTextIn(view?.settings.lang ?? 'bn');
+  const text = WORDS_TEXT;
   const [sound, setSound] = useState(() => inTvApp && (void unlockAudio(), true));
   useWakeLock();
   useQuestCues(view?.cue ?? null, { enabled: sound, skin: 'words', lang: text.lang, lines: text.t.cues });
 
-  if (status === 'missing') return <div className={`grid min-h-dvh place-items-center text-[3vw] font-black ${text.font}`}>{text.t.roomMissing(code)}</div>;
+  if (status === 'missing') return <div className="grid min-h-dvh place-items-center text-[3vw] font-black">{text.t.roomMissing(code)}</div>;
   if (status === 'quota') {
     return (
-      <div className={`grid min-h-dvh place-items-center p-[4vw] text-center text-[2.5vw] font-black ${text.font}`}>
+      <div className="grid min-h-dvh place-items-center p-[4vw] text-center text-[2.5vw] font-black">
         {text.t.quotaBody(formatClock(quotaResetAt ?? Date.now(), text.lang))}
       </div>
     );
@@ -34,7 +35,7 @@ export function WordsTv({ code }: { code: string }) {
   const r = view.round;
 
   return (
-    <div className={`flex min-h-dvh flex-col gap-[2vw] p-[3vw] ${text.font}`}>
+    <div className="flex min-h-dvh flex-col gap-[2vw] p-[3vw]">
       <header className="flex items-center justify-between">
         <div className="text-[2.5vw] font-black">
           {text.t.game} <span className="text-mist">· {view.code}</span>
@@ -113,11 +114,12 @@ function Stage({ view, text, clockOffset }: { view: View; text: WordsText; clock
   const left = useSecondsLeft(view.deadline, clockOffset);
   // The grid takes the room from the clues to the guess; the topic gets smaller to make space for it.
   const showGrid = r.stage !== 'reveal';
+  const topic = topicName(r, wordLangOf(view));
   return (
     <>
       <div>
         <div className="text-[1.6vw] font-black uppercase tracking-widest text-haze">{t.topic}</div>
-        <div className={`font-black leading-none ${showGrid ? 'text-[4.2vw]' : 'text-[6vw]'}`}>{topicName(r, view.settings.lang)}</div>
+        <div data-word className={`font-black leading-none ${showGrid ? 'text-[4.2vw]' : 'text-[6vw]'} ${scriptClass(topic)}`}>{topic}</div>
       </div>
       {r.stage === 'reveal' && (
         <>
@@ -180,11 +182,11 @@ function Result({ view, text }: { view: View; text: WordsText }) {
           </div>
           <div>
             <div className="text-[1.6vw] font-black uppercase tracking-widest text-haze">{t.wordWas}</div>
-            <div className="text-[4vw] font-black leading-tight text-sun">{wordText(res.word, lang)}</div>
+            <div data-word className={`text-[4vw] font-black leading-tight text-sun ${scriptClass(wordText(res.word, lang))}`}>{wordText(res.word, lang)}</div>
           </div>
           {res.guess !== null && (
             <p className="text-[2vw] font-bold text-mist">
-              {t.theirGuess}: {wordText(res.guess, lang)} {res.guessedRight ? '✓' : '✗'}
+              {t.theirGuess}: <span data-word className={scriptClass(wordText(res.guess, lang))}>{wordText(res.guess, lang)}</span> {res.guessedRight ? '✓' : '✗'}
             </p>
           )}
         </div>

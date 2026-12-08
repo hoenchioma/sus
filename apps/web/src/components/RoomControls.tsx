@@ -544,30 +544,27 @@ function OfflineNotice({ lang }: { lang: Lang }) {
  */
 export function RoomNotices() {
   const { requests, asking, lang = 'en' } = useRoomOptions();
-  const both = (en: string, bn: string) => (lang === 'bn' ? bn : en === bn ? en : `${en} · ${bn}`);
+  // In the room's language: Bangla only in a game shown in Bangla (Polashi), English everywhere else.
   return (
     <div className="pointer-events-none fixed inset-x-0 top-0 z-50 mx-auto flex w-full max-w-lg flex-col gap-2 p-3 pt-[max(0.75rem,env(safe-area-inset-top))] [&>*]:pointer-events-auto">
       {requests?.map((r) => (
         <div key={r.id} className={`rounded-2xl bg-night-700 p-3 shadow-[0_10px_30px_-10px_rgba(0,0,0,0.9)] ring-1 animate-rise ${r.replace ? 'ring-sun/60' : 'ring-sky/40'}`}>
           {r.replace ? (
             <>
-              <p className="font-bold">{TEXT.en.wantsReplace(r.name)}</p>
-              <p className="text-sm text-mist">{TEXT.en.replaceHint(r.name)}</p>
-              <p className="font-bangla text-sm text-mist">{TEXT.bn.wantsReplace(r.name)}</p>
-              <p className="font-bangla text-sm text-mist">{TEXT.bn.replaceHint(r.name)}</p>
+              <p className={`font-bold ${font(lang)}`}>{TEXT[lang].wantsReplace(r.name)}</p>
+              <p className={`text-sm text-mist ${font(lang)}`}>{TEXT[lang].replaceHint(r.name)}</p>
             </>
           ) : (
             <>
-              <p className="font-bold">{TEXT.en.wantsBack(r.name)}</p>
-              <p className="font-bangla text-sm text-mist">{TEXT.bn.wantsBack(r.name)}</p>
+              <p className={`font-bold ${font(lang)}`}>{TEXT[lang].wantsBack(r.name)}</p>
             </>
           )}
           <div className="mt-2 flex gap-2">
             <Button tone="ghost" className="min-h-10 flex-1" onClick={() => answerRejoin(r.id, false)}>
-              {both(TEXT.en.deny, TEXT.bn.deny)}
+              {TEXT[lang].deny}
             </Button>
             <Button className="min-h-10 flex-1" onClick={() => answerRejoin(r.id, true)}>
-              {r.replace ? both(TEXT.en.replace, TEXT.bn.replace) : both(TEXT.en.letIn, TEXT.bn.letIn)}
+              {r.replace ? TEXT[lang].replace : TEXT[lang].letIn}
             </Button>
           </div>
         </div>
@@ -575,8 +572,7 @@ export function RoomNotices() {
       <OfflineNotice lang={lang} />
       {asking && (
         <div className="rounded-2xl bg-night-700 p-3 text-center shadow-[0_10px_30px_-10px_rgba(0,0,0,0.9)] ring-1 ring-sun/40">
-          <p className="font-bold">{TEXT.en.asking(asking)}</p>
-          <p className="font-bangla text-sm text-mist">{TEXT.bn.asking(asking)}</p>
+          <p className={`font-bold ${font(lang)}`}>{TEXT[lang].asking(asking)}</p>
         </div>
       )}
     </div>
