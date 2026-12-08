@@ -24,6 +24,92 @@ Who is in the game:
 
 Five to fifteen players join alongside a separate host Storyteller (seven or more for Bad Moon Rising and Sects & Violets). The host chooses characters from all three base scripts and deals private roles. The Storyteller's Grimoire tracks characters, alignment, life, night choices, notes, private information, nominations and votes. The Storyteller adjudicates character abilities, poisoning, registration, deaths and victory, then enters the results. The TV shows only the public town square.
 
+#### Trouble Brewing
+
+| Character | Team | Ability |
+|---|---|---|
+| Washerwoman | townsfolk | On night one, learn a Townsfolk and two possible players. |
+| Librarian | townsfolk | On night one, learn an Outsider and two possible players, or that none are in play. |
+| Investigator | townsfolk | On night one, learn a Minion and two possible players. |
+| Chef | townsfolk | On night one, learn how many adjacent evil pairs there are. |
+| Empath | townsfolk | Each night, learn how many of your nearest alive neighbors are evil. |
+| Fortune Teller | townsfolk | Each night, choose two players and learn whether one registers as a Demon. |
+| Undertaker | townsfolk | Each night after the first, learn who was executed today. |
+| Monk | townsfolk | Each night after the first, protect another player from the Demon. |
+| Ravenkeeper | townsfolk | If killed at night, choose a player and learn their character. |
+| Virgin | townsfolk | The first Townsfolk to nominate you may be executed immediately. |
+| Slayer | townsfolk | Once by day, name a player; if they are the Demon, they may die. |
+| Soldier | townsfolk | You are safe from the Demon. |
+| Mayor | townsfolk | With three alive and no execution, good may win; a night death may be redirected. |
+| Butler | outsider | Each night choose a master; tomorrow vote only when they vote. |
+| Drunk | outsider | You believe you are a Townsfolk but have no ability. |
+| Recluse | outsider | You may register as evil or as a Minion or Demon. |
+| Saint | outsider | If executed, your team loses. |
+| Poisoner | minion | Each night poison a player through the next day. |
+| Spy | minion | Each night see the Grimoire; you may register as good. |
+| Scarlet Woman | minion | If the Demon dies with at least five alive, you may become the Demon. |
+| Baron | minion | Add two Outsiders and remove two Townsfolk at setup. |
+| Imp | demon | Each night after the first kill a player; choosing yourself may pass the Demon to a Minion. |
+
+#### Bad Moon Rising
+
+| Character | Team | Ability |
+|---|---|---|
+| Grandmother | townsfolk | Know a good player and character; die if the Demon kills them. |
+| Sailor | townsfolk | Each night pick an alive player; one of you is drunk and you cannot die. |
+| Chambermaid | townsfolk | Each night pick two alive players; learn how many woke due to their ability. |
+| Exorcist | townsfolk | Each night after the first pick a player; a Demon picked cannot wake tonight. |
+| Innkeeper | townsfolk | Each night after the first protect two players; one is drunk. |
+| Gambler | townsfolk | Each night after the first guess a player and character; die if wrong. |
+| Gossip | townsfolk | Each day make a public claim; if true a player may die tonight. |
+| Courtier | townsfolk | Once at night name a character; it is drunk for three nights and days. |
+| Professor | townsfolk | Once at night after the first resurrect a dead Townsfolk. |
+| Minstrel | townsfolk | When a Minion is executed, others are drunk until tomorrow dusk. |
+| Tea Lady | townsfolk | If both alive neighbors are good, they cannot die. |
+| Pacifist | townsfolk | A good player executed may survive. |
+| Fool | townsfolk | The first time you would die, you survive. |
+| Goon | outsider | The first player targeting you each night is drunk; you take their alignment. |
+| Lunatic | outsider | You think you are the Demon; the real Demon knows your choices. |
+| Tinker | outsider | You may die at any time. |
+| Moonchild | outsider | When you learn you died, choose an alive player; if good, they die tonight. |
+| Godfather | minion | Know the Outsiders; if one died today, choose a player to kill tonight. |
+| Devil's Advocate | minion | Each night protect a living player from execution tomorrow. |
+| Assassin | minion | Once at night after the first kill a player despite protection. |
+| Mastermind | minion | When the Demon is executed, play one more day. |
+| Zombuul | demon | If nobody died today, kill tonight; your first death may look real. |
+| Pukka | demon | Poison a player each night; the previously poisoned player dies. |
+| Shabaloth | demon | Kill two players each night after the first; one may return. |
+| Po | demon | Kill one, or skip a night to kill three the next night. |
+
+#### Sects & Violets
+
+| Character | Team | Ability |
+|---|---|---|
+| Clockmaker | townsfolk | On night one learn the distance to the nearest Demon and Minion. |
+| Dreamer | townsfolk | Each night learn one good and one evil possible character for a player. |
+| Snake Charmer | townsfolk | Each night choose a player; if Demon, swap characters and alignments. |
+| Mathematician | townsfolk | Each night learn how many abilities malfunctioned due to another character. |
+| Flowergirl | townsfolk | Each night after the first learn if a Demon voted today. |
+| Town Crier | townsfolk | Each night after the first learn if a Minion nominated today. |
+| Oracle | townsfolk | Each night after the first learn how many dead players are evil. |
+| Savant | townsfolk | Each day hear two private statements, one true and one false. |
+| Seamstress | townsfolk | Once at night learn if two players share an alignment. |
+| Philosopher | townsfolk | Once at night gain a good character ability. |
+| Artist | townsfolk | Once by day ask the Storyteller one yes/no question. |
+| Juggler | townsfolk | On day one guess characters; learn how many were right tonight. |
+| Sage | townsfolk | If the Demon kills you, learn two possible Demon players. |
+| Mutant | outsider | If openly claiming Outsider, you may be executed. |
+| Sweetheart | outsider | When you die, one player is drunk for the rest of the game. |
+| Barber | outsider | After you die, the Demon may swap two players' characters. |
+| Klutz | outsider | On death name an alive player; if evil, good loses. |
+| Evil Twin | minion | You know a good twin; good cannot win while both live. |
+| Witch | minion | Each night curse a player; if they nominate tomorrow, they may die. |
+| Cerenovus | minion | Each night make a player claim a good character tomorrow. |
+| Pit-Hag | minion | Each night after the first change a player to an out-of-play character. |
+| Fang Gu | demon | Kill each night after the first; the first Outsider hit may become the Demon. |
+| Vigormortis | demon | Kill each night after the first; killed Minions retain abilities. |
+| No Dashii | demon | Kill each night after the first; nearest Townsfolk neighbors are poisoned. |
+| Vortox | demon | Kill each night after the first; Townsfolk info is false. |
 
 ### Mafia / Werewolf
 
