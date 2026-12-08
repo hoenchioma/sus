@@ -112,7 +112,7 @@ export function ClocktowerPlay({ code }: { code: string }) {
         <h2 className="text-xl font-black">Night {view.night}</h2>
         {storyteller ? <>
           <p>Wake {view.wake !== null && view.queue?.[view.wake] ?
-            script.roles.find((r) => r.id === view.queue?.[view.wake])?.name : 'No one else'}</p>
+            script.roles.find((r) => r.id === view.queue?.[view.wake ?? 0])?.name : 'No one else'}</p>
           {view.wake !== null && view.queue?.[view.wake] && <Button onClick={() => admin({ kind: 'nextWake' })}>Next wake</Button>}
           <Button tone="ghost" onClick={() => admin({ kind: 'dawn' })}>Announce dawn</Button>
           <p className="mt-3 text-sm text-mist">Review players' choices in the Grimoire. Give information privately and
