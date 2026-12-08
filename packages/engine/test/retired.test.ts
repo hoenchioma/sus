@@ -75,9 +75,9 @@ describe('rooms of a retired game (the murder mystery)', () => {
     // Nothing of the story is left on the room.
     for (const key of ['casting', 'deliveries', 'accusations', 'reports', 'dropped', 'act', 'revealStep']) expect(room).not.toHaveProperty(key);
     expect(room.cue).toBeNull();
-    // Every seat carried over, every seat left behind (by its token: its old screen may still be open), and a few TVs
-    // are told to reload once.
-    expect(reload).toEqual(['host', 'ana', 'ben', 'cy', 'fay', 'gus', reloadToken('t-dee'), reloadToken('t-eve'), RELOAD_TV, RELOAD_TV, RELOAD_TV]);
+    // Every seat carried over, every seat left behind (by its token: its old screen may still be open), and the TV are
+    // told to reload once.
+    expect(reload).toEqual(['host', 'ana', 'ben', 'cy', 'fay', 'gus', reloadToken('t-dee'), reloadToken('t-eve'), RELOAD_TV]);
   });
 
   it('plays on as Mafia: views, bans and a new game work', () => {
@@ -96,7 +96,7 @@ describe('rooms of a retired game (the murder mystery)', () => {
     expect(room.test).toBe(true);
     expect(room.hostId).toBe('host');
     // A TV that wasn't saved as connected may still be showing the old screen.
-    expect(reload.filter((s) => s === RELOAD_TV)).toHaveLength(3);
+    expect(reload.filter((s) => s === RELOAD_TV)).toHaveLength(1);
   });
 
   it("doesn't ask a dummy's screen to reload", () => {
@@ -112,6 +112,6 @@ describe('rooms of a retired game (the murder mystery)', () => {
     expect(room.phase).toBe('lobby');
     expect(room.members).toEqual([]);
     expect(room.hostId).toBeNull();
-    expect(reload).toEqual([RELOAD_TV, RELOAD_TV, RELOAD_TV]);
+    expect(reload).toEqual([RELOAD_TV]);
   });
 });

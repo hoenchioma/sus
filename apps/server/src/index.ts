@@ -250,8 +250,9 @@ export class RoomObject extends DurableObject<Env> {
   private reloadOnce(screen: string | null): boolean {
     const room = this.room as (AnyRoom & RetiredScreens) | null;
     if (!room?.reloadScreens || !screen || !room.reloadScreens.includes(screen)) return false;
-    // Once the room has moved on to a game, an old screen has had its chance: nobody is bounced mid-game.
-    if (room.phase !== 'lobby') {
+    // After a whole game has been played, any old screen has long been replaced: the list is done with. Until then a
+    // listed screen reloads even mid-game (an old screen can't show the game; a new one comes straight back to its seat).
+    if (room.phase === 'over') {
       delete room.reloadScreens;
       return false;
     }
