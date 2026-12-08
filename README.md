@@ -187,6 +187,7 @@ For Mode 2 with hot reload, run `npm run dev:server` and `npm run dev` side by s
 
 - Every push runs the typecheck.
 - Pull requests run the engine tests and the simulated games. Run one on its own with `node e2e/run.mjs polashi`. If the simulated game fails, the phone screenshots are uploaded as an artifact.
+- Claude reviews every pull request (`.github/workflows/claude-review.yml`): inline comments plus a summary, when it opens and on each push. The owner and collaborators can ask it more by writing `@claude` in a PR comment. Pull requests from forks aren't reviewed. It needs the Claude GitHub App on the repo and a `CLAUDE_CODE_OAUTH_TOKEN` repository secret (from `claude setup-token`).
 
 ### Deploying (Mode 2)
 
