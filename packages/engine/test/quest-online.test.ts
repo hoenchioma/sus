@@ -199,6 +199,15 @@ describe('fuzz: quest rooms', () => {
         }
       }
       if (r.phase === 'game' && random() < 0.02) applyQuest(r, r.hostId!, { type: 'admin', action: { kind: 'skip' } }, env());
+      // A game given up at any moment can be recorded as it stands: once a team has been voted on, with no winner.
+      if (r.phase === 'game' && loops % 3 === 0) {
+        const unfinished = mafia.questRoomRecord(r, { endedAt: env().now }, { unfinished: true });
+        if (!r.steps.some((st) => st.kind === 'vote')) expect(unfinished).toBeNull();
+        else {
+          expect(unfinished).toMatchObject({ winner: 'none', endReason: 'unfinished', rounds: questRoomState(r)!.results.length });
+          expectAnonymous(unfinished!, members);
+        }
+      }
     }
     // The end of every real game: all phones close and nobody comes back for a long time.
     for (const m of members) setQuestConnected(r, m.id, false, env().now);

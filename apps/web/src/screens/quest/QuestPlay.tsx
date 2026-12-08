@@ -141,7 +141,7 @@ function Header({ view, text, send, speaker }: { view: View; text: QuestText; se
         <div className="text-lg font-black">{title}</div>
         <div className="text-xs font-bold text-mist">
           {you.name}
-          {you.isHost && ' · host'} · {view.code}
+          {you.isHost && ` · ${text.t.host.toLowerCase()}`} · {view.code}
         </div>
       </div>
       <LangToggle text={text} skin={view.settings.skin} />

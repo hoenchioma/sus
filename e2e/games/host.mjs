@@ -24,7 +24,8 @@ export async function play(_browser, base) {
         }
       };
       p.socket.onerror = () => reject(new Error(`${name}'s socket failed`));
-      p.socket.onopen = () => !token && p.socket.send(JSON.stringify({ type: 'join', name }));
+      // A test phone, like every e2e phone, so nothing played here counts as a real game in the stats.
+      p.socket.onopen = () => !token && p.socket.send(JSON.stringify({ type: 'join', name, test: true }));
       timers.push(setInterval(() => !p.quiet && p.socket.readyState === 1 && p.socket.send(JSON.stringify({ type: 'ping' })), 10_000));
     });
   const hostOf = (p) => p.view?.players.find((x) => x.isHost)?.name ?? null;

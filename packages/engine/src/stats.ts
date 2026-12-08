@@ -14,8 +14,11 @@ import { QUEST_ROLES, sideOf } from './quest/roles';
 import { QUEST_RULE_DEFS } from './quest/rules';
 import { MAX_QUEST_PLAYERS, MIN_QUEST_PLAYERS, QUEST_SIDES } from './quest/tables';
 
-/** Bump when the shape of `settings`, `timeline` or the per-seat `stats` changes. */
-export const RECORD_VERSION = 1;
+/**
+ * Bump when the shape of `settings`, `timeline` or the per-seat `stats` changes.
+ * 2: unfinished games (`endReason` 'unfinished', `winner` 'none'), whose timeline also has `stoppedAt`.
+ */
+export const RECORD_VERSION = 2;
 
 export interface SeatRecord {
   seat: number;
@@ -44,8 +47,12 @@ export interface GameRecord {
   startedAt: number | null;
   endedAt: number;
   players: number;
-  /** `none` when the host stopped the game early. */
+  /** `none` when the host stopped the game early, or it was never finished. */
   winner: string;
+  /**
+   * How it ended, e.g. `win` or `host`. `unfinished`: a phone game given up mid-game (the room went back to the lobby
+   * or expired); the record holds the game so far, and nobody won.
+   */
   endReason: string;
   /** Mafia: nights played. Quest: chapters played. */
   rounds: number;
@@ -70,12 +77,30 @@ const add = (stats: Record<string, number>, key: string, by = 1) => {
 
 /* ---------- Mafia ---------- */
 
+/**
+ * Where an unfinished Mafia game stopped: the room's phase, its number and its stage (e.g. a night's `awake`, a day's
+ * `vote` or `runoff`). Only resolved phases are in the timeline's steps, so a night or day in progress is described
+ * here alone: the night choices, kill votes and predictions made in it so far aren't recorded (they only count once
+ * the night resolves), nor are the votes of a day vote still open (ballots are kept per closed vote, so a runoff in
+ * progress keeps the first round's). A day at stage `result` is complete: it is the last step. `adjust`: players taken
+ * out during the phase (by seat, `false`), who would die as it ends and so aren't among the deaths.
+ */
+interface MafiaStop {
+  phase: 'night' | 'day';
+  round: number;
+  stage: string | null;
+  adjust: Record<PlayerId, boolean>;
+}
+
 interface MafiaInput {
   source: GameRecord['source'];
   setup: Setup;
   steps: Step[];
-  winner: Winner;
+  /** Null for an unfinished game. */
+  winner: Winner | null;
   endedByHost: boolean;
+  /** Set for an unfinished game: where it stopped. */
+  stopped?: MafiaStop;
   ballots: Ballot[];
   killVotes: { night: number; by: PlayerId; target: PlayerId | null }[];
   predictions: Prediction[];
@@ -94,9 +119,10 @@ function mafiaRecord(meta: Meta, input: MafiaInput): GameRecord {
   const teamOfSeat = (id: PlayerId) => teamOf(setup.roles[id]!);
 
   const won = (id: PlayerId) => {
-    if (input.endedByHost) return false;
     const role = setup.roles[id]!;
+    // A Jester voted out has won, whatever happens to the game after (it can go on, be ended or be given up).
     if (role === 'jester') return final.jesterWon;
+    if (input.endedByHost || !input.winner) return false;
     if (role === 'serialKiller') return input.winner === 'serialKiller';
     return input.winner === teamOfSeat(id);
   };
@@ -166,6 +192,16 @@ function mafiaRecord(meta: Meta, input: MafiaInput): GameRecord {
     ballots: input.ballots.map((b) => ({ day: b.day, runoff: b.runoff, voter: s(b.voter), target: s(b.target), ghost: b.ghost })),
     killVotes: input.killVotes.map((k) => ({ night: k.night, by: s(k.by), target: s(k.target) })),
     predictions: input.predictions.map((p) => ({ night: p.night, by: s(p.by), kind: p.kind, role: p.role, target: s(p.target) })),
+    ...(input.stopped
+      ? {
+          stoppedAt: {
+            phase: input.stopped.phase,
+            round: input.stopped.round,
+            stage: input.stopped.stage,
+            adjust: Object.fromEntries(Object.entries(input.stopped.adjust).map(([id, alive]) => [s(id), alive])),
+          },
+        }
+      : {}),
   };
 
   const counts = roleCounts(setup);
@@ -174,8 +210,8 @@ function mafiaRecord(meta: Meta, input: MafiaInput): GameRecord {
     family: 'mafia',
     source: input.source,
     players: setup.players.length,
-    winner: input.endedByHost ? 'none' : input.winner,
-    endReason: input.endedByHost ? 'host' : final.jesterWon && input.winner === 'jester' ? 'jester' : 'win',
+    winner: input.endedByHost || !input.winner ? 'none' : input.winner,
+    endReason: input.stopped ? 'unfinished' : input.endedByHost ? 'host' : final.jesterWon && input.winner === 'jester' ? 'jester' : 'win',
     rounds: steps.filter((st) => st.kind === 'night').length,
     balance: balance(counts, setup.rules).score,
     settings: { roles: counts, rules, ...input.settings },
@@ -201,18 +237,42 @@ function mafiaRecord(meta: Meta, input: MafiaInput): GameRecord {
   };
 }
 
-/** A finished phone game of Mafia/Werewolf, or null if the room isn't over. */
-export function mafiaRoomRecord(room: Room, meta: Omit<Meta, 'skin' | 'test' | 'startedAt' | 'id'>): GameRecord | null {
-  if (room.phase !== 'over' || !room.setup || !room.winner) return null;
+/** Options for a room's record. */
+export interface RoomRecordOptions {
+  /**
+   * The game is being given up before its end (the room goes back to the lobby or expires): record it so far, marked
+   * unfinished. Only once it has played a round (Mafia: a night; Polashi/Avalon: a team vote); a room that is over
+   * gets its normal record.
+   */
+  unfinished?: boolean;
+}
+
+/** Whether a Mafia game in progress has played enough to be worth recording unfinished: at least its first night. */
+const mafiaPlayedARound = (room: Room) => (room.phase === 'night' || room.phase === 'day') && room.steps.length > 0;
+
+/**
+ * A finished phone game of Mafia/Werewolf, or null if the room isn't over. With `unfinished`, a game in progress is
+ * recorded so far (see `MafiaStop`), or null if it hasn't finished a night yet.
+ */
+export function mafiaRoomRecord(room: Room, meta: Omit<Meta, 'skin' | 'test' | 'startedAt' | 'id'>, options: RoomRecordOptions = {}): GameRecord | null {
+  if (!room.setup) return null;
+  const over = room.phase === 'over' && !!room.winner;
+  if (!over && !(options.unfinished && mafiaPlayedARound(room))) return null;
   const { nightStyle, discussionSeconds, sleepSeconds, preset } = room.settings;
+  const phase = phaseOf(room.steps.length);
   return mafiaRecord(
     { ...meta, id: room.gameId ?? `${room.code}-${room.createdAt}`, skin: room.settings.skin, test: room.members.some((m) => m.test), startedAt: room.startedAt ?? null },
     {
       source: 'phones',
       setup: room.setup,
       steps: room.steps,
-      winner: room.winner,
-      endedByHost: room.endedByHost,
+      winner: over ? room.winner : null,
+      endedByHost: over && room.endedByHost,
+      stopped: over
+        ? undefined
+        : room.phase === 'night'
+          ? { phase: 'night', round: room.night?.number ?? phase.number, stage: room.night?.stage ?? null, adjust: room.pendingAdjust ?? {} }
+          : { phase: 'day', round: room.day?.number ?? phase.number, stage: room.day?.stage ?? null, adjust: room.pendingAdjust ?? {} },
       ballots: room.ballots ?? [],
       killVotes: room.killVotes ?? [],
       predictions: room.predictions,
@@ -248,6 +308,8 @@ interface QuestInput {
   setup: QuestSetup;
   steps: QuestStep[];
   endedByHost: boolean;
+  /** Record a game in progress so far, marked unfinished. */
+  unfinished?: boolean;
   settings: Record<string, unknown>;
   hostId: PlayerId | null;
   devices: Record<PlayerId, string | undefined>;
@@ -257,7 +319,8 @@ function questRecord(meta: Meta, input: QuestInput): GameRecord | null {
   const { setup, steps } = input;
   const replayed = replayQuest(setup, steps);
   const final = replayed.states.at(-1)!;
-  if (final.phase !== 'over' && !input.endedByHost) return null;
+  const stopped = final.phase !== 'over' && !input.endedByHost;
+  if (stopped && !input.unfinished) return null;
   const seat = new Map(setup.players.map((p, i) => [p.id, i]));
   const s = (id: PlayerId) => seat.get(id) ?? null;
   const evil = (id: PlayerId) => sideOf(setup.roles[id]!) === 'evil';
@@ -303,6 +366,19 @@ function questRecord(meta: Meta, input: QuestInput): GameRecord | null {
     results: final.results.map((r) => ({ chapter: r.chapter, team: r.team.map(s), betrayals: r.betrayals, winner: r.winner })),
     spyChecks: final.spyChecks.map((c) => ({ spy: s(c.spy), target: s(c.target), side: c.side, afterChapter: c.afterChapter })),
     guess: final.guess ? s(final.guess) : null,
+    // An unfinished game: what it was waiting for. Votes and cards cast in a vote or chapter not yet complete aren't
+    // recorded (they are secret until everyone has cast theirs); `team` is the team proposed for it, if any.
+    ...(stopped
+      ? {
+          stoppedAt: {
+            phase: final.phase,
+            chapter: final.chapter,
+            rejections: final.rejections,
+            commander: s(final.commander),
+            team: final.team ? final.team.map(s) : null,
+          },
+        }
+      : {}),
   };
 
   const winner = input.endedByHost || final.phase !== 'over' ? null : final.winner;
@@ -312,7 +388,7 @@ function questRecord(meta: Meta, input: QuestInput): GameRecord | null {
     source: input.source,
     players: setup.players.length,
     winner: winner ?? 'none',
-    endReason: winner ? final.reason ?? 'chapters' : 'host',
+    endReason: winner ? final.reason ?? 'chapters' : stopped ? 'unfinished' : 'host',
     rounds: final.results.length,
     balance: questBalance(setup.rules, setup.players.length).score,
     settings: { rules: questRulesOf(setup), firstCommander: setup.firstCommander, ...input.settings },
@@ -335,16 +411,22 @@ function questRecord(meta: Meta, input: QuestInput): GameRecord | null {
   };
 }
 
-/** A finished phone game of Polashi/Avalon, or null if the room isn't over. */
-export function questRoomRecord(room: QuestRoom, meta: Omit<Meta, 'skin' | 'test' | 'startedAt' | 'id'>): GameRecord | null {
-  if (room.phase !== 'over' || !room.setup) return null;
+/**
+ * A finished phone game of Polashi/Avalon, or null if the room isn't over. With `unfinished`, a game in progress is
+ * recorded so far, or null if no team has been voted on yet.
+ */
+export function questRoomRecord(room: QuestRoom, meta: Omit<Meta, 'skin' | 'test' | 'startedAt' | 'id'>, options: RoomRecordOptions = {}): GameRecord | null {
+  if (!room.setup) return null;
+  const over = room.phase === 'over';
+  if (!over && !(options.unfinished && room.phase === 'game' && room.steps.some((st) => st.kind === 'vote'))) return null;
   return questRecord(
     { ...meta, id: room.gameId ?? `${room.code}-${room.createdAt}`, skin: room.settings.skin, test: room.members.some((m) => m.test), startedAt: room.startedAt ?? null },
     {
       source: 'phones',
       setup: room.setup,
       steps: room.steps,
-      endedByHost: room.endedByHost,
+      endedByHost: over && room.endedByHost,
+      unfinished: !over,
       settings: { preset: room.settings.preset, discussionSeconds: room.settings.discussionSeconds },
       hostId: room.hostId,
       devices: Object.fromEntries(room.members.map((m) => [m.id, m.device])),

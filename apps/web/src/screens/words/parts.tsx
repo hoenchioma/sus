@@ -47,7 +47,7 @@ export function WordsArt({ className = '', big = false }: { className?: string; 
   const card = big ? 'h-[11vw] w-[8vw] text-[1.6vw] rounded-[1.2vw]' : 'h-28 w-20 text-sm rounded-2xl';
   return (
     <div aria-hidden className={`relative flex items-end justify-center -space-x-3 ${className}`}>
-      <div className={`${card} grid -rotate-12 translate-y-2 place-items-center bg-gradient-to-b from-night-600 to-night-800 font-black ring-1 ring-white/10 animate-float [animation-delay:-2s]`}>
+      <div data-word className={`${card} grid -rotate-12 translate-y-2 place-items-center bg-gradient-to-b from-night-600 to-night-800 font-bangla font-black ring-1 ring-white/10 animate-float [animation-delay:-2s]`}>
         আম
       </div>
       <div className={`${card} relative z-10 grid place-items-center bg-gradient-to-b from-sun/90 to-[#e09a2c] font-black text-night-950 shadow-[0_12px_30px_-10px_rgba(255,200,87,0.7)] animate-float`}>
@@ -60,23 +60,8 @@ export function WordsArt({ className = '', big = false }: { className?: string; 
   );
 }
 
-/** The phone's interface language, shared with Polashi and the other word game. */
-export function LangToggle({ text }: { text: Pick<WordsText, 'lang' | 'setLang'> }) {
-  return (
-    <div className="flex gap-1 rounded-full bg-night-800 p-1">
-      {(['bn', 'en'] as const).map((l) => (
-        <button
-          key={l}
-          onClick={() => text.setLang(l)}
-          aria-pressed={text.lang === l}
-          className={`rounded-full px-3 py-1 text-sm font-extrabold ${text.lang === l ? 'bg-sky text-night-950' : 'text-mist'}`}
-        >
-          {l === 'bn' ? 'বাং' : 'EN'}
-        </button>
-      ))}
-    </div>
-  );
-}
+/** Bengali script needs the Bangla font; pick it from the text itself, since a Bangla room can show English words. */
+export const scriptClass = (text: string) => (/[\u0980-\u09FF]/.test(text) ? 'font-bangla' : '');
 
 /** Players by score, highest first, with this round's points beside them. */
 export function Scoreboard({

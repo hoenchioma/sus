@@ -1,35 +1,38 @@
-// Three rounds of the hidden-word game on bot-driven phones plus a TV. Phone 1 plays in Bangla, phone 3 reloads
-// mid-round, and a sixth phone joins between rounds. Checks that exactly one phone is the impostor each round,
-// that every phone and the TV show the same grid of words, that holding the grid lights up the word on every phone
-// but the impostor's, that the TV never singles out the word before the result, and that the final scores follow
-// the scoring rules. Clue turns aren't tracked: the host ends the clues once every phone's grid has been checked,
+// Three rounds of the hidden-word game on bot-driven phones plus a TV, with the words in Bangla. Phone 1 has Polashi's
+// language set to Bangla; every phone and the TV must still show their interface in English, with only the words (the
+// cards, the grid, the topics) in Bangla. Phone 3 reloads mid-round, and a sixth phone joins between rounds. Checks
+// that exactly one phone is the impostor each round, that every phone and the TV show the same grid of words, that
+// holding the grid lights up the word on every phone but the impostor's, that the TV never singles out the word before
+// the result, and that the final scores follow the scoring rules. Clue turns aren't tracked: the host ends the clues once every phone's grid has been checked,
 // and nobody else gets that button. A caught impostor guesses by tapping a word on the grid.
-import { phone, saveScreens, sleep, tap, visible } from '../lib.mjs';
+import { banglaOutsideWords, phone, saveScreens, sleep, tap, visible } from '../lib.mjs';
 
 const NAMES = ['John Doe', 'Jane Alexandra Doe', 'Richard Roe', 'John Q. Public', 'জন ডো', 'Mary Major-Minor'];
 const ROUNDS = 3;
-const TOPICS = ['Fruit', 'Jobs'];
+// Fruit and Jobs, by their Bangla names: every word in them has Bangla, so the rounds are dealt in Bangla.
+const TOPICS = ['ফল', 'পেশা'];
+const BANGLA = /^[\u0980-\u09FF\s]+$/;
 
 const re = {
-  hold: /Hold to see your word|আপনার শব্দ দেখতে চেপে ধরুন/,
-  gotIt: /^(Got it|বুঝেছি)$/,
+  hold: /Hold to see your word/,
+  gotIt: /^Got it$/,
   // The impostor's card shows one word, in the room's word language, like everyone else's card.
-  impostor: /^(Impostor|ছদ্মবেশী)$/,
-  cluesDone: /^Clues done → (vote|discussion)$|^সূত্র শেষ → (ভোট|আলোচনা)$/,
-  hostMovesOn: /The host moves on when everyone has spoken|সবার বলা হলে হোস্ট এগিয়ে নেবেন/,
-  goRound: /Go round (twice |\d+ times )?in this order|এই ক্রমে/,
-  vote: /Who is the impostor\?|ছদ্মবেশী কে\?/,
-  guess: /Tap the secret word on the grid to escape|পালাতে ছক থেকে গোপন শব্দটা বেছে নিন/,
-  holdGrid: /Hold the grid to see your word|নিজের শব্দ দেখতে ছকটা চেপে ধরুন/,
-  startVote: /Start the vote now|এখনই ভোট শুরু/,
+  impostor: /^ছদ্মবেশী$/,
+  cluesDone: /^Clues done → (vote|discussion)$/,
+  hostMovesOn: /The host moves on when everyone has spoken/,
+  goRound: /Go round (twice |\d+ times )?in this order/,
+  vote: /Who is the impostor\?/,
+  guess: /Tap the secret word on the grid to escape/,
+  holdGrid: /Hold the grid to see your word/,
+  startVote: /Start the vote now/,
 };
 
 async function join(browser, base, code, errors, i) {
   const p = await phone(browser, errors, i === 1 ? 'bn' : 'en');
   p.name = NAMES[i];
   await p.page.goto(`${base}/play/${code}`);
-  await p.page.getByPlaceholder(/Your name|আপনার নাম/).fill(p.name);
-  await p.page.getByRole('button', { name: /^(Join|যোগ দিন)$/ }).click();
+  await p.page.getByPlaceholder('Your name').fill(p.name);
+  await p.page.getByRole('button', { name: 'Join', exact: true }).click();
   await p.page.getByText(`· ${code}`).first().waitFor();
   return p;
 }
@@ -48,7 +51,21 @@ export async function play(browser, base, artifacts) {
   tv.on('pageerror', (e) => errors.push(`tv: ${e.message}`));
   await tv.goto(`${base}/tv/${code}`);
 
+  /** Every phone and the TV show their interface in English, whatever the words' language. */
+  let englishChecks = 0;
+  const checkEnglish = async (where) => {
+    for (const [who, page] of [...players.map((p) => [p.name, p.page]), ['the TV', tv]]) {
+      const bangla = await banglaOutsideWords(page, NAMES);
+      if (bangla) throw new Error(`${who} shows Bangla outside the words ${where}: ${bangla}`);
+    }
+    englishChecks += 1;
+  };
+
+  await host.getByRole('button', { name: 'বাংলা', exact: true }).click();
+  // The topics are part of the words: the host picks them by their Bangla names.
   for (const topic of TOPICS) await host.getByRole('button', { name: topic, exact: true }).click();
+  await tv.getByText('Players · 5').waitFor();
+  await checkEnglish('in the lobby');
   await host.getByRole('button', { name: '30s', exact: true }).click();
   await host.getByRole('button', { name: 'Start', exact: true }).click();
 
@@ -129,7 +146,12 @@ export async function play(browser, base, artifacts) {
       // The clues are said out loud; the host moves on once everyone has had a go (here: once every grid is checked).
       if ([...seen.keys()].some((n) => !gridChecked.has(n))) return false;
       if (!(await visible(page.getByText(re.goRound)))) throw new Error('the clues screen has no "go round" line');
-      if (!(await visible(players[2].page.getByText(re.hostMovesOn)))) throw new Error(`${players[2].name} doesn't see that the host moves on`);
+      // Another phone's screen can be a moment behind the host's (its view arrives a little later): wait for it.
+      const movesOn = await players[2].page.getByText(re.hostMovesOn).first().waitFor({ timeout: 5000 }).then(() => true, () => false);
+      if (!movesOn) {
+        const screen = (await players[2].page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300);
+        throw new Error(`${players[2].name} doesn't see that the host moves on; their screen: ${screen}`);
+      }
       const tapped = await tap(cluesDone);
       if (tapped) cluesEnded += 1;
       return tapped;
@@ -177,6 +199,8 @@ export async function play(browser, base, artifacts) {
     if (impostors[0] !== impostorName) throw new Error(`round ${roundNo}: result names ${impostorName}, but ${impostors[0]} was told`);
     const words = new Set([...seen].filter(([, s]) => !s.impostor).map(([, s]) => s.word));
     if (words.size !== 1 || !words.has(word)) throw new Error(`round ${roundNo}: phones saw ${[...words].join('/')}, result says ${word}`);
+    if (!BANGLA.test(word)) throw new Error(`round ${roundNo}: the word ${word} is not in Bangla`);
+    if (gridWords && !gridWords.every((w) => BANGLA.test(w))) throw new Error(`round ${roundNo}: the grid is not all in Bangla: ${gridWords.join(', ')}`);
     const topics = new Set([...seen].map(([, s]) => s.topic));
     if (topics.size !== 1 || !TOPICS.includes([...topics][0])) throw new Error(`round ${roundNo}: topics ${[...topics].join('/')}`);
     rounds.push({ impostor: impostorName, players: [...seen.keys()], headline });
@@ -207,7 +231,8 @@ export async function play(browser, base, artifacts) {
             };
           })
           .catch(() => ({ shown: '', grid: '', cells: [], lit: 0, result: false }));
-      const count = (text) => (text.match(new RegExp(`(^|\\W)${secret.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|\\W)`, 'g')) ?? []).length;
+      // Whole words only, in any script: Bengali letters and vowel signs are part of a word.
+      const count = (text) => (text.match(new RegExp(`(^|[^\\p{L}\\p{M}\\p{N}])${secret.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[^\\p{L}\\p{M}\\p{N}])`, 'gu')) ?? []).length;
       const problem = ({ shown, grid, cells, lit, result }) => {
         // The label is in capitals on screen ("THE WORD"), and innerText follows the CSS.
         if (result || /the word/i.test(shown)) return null;
@@ -225,6 +250,9 @@ export async function play(browser, base, artifacts) {
         if (again && gridWords === round) throw new Error(again);
       }
     }
+
+    // Once a round, during the clues (the lobby was the first check).
+    if (englishChecks <= rounds.length + 1 && (await visible(players[2].page.getByText(re.hostMovesOn)))) await checkEnglish(`in round ${rounds.length + 1}`);
 
     if (!reloaded && (await visible(players[3].page.getByText(re.hostMovesOn)))) {
       // Simulate a phone locking: reopen the page and expect the saved token to rejoin it.
@@ -272,6 +300,9 @@ export async function play(browser, base, artifacts) {
       if (!skippedTimer) throw new Error('the host never cut a discussion short');
       if (cluesEnded < ROUNDS) throw new Error(`the host ended the clues ${cluesEnded} times in ${ROUNDS} rounds`);
       if (gridChecks < ROUNDS * 5) throw new Error(`only ${gridChecks} grids were checked`);
+      if (englishChecks < ROUNDS + 1) throw new Error(`the English interface was checked ${englishChecks} times`);
+      const finalBangla = (await banglaOutsideWords(players[2].page, NAMES)) ?? (await banglaOutsideWords(tv, NAMES));
+      if (finalBangla) throw new Error(`the final scores show Bangla: ${finalBangla}`);
       if (rounds.length !== ROUNDS) throw new Error(`played ${rounds.length} rounds`);
       if (!rounds.slice(1).every((r) => r.players.includes(NAMES[5]))) throw new Error('the late joiner was not dealt in');
 
@@ -289,7 +320,7 @@ export async function play(browser, base, artifacts) {
         if (expected[name] !== score) throw new Error(`${name} has ${score} points, expected ${expected[name]}`);
       }
       if (errors.length) throw new Error(`page errors: ${errors.slice(0, 3).join(' | ')}`);
-      return `${ROUNDS} rounds; ${rounds.map((r) => r.headline).join(' / ')}; ${gridChecks} grids held, ${gridGuesses} grid guesses`;
+      return `${ROUNDS} rounds of Bangla words, English on every screen (${englishChecks} checks); ${rounds.map((r) => r.headline).join(' / ')}; ${gridChecks} grids held, ${gridGuesses} grid guesses`;
     }
     if (!acted) await sleep(400);
   }

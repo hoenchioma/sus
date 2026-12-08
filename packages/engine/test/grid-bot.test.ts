@@ -119,7 +119,7 @@ describe('grid bot', () => {
         finishStep(probe, probe.bots);
         expect(probe.run(probe.host, { type: 'start' })).toBeNull();
         const targets = gridBot.targets(probe.r);
-        expect(targets.map((t) => t.label)).toEqual(['Next turn · পরের পালা', 'End of the board · ছকের শেষ']);
+        expect(targets.map((t) => t.label)).toEqual(['Next turn', 'End of the board']);
         for (const t of targets) {
           // A fresh room in the same state for each target.
           const g = testRoom(4, mode, seed);
