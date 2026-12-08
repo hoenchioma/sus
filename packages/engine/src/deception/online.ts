@@ -34,8 +34,6 @@ export type DeceptionCommand =
   | { type: 'reversal'; player: Id }
   | { type: 'admin'; action: { kind: 'kick' | 'ban' | 'unban' | 'transferHost'; player: Id } | { kind: 'end' | 'lobby' } };
 
-const here = (m: Member) => !m.absent;
-const inGame = (room: DeceptionRoom) => room.members.filter(here);
 const player = (room: DeceptionRoom, id: Id) => room.members.find((m) => m.id === id);
 const murderer = (room: DeceptionRoom) => Object.keys(room.roles).find((id) => room.roles[id] === 'murderer');
 const scientist = (room: DeceptionRoom) => Object.keys(room.roles).find((id) => room.roles[id] === 'scientist');
@@ -205,12 +203,13 @@ export function applyDeception(room: DeceptionRoom, id: Id, raw: DeceptionComman
             finish(room, 'murderer');
             return null;
           }
-          if (!Number.isInteger(raw.discard) || raw.discard < 2 || raw.discard >= 6)
+          const discard = raw.discard;
+          if (discard === undefined || !Number.isInteger(discard) || discard < 2 || discard >= 6)
             return 'Choose an orange tile to replace';
           // This branch must not advance the speaker until a valid replacement is supplied.
           const replacement = room.deck.shift();
           if (!replacement) return 'No scene tiles remain';
-          room.tiles[raw.discard] = { tile: replacement, bullet: null };
+          room.tiles[discard] = { tile: replacement, bullet: null };
           room.nextSpeaker = next;
           room.round++;
           room.phase = 'evidence';
@@ -271,6 +270,7 @@ export function applyDeception(room: DeceptionRoom, id: Id, raw: DeceptionComman
         reset(room);
         return null;
       }
+      if (!('player' in a)) return 'Unknown action';
       const target = player(room, a.player);
       if (a.kind === 'unban') return unban(room, a.player) ? null : 'Not banned';
       if (!target || target.id === id) return 'Pick another player';
