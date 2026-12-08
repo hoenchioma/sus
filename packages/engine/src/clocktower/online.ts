@@ -18,6 +18,7 @@ export interface ClocktowerRoom extends RoomPeople {
   outsiderAdjustment: number;
   seats: Record<Id, Seat>;
   bluffs: string[];
+  lunaticInfo: Record<Id, { evilTeam: Id[]; bluffs: string[] }>;
   night: number;
   day: number;
   wake: number;
@@ -87,7 +88,7 @@ function suggested(room: ClocktowerRoom) {
 export function createClocktowerRoom(code: string, now: number): ClocktowerRoom {
   return {
     kind: 'clocktower', code, createdAt: now, members: [], hostId: null, hostLostAt: null, tvConnected: false,
-    phase: 'lobby', script: 'troubleBrewing', selected: [], outsiderAdjustment: 0, seats: {}, bluffs: [], night: 0,
+    phase: 'lobby', script: 'troubleBrewing', selected: [], outsiderAdjustment: 0, seats: {}, bluffs: [], lunaticInfo: {}, night: 0,
     day: 0, wake: 0, queue: [], choices: {}, messages: {}, nomination: null, nominated: [], nominators: [],
     ballots: [], marked: null, high: 0, winner: null, cue: null,
   };
@@ -152,7 +153,7 @@ function nominate(room: ClocktowerRoom, by: Id, target: Id): string | null {
   return null;
 }
 function reset(room: ClocktowerRoom) {
-  room.phase = 'lobby'; room.seats = {}; room.bluffs = []; room.night = 0; room.day = 0; room.queue = [];
+  room.phase = 'lobby'; room.seats = {}; room.bluffs = []; room.lunaticInfo = {}; room.night = 0; room.day = 0; room.queue = [];
   room.choices = {}; room.messages = {}; room.nomination = null; room.ballots = [];
   room.marked = null; room.high = 0; room.winner = null;
   room.members = peopleOf(room).members;
@@ -211,6 +212,14 @@ export function applyClocktower(room: ClocktowerRoom, id: Id, raw: ClocktowerCom
       room.bluffs = shuffle(SCRIPTS[room.script].roles.filter((r) =>
         (r.type === 'townsfolk' || r.type === 'outsider') && !room.selected.includes(r.id)).map((r) => r.id),
       env.random).slice(0, 3);
+      room.lunaticInfo = Object.fromEntries(Object.entries(room.seats).filter(([, seat]) => seat.role === 'lunatic')
+        .map(([id]) => [id, {
+          evilTeam: shuffle(members.filter((m) => m.id !== id && room.seats[m.id]?.team === 'good')
+            .map((m) => m.id), env.random).slice(0, base.minion),
+          bluffs: shuffle(SCRIPTS[room.script].roles.filter((r) =>
+            (r.type === 'townsfolk' || r.type === 'outsider') && !room.selected.includes(r.id))
+            .map((r) => r.id), env.random).slice(0, 3),
+        }]));
       room.day = 0; room.night = 0; room.nominated = []; room.nominators = [];
       room.ballots = []; room.marked = null; room.high = 0; room.winner = null;
       startNight(room);
@@ -368,18 +377,22 @@ export function viewClocktower(room: ClocktowerRoom, viewer: Id | 'tv') {
       absent: m.absent, out: m.out, isHost: m.id === room.hostId })),
     you: me ? { id: me.id, name: me.name, isHost: storyteller, out: me.out,
       role: seat?.shown, message: seat ? room.messages[me.id] ?? null : null,
-      evilTeam: seat && seat.team === 'evil' && room.seats[me.id]?.role !== 'lunatic' && publicSeats.length >= 7
-        ? Object.entries(room.seats).filter(([id, other]) => id !== me.id && other.team === 'evil')
-          .map(([id]) => ({ id, name: player(room, id)?.name ?? '' })) : [],
-      bluffs: seat && roleDef(room, seat.role)?.type === 'demon' ? room.bluffs : [],
+      evilTeam: publicSeats.length >= 7 ? (seat?.role === 'lunatic'
+        ? room.lunaticInfo[me.id]?.evilTeam ?? [] : seat?.team === 'evil'
+          ? Object.entries(room.seats).filter(([id, other]) => id !== me.id && other.team === 'evil')
+            .map(([id]) => id) : []).map((id) => ({ id, name: player(room, id)?.name ?? '' })) : [],
+      bluffs: seat?.role === 'lunatic' ? room.lunaticInfo[me.id]?.bluffs ?? []
+        : seat && roleDef(room, seat.role)?.type === 'demon' ? room.bluffs : [],
     } : null,
     grimoire: storyteller || room.phase === 'over' ? room.seats : null,
     bluffs: storyteller || room.phase === 'over' ? room.bluffs : null,
     choices: storyteller ? room.choices : null,
     queue: storyteller ? room.queue : null,
     wake: storyteller ? room.wake : null,
-    current: room.phase === 'night' && (storyteller || seat?.role === current ||
-      (seat?.role === 'drunk' && seat.shown === current)) ? current : null,
+    current: room.phase !== 'night' ? null : storyteller ? current
+      : seat?.role === 'lunatic' ? current === 'lunatic' ? seat.shown : null
+      : seat && (seat.role === current || (seat.role === 'drunk' && seat.shown === current))
+        ? seat.shown : null,
     nominated: room.nominated, nominators: room.nominators, nomination: room.nomination && {
       by: room.nomination.by, target: room.nomination.target,
       yes: storyteller || room.phase === 'over' ? room.nomination.yes : [],

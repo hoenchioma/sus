@@ -68,5 +68,33 @@ describe('Clocktower with a human Storyteller', () => {
     expect(viewClocktower(room, id).you?.role).toBe('empath');
     expect(viewClocktower(room, id).grimoire).toBeNull();
   });
+
+  it('never reveals the Lunatic through a wake or missing Demon introduction', () => {
+    let next = 0;
+    const env = { now: 100, id: () => `id-${++next}`, random: () => 0.3 };
+    const room = createClocktowerRoom('LUNA', env.now);
+    for (let i = 0; i < 8; i++) joinClocktower(room, `Person ${i}`, env);
+    const host = room.hostId!;
+    const send = (id: string, command: ClocktowerCommand) => applyClocktower(room, id, command, env);
+    expect(send(host, { type: 'configure', script: 'badMoonRising' })).toBeNull();
+    expect(send(host, { type: 'configure', outsiderAdjustment: 1,
+      selected: [...room.selected.filter((id) => id !== room.selected.find((r) =>
+        room.script === 'badMoonRising' && ['grandmother', 'sailor', 'chambermaid', 'exorcist', 'innkeeper'].includes(r))),
+      'lunatic'] })).toBeNull();
+    expect(send(host, { type: 'start' })).toBeNull();
+    const id = Object.keys(room.seats).find((id) => room.seats[id]?.role === 'lunatic')!;
+    const view = viewClocktower(room, id);
+    expect(view.current).toBe(room.seats[id]?.shown);
+    expect(view.current).not.toBe('lunatic');
+    expect(view.you?.role).toBe(room.seats[id]?.shown);
+    expect(view.you?.evilTeam).toHaveLength(1);
+    expect(view.you?.bluffs).toHaveLength(3);
+    expect(view.grimoire).toBeNull();
+    for (const other of Object.keys(room.seats).filter((p) => p !== id)) {
+      const theirView = viewClocktower(room, other);
+      expect(theirView.grimoire).toBeNull();
+      expect(theirView.you?.role).toBe(room.seats[other]?.shown);
+    }
+  });
 });
 
