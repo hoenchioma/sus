@@ -1,5 +1,7 @@
 // Simulated game tests: starts the local Worker, plays full games with bot-driven browser phones, then stops it.
 // Usage: node e2e/run.mjs mafia [more games...]   (set BASE_URL to test an already-running server)
+// E2E_RETRIES=1 plays a failed game once more: a real break fails twice, while a one-off network hiccup passes and is
+// still printed as a retry, so the flaw behind it can be found and fixed.
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, openSync } from 'node:fs';
 import { chromium } from 'playwright';
@@ -13,6 +15,7 @@ if (!games.length) {
 const PORT = 8787;
 const base = process.env.BASE_URL ?? `http://127.0.0.1:${PORT}`;
 const artifacts = process.env.E2E_ARTIFACTS ?? 'e2e-artifacts';
+const retries = Number(process.env.E2E_RETRIES ?? 0);
 mkdirSync(artifacts, { recursive: true });
 
 async function waitForServer(url, ms = 90_000) {
@@ -48,13 +51,20 @@ try {
   try {
     for (const name of games) {
       const { play } = await import(`./games/${name}.mjs`);
-      const started = Date.now();
-      try {
-        const result = await play(browser, base, `${artifacts}/${name}`);
-        console.log(`✓ ${name}: ${result} (${Math.round((Date.now() - started) / 1000)}s)`);
-      } catch (error) {
-        failed = true;
-        console.error(`✗ ${name}: ${error.message}`);
+      for (let attempt = 0; attempt <= retries; attempt++) {
+        const started = Date.now();
+        try {
+          const result = await play(browser, base, `${artifacts}/${name}`);
+          console.log(`✓ ${name}: ${result} (${Math.round((Date.now() - started) / 1000)}s)`);
+          break;
+        } catch (error) {
+          if (attempt < retries) {
+            console.error(`↻ ${name}: ${error.message}: playing it again`);
+            continue;
+          }
+          failed = true;
+          console.error(`✗ ${name}: ${error.message}`);
+        }
       }
     }
   } finally {

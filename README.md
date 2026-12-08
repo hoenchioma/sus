@@ -201,7 +201,7 @@ For Mode 2 with hot reload, run `npm run dev:server` and `npm run dev` side by s
 ### CI
 
 - Every push runs the typecheck.
-- Pull requests run the engine tests and the simulated games. Run one on its own with `node e2e/run.mjs polashi`. If the simulated game fails, the phone screenshots are uploaded as an artifact.
+- Pull requests run the engine tests and the simulated games. Run one on its own with `node e2e/run.mjs polashi`. If the simulated game fails, the phone screenshots are uploaded as an artifact. In CI and in the deploy's smoke test a failed game is played once more (`E2E_RETRIES=1`): a real break fails twice, and a game that passes on the retry is printed with `↻`, so the flaw behind it can still be found.
 - Claude reviews every pull request (`.github/workflows/claude-review.yml`): inline comments plus a summary, when it opens and on each push. Its check fails while a medium or worse finding is open, so auto-merge waits for a push that fixes it; it also fails when no review ran (a fork, a bot's push, or a change to the workflow itself), and such a pull request is merged by hand. It only reads the checkout and posts comments: it can't edit, commit or push, it sees no comments but the owner's and its own, and pull requests from forks and pushes by bots aren't reviewed. It needs the Claude GitHub App on the repo and a `CLAUDE_CODE_OAUTH_TOKEN` repository secret (from `claude setup-token`).
 
 ### Deploying (Mode 2)

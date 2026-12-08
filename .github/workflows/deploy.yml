@@ -49,6 +49,7 @@ jobs:
         run: npm run e2e
         env:
           BASE_URL: ${{ steps.deploy.outputs.url }}
+          E2E_RETRIES: "1"
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

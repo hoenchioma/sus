@@ -125,7 +125,8 @@ export async function play(browser, base, artifacts) {
     const day = await test(host, { kind: 'jump', target: 'day:1' }, { want: ['testResult', 'error'] });
     if (!day.reached) throw new Error(`jump to day 1: ${JSON.stringify(day)}`);
     await until(() => host.view.phase === 'over' || host.view.day?.number === 1, 'day 1');
-    const end = await test(host, { kind: 'jump', target: 'over' }, { want: ['testResult', 'error'] });
+    // Night 1's kills can end a small game on the way to day 1; then the end isn't ahead any more and there's no jump.
+    const end = host.view.phase === 'over' ? { reached: true, steps: 0 } : await test(host, { kind: 'jump', target: 'over' }, { want: ['testResult', 'error'] });
     if (!end.reached) throw new Error(`jump to the end: ${JSON.stringify(end)}`);
     await until(() => host.view.phase === 'over', 'the end of the Mafia test game');
     notes.push(`Mafia ${host.view.winner} after ${day.steps + end.steps} steps`);
