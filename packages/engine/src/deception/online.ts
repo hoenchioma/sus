@@ -4,7 +4,7 @@ import { CAUSE, CLUES, LOCATIONS, MEANS, SCENES, type SceneTile } from './cards'
 
 type Id = string;
 export type Role = 'scientist' | 'murderer' | 'accomplice' | 'witness' | 'investigator';
-export type Side = 'investigators' | 'murderer';
+export type Side = 'investigators' | 'murderer' | 'abandoned';
 export interface Hand { clues: string[]; means: string[]; }
 export interface TileInPlay { tile: SceneTile; bullet: number | null; }
 export interface DeceptionRoom extends RoomPeople {
@@ -267,7 +267,7 @@ export function applyDeception(room: DeceptionRoom, id: Id, raw: DeceptionComman
       if (!a || typeof a !== 'object') return 'Unknown action';
       if (a.kind === 'end') {
         if (room.phase === 'lobby' || room.phase === 'over') return 'Not now';
-        finish(room, 'murderer');
+        finish(room, 'abandoned');
         return null;
       }
       if (a.kind === 'lobby') {
@@ -302,11 +302,16 @@ export function applyDeception(room: DeceptionRoom, id: Id, raw: DeceptionComman
 }
 
 export function tickDeception(room: DeceptionRoom, env: Env): boolean {
+  if (room.phase !== 'lobby' && room.phase !== 'over' && room.hostLostAt !== null &&
+      canStandIn(room) && env.now >= room.hostLostAt + HOST_GRACE_MS) {
+    reset(room);
+    tickHost(room, env.now);
+    return true;
+  }
   return room.phase === 'lobby' || room.phase === 'over' ? tickHost(room, env.now) !== null : false;
 }
 export function deceptionNextAlarm(room: DeceptionRoom): number | null {
-  return (room.phase === 'lobby' || room.phase === 'over') && room.hostLostAt !== null && canStandIn(room)
-    ? room.hostLostAt + HOST_GRACE_MS : null;
+  return room.hostLostAt !== null && canStandIn(room) ? room.hostLostAt + HOST_GRACE_MS : null;
 }
 
 /** Construct a fresh view for each socket. The TV and watchers never receive hidden roles or the answer. */

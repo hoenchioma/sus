@@ -155,7 +155,8 @@ export function DeceptionPlay({ code }: { code: string }) {
               <Button key={p.id} tone="ghost" onClick={() => send({ type: 'reversal', player: p.id })}>{p.name}</Button>)}
           </Card>}
           {view.phase === 'over' && <Card>
-            <h2 className="text-2xl font-black">{view.winner === 'investigators' ? 'Investigators win' : 'Murderer wins'}</h2>
+            <h2 className="text-2xl font-black">{view.winner === 'investigators' ? 'Investigators win' :
+              view.winner === 'murderer' ? 'Murderer wins' : 'Game ended without a winner'}</h2>
             <p>Crime: {view.solution?.clue} + {view.solution?.means}</p>
             <p>{view.players.map((p) => `${p.name}: ${view.roles?.[p.id]}`).join('  ·  ')}</p>
             {host && <Button onClick={() => send({ type: 'admin', action: { kind: 'lobby' } })}>Play again</Button>}

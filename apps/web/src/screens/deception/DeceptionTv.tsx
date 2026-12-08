@@ -11,7 +11,7 @@ export function DeceptionTv({ code }: { code: string }) {
     <h1 className="text-center text-5xl font-black">Deception  ·  {code}</h1>
     <p className="my-5 text-center text-2xl">{view.phase === 'lobby' ? 'Waiting for players'
       : view.phase === 'crime' ? 'Close your eyes' : view.phase === 'over'
-        ? `${view.winner === 'investigators' ? 'Investigators' : 'Murderer'} win`
+        ? view.winner === 'abandoned' ? 'Game ended' : `${view.winner === 'investigators' ? 'Investigators' : 'Murderer'} win`
         : `Round ${view.round}  ·  ${view.phase}`}</p>
     <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">
       {view.tiles.map(({ tile, bullet }) => <div key={tile.id} className="rounded-3xl bg-night-800 p-5">

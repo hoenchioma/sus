@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyDeception, createDeceptionRoom, joinDeception, viewDeception, type DeceptionCommand } from '../src/deception';
+import { applyDeception, createDeceptionRoom, joinDeception, tickDeception, viewDeception, type DeceptionCommand } from '../src/deception';
 
 function setup(count = 6, witness = true) {
   let n = 0;
@@ -109,6 +109,25 @@ describe('Deception on phones', () => {
     expect(room.round).toBe(2);
     expect(send(host, { type: 'bullet', tile: 0, option: 1 })).toBe('Only the new scene tile can be marked');
     expect(send(host, { type: 'bullet', tile: 2, option: 1 })).toBeNull();
+  });
+
+  it('returns to a clean lobby after a scientist connection loss, without handing out the answer', () => {
+    const { room, env, host, send } = setup(4, false);
+    const killer = Object.keys(room.roles).find((id) => room.roles[id] === 'murderer')!;
+    expect(send(killer, { type: 'crime', clue: 0, means: 0 })).toBeNull();
+    room.hostLostAt = env.now - 100_000;
+    room.members.find((m) => m.id === host)!.connected = false;
+    expect(tickDeception(room, env)).toBe(true);
+    expect(room.phase).toBe('lobby');
+    expect(room.hostId).not.toBe(host);
+    expect(viewDeception(room, room.hostId!).solution).toBeNull();
+    expect(room.roles).toEqual({});
+  });
+
+  it('ending early records no winner', () => {
+    const { room, host, send } = setup(4, false);
+    expect(send(host, { type: 'admin', action: { kind: 'end' } })).toBeNull();
+    expect(room.winner).toBe('abandoned');
   });
 });
 
