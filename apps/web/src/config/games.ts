@@ -4,6 +4,10 @@
 // app description) reads it from this file, so a rename here is a rename everywhere. `en` is the English name and
 // `bn` the Bangla one; leave `bn` out to use the English name in both. Keep the ids on the left (mafia, werewolf,
 // polashi, avalon, words, grid, mystery) as they are: the code and saved rooms use them.
+//
+// Every game is named in English on the buttons and in the pickers, except Polashi: it is a Bangla game, so its name
+// there is always the Bangla one (see `familyLabel`). The other Bangla names show only on screens shown in Bangla
+// (Polashi's own screens, in Bangla).
 
 export type NameLang = 'en' | 'bn';
 
@@ -34,14 +38,12 @@ export function gameName(id: GameNameId, lang: NameLang = 'en'): string {
 export type GameFamily = 'mafia' | 'quest' | 'words' | 'grid' | 'mystery';
 
 /**
- * The label for a family in the game pickers. Polashi and the two word games are played in Bangla too, so the pickers show their
- * Bangla names by default, the way the home screen always has; pass `lang` to get one language throughout. The murder
- * mystery's stories are in English, so it shows its English name unless asked for Bangla.
+ * The label for a family on the game buttons and pickers (the home screen, the lobby's game picker, "Play … next").
+ * In English, except Polashi's name, which is always Bangla: the quest button reads "পলাশী · Avalon". A screen shown
+ * in Bangla (Polashi's, in Bangla) passes `lang: 'bn'` for the Bangla names throughout.
  */
-export function familyLabel(family: GameFamily, lang?: NameLang): string {
+export function familyLabel(family: GameFamily, lang: NameLang = 'en'): string {
   if (family === 'mafia') return `${gameName('mafia', lang)} · ${gameName('werewolf', lang)}`;
-  if (family === 'quest') return `${gameName('polashi', lang ?? 'bn')} · ${gameName('avalon', lang)}`;
-  if (family === 'grid') return gameName('grid', lang ?? 'bn');
-  if (family === 'mystery') return gameName('mystery', lang);
-  return gameName('words', lang ?? 'bn');
+  if (family === 'quest') return `${gameName('polashi', 'bn')} · ${gameName('avalon', lang)}`;
+  return gameName(family, lang);
 }

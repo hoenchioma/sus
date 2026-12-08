@@ -4,7 +4,6 @@ import type { GameBot, JumpTarget } from '../core/bots';
 import { gridOf, type WordsCommand, type WordsRoom } from './online';
 
 const pick = <T>(items: T[], random: () => number): T | undefined => items[Math.floor(random() * items.length)];
-const bnDigits = (n: number) => String(n).replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)]!);
 
 /** Where the room is: round N's stages count up from 10N, its scores are 10N + 9, and the final scoreboard is past all. */
 function position(room: WordsRoom): number {
@@ -60,8 +59,8 @@ export const wordsBot: GameBot<WordsRoom, WordsCommand> = {
     const r = room.round;
     if (here < 0 || here === Infinity || !r) return [];
     const out: JumpTarget[] = [];
-    if (r.stage !== 'result') out.push({ id: `scores:${r.number}`, label: `Round ${r.number} scores · রাউন্ড ${bnDigits(r.number)}-এর স্কোর` });
-    for (let n = r.number + 1; n <= r.number + 3; n++) out.push({ id: `round:${n}`, label: `Round ${n} · রাউন্ড ${bnDigits(n)}` });
+    if (r.stage !== 'result') out.push({ id: `scores:${r.number}`, label: `Round ${r.number} scores` });
+    for (let n = r.number + 1; n <= r.number + 3; n++) out.push({ id: `round:${n}`, label: `Round ${n}` });
     return out;
   },
 

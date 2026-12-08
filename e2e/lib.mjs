@@ -42,3 +42,22 @@ export async function saveScreens(dir, pages) {
 }
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * For the word games, whose interface is English whatever the words' language: any Bengali on the screen outside the
+ * words themselves, or null. Words are the grids (`ol[lang]`) and single words set in the Bangla font (an element
+ * with the class and no child elements: a word, a topic, a clue, the "বাংলা" choice); `names` are players' names,
+ * which may be in Bangla too. Polashi's name is Bangla on every game picker. A whole screen or panel set in the Bangla
+ * font still counts, since it has children.
+ */
+export async function banglaOutsideWords(page, names = []) {
+  const text = await page.evaluate(() => {
+    const root = document.body.cloneNode(true);
+    for (const el of root.querySelectorAll('ol[lang], .font-bangla')) if (el.matches('ol[lang]') || !el.children.length) el.remove();
+    return root.textContent ?? '';
+  });
+  const rest = [...names, 'পলাশী'].reduce((t, n) => t.split(n).join(' '), text);
+  if (rest.trim().length < 20) return `almost no text on the screen: ${JSON.stringify(rest.trim())}`;
+  const bangla = rest.match(/[^\s]*[ঀ-৿][^\s]*/g);
+  return bangla ? bangla.slice(0, 5).join(' ') : null;
+}

@@ -13,8 +13,8 @@ import { GamePicker } from '../../components/GamePicker';
 import { FullscreenButton } from '../../components/FullscreenButton';
 import { familyLabel, type GameFamily } from '../../config/games';
 import { useWakeLock } from '../../lib/wakeLock';
-import { IMPOSTOR_WORD, LangToggle, wordLangOf, outcomeOf, Scoreboard, SpeakingOrder, topicName, winnersOf, WordGrid, WordsArt, wordText, type WordsView } from './parts';
-import { useWordsText, type WordsText } from './text';
+import { IMPOSTOR_WORD, outcomeOf, Scoreboard, scriptClass, SpeakingOrder, topicName, winnersOf, wordLangOf, WordGrid, WordsArt, wordText, type WordsView } from './parts';
+import { WORDS_TEXT, type WordsText } from './text';
 
 type View = WordsView;
 type Send = (cmd: words.WordsCommand) => void;
@@ -23,7 +23,8 @@ type SwitchGame = (game: GameFamily) => void;
 export function WordsPlay({ code }: { code: string }) {
   const room = useRoom<View, words.WordsCommand>(code, 'player');
   const { view, status } = room;
-  const text = useWordsText();
+  // The interface is always English; only the words follow the room's word language.
+  const text = WORDS_TEXT;
   // With no TV in the room, the host's phone is its speaker.
   const speaker = useSpeaker(!!view?.you?.isHost && !view.tvConnected);
   useWakeLock();
@@ -32,7 +33,7 @@ export function WordsPlay({ code }: { code: string }) {
 
   if (status === 'missing') {
     return (
-      <Screen className={`items-center justify-center text-center ${text.font}`}>
+      <Screen className="items-center justify-center text-center">
         <h1 className="text-3xl font-black">{text.t.roomMissing(code)}</h1>
         <Button className="mt-6" onClick={() => location.assign('/')}>
           {text.t.home}
@@ -43,7 +44,6 @@ export function WordsPlay({ code }: { code: string }) {
   if (status === 'quota') {
     return (
       <QuotaNotice
-        className={text.font}
         title={text.t.quotaTitle}
         body={text.t.quotaBody(formatClock(room.quotaResetAt ?? Date.now(), text.lang))}
         action={text.t.home}
@@ -62,7 +62,7 @@ export function WordsPlay({ code }: { code: string }) {
   }
 
   return (
-    <Screen className={text.font}>
+    <Screen>
       <SoundPrompt speaker={speaker} lang={text.lang} />
       <Header view={view} text={text} send={room.send} speaker={speaker} />
       <div className="flex flex-1 flex-col gap-3">
@@ -83,10 +83,7 @@ export function WordsPlay({ code }: { code: string }) {
 function Join({ code, text, onJoin, error }: { code: string; text: WordsText; onJoin: (n: string) => void; error: string | null }) {
   const [name, setName] = useState('');
   return (
-    <Screen className={`justify-center ${text.font}`}>
-      <div className="flex justify-end">
-        <LangToggle text={text} />
-      </div>
+    <Screen className="justify-center">
       <div className="text-center animate-rise">
         <WordsArt className="mb-4" />
         <div className="text-sm font-black uppercase tracking-widest text-haze">{text.t.game}</div>
@@ -130,7 +127,6 @@ function Header({ view, text, send, speaker }: { view: View; text: WordsText; se
           {you.isHost && ` · ${text.t.host}`} · {view.code}
         </div>
       </div>
-      <LangToggle text={text} />
       {you.isHost && !view.tvConnected && <SoundToggle speaker={speaker} lang={text.lang} />}
       <button aria-label="Menu" className="h-10 rounded-full bg-night-700 px-4 text-sm font-bold" onClick={() => setMenu(true)}>
         ☰
@@ -154,7 +150,7 @@ function Menu({ open, onClose, view, text, send }: { open: boolean; onClose: () 
   const stage: Stage = view.phase === 'lobby' ? 'lobby' : view.phase === 'over' ? 'over' : 'game';
   return (
     <Sheet open={open} onClose={onClose} title={you.isHost ? t.host : '☰'}>
-      <div className={`flex flex-col gap-2 ${text.font}`}>
+      <div className="flex flex-col gap-2">
         <LeaveButton code={view.code} game="words" moment={moment} isHost={you.isHost} others={others} lang={text.lang} onLeave={(next) => send({ type: 'leave', successor: next })} className="mb-3" />
         {you.isHost && <HostRoomControls code={view.code} lang={text.lang} />}
         <TestControls lang={text.lang} />
@@ -307,11 +303,15 @@ function Lobby({ view, text, send, switchGame }: { view: View; text: WordsText; 
             <Chip active={chosen.length === 0} onClick={() => configure({ topics: [] })}>
               {t.allTopics}
             </Chip>
-            {words.TOPICS.map((topic) => (
-              <Chip key={topic.id} active={chosen.includes(topic.id)} onClick={() => toggleTopic(topic.id)}>
-                {wordText(topic.name, text.lang)}
-              </Chip>
-            ))}
+            {words.TOPICS.map((topic) => {
+              // Topic names are part of the words: in the room's word language, like the topic during a round.
+              const name = wordText(topic.name, view.settings.lang);
+              return (
+                <Chip key={topic.id} active={chosen.includes(topic.id)} onClick={() => toggleTopic(topic.id)}>
+                  <span className={scriptClass(name)}>{name}</span>
+                </Chip>
+              );
+            })}
           </Setting>
           <Setting label={t.clueRounds} hint={t.clueRoundsHint}>
             {Array.from({ length: words.MAX_CLUE_ROUNDS }, (_, i) => i + 1).map((n) => (
@@ -353,8 +353,11 @@ const cardWord = (view: View) => {
   return view.you!.word ? wordText(view.you!.word, wordLangOf(view)) : '?';
 };
 
-/** Bengali script needs the Bangla font; pick it from the text itself, since a Bangla room can show English words. */
-const scriptClass = (text: string) => (/[\u0980-\u09FF]/.test(text) ? 'font-bangla' : '');
+/** The round's topic, in the room's word language (like the words, it is part of the game's content). */
+function Topic({ view }: { view: View }) {
+  const name = topicName(view.round!, view.settings.lang);
+  return <span className={scriptClass(name)}>{name}</span>;
+}
 
 /**
  * What your word card says. The impostor's card has exactly the same shape (a small label, one short word in the
@@ -362,12 +365,10 @@ const scriptClass = (text: string) => (/[\u0980-\u09FF]/.test(text) ? 'font-bang
  */
 function WordFace({ view, text }: { view: View; text: WordsText }) {
   const you = view.you!;
-  const r = view.round!;
-  const lang = view.settings.lang;
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
       <div className="text-xs font-black uppercase tracking-widest text-mist">
-        {text.t.topic}: <span className={lang === 'bn' ? 'font-bangla' : ''}>{topicName(r, lang)}</span>
+        {text.t.topic}: <Topic view={view} />
       </div>
       <div className={`break-words text-4xl font-black leading-tight text-ink ${scriptClass(cardWord(view))}`}>{cardWord(view)}</div>
       <p className="text-sm font-bold text-mist">{you.impostor ? text.t.impostorHint : text.t.wordHint}</p>
@@ -421,7 +422,6 @@ function Reveal({ view, text, send }: { view: View; text: WordsText; send: Send 
 function GridHold({ view, text }: { view: View; text: WordsText }) {
   const [held, setHeld] = useState(false);
   const r = view.round!;
-  const lang = view.settings.lang;
   return (
     // Panning stays on, so a drag that starts on the grid still scrolls the page (and lets go of the hold).
     <HoldButton
@@ -432,7 +432,7 @@ function GridHold({ view, text }: { view: View; text: WordsText }) {
     >
       <div className="mb-2 flex items-center gap-2 px-1 text-xs font-black uppercase tracking-widest text-haze">
         <span className="min-w-0 flex-1 truncate">
-          {text.t.topic}: <span className={lang === 'bn' ? 'font-bangla' : ''}>{topicName(r, lang)}</span>
+          {text.t.topic}: <Topic view={view} />
         </span>
         <span aria-hidden>👁</span>
       </div>
@@ -457,7 +457,6 @@ function Round({ view, text, send, clockOffset }: { view: View; text: WordsText;
   // next ("Clues done" and then "Start the vote now"), so a double tap's second half could land on the next one.
   const stageStart = useRef({ stage: r.stage, at: Date.now() });
   if (stageStart.current.stage !== r.stage) stageStart.current = { stage: r.stage, at: Date.now() };
-  const topic = topicName(r, view.settings.lang);
   // Every skip says which stage it's for, so a double tap, or one that arrives late, does nothing on the server; and a
   // tap in the first moment of a stage is taken as the end of a double tap on the last stage's button, and ignored.
   const skip = (stage: words.WordsStage) => {
@@ -472,7 +471,9 @@ function Round({ view, text, send, clockOffset }: { view: View; text: WordsText;
       <>
         <Card className="text-center">
           <div className="text-xs font-black uppercase tracking-widest text-haze">{t.topic}</div>
-          <div className="text-2xl font-black">{topic}</div>
+          <div className="text-2xl font-black">
+            <Topic view={view} />
+          </div>
         </Card>
         {!you.out && <Card className="text-center font-bold text-mist">{t.sitOut}</Card>}
         <Card className="p-3">
@@ -578,7 +579,7 @@ function Round({ view, text, send, clockOffset }: { view: View; text: WordsText;
           <Card className="p-4">
             <div className="text-2xl font-black text-mafia">{t.caught}</div>
             <p className="mt-1 text-sm text-mist">
-              {t.guessPrompt} ({t.topic}: <span className={view.settings.lang === 'bn' ? 'font-bangla' : ''}>{topic}</span>)
+              {t.guessPrompt} ({t.topic}: <Topic view={view} />)
             </p>
             <div className="mt-3">
               <WordGrid grid={r.grid} lang={wordLangOf(view)} onPick={pickGuess} />
@@ -623,17 +624,17 @@ function Result({ view, text, send }: { view: View; text: WordsText; send: Send 
         </div>
         <div>
           <div className="text-xs font-black uppercase tracking-widest text-haze">{t.wordWas}</div>
-          <div className={`mt-1 break-words text-2xl font-black text-sun ${lang === 'bn' ? 'font-bangla' : ''}`}>{wordText(res.word, lang)}</div>
+          <div className={`mt-1 break-words text-2xl font-black text-sun ${scriptClass(wordText(res.word, lang))}`}>{wordText(res.word, lang)}</div>
         </div>
         {res.guess !== null && (
           <div className="col-span-2 text-sm font-bold text-mist">
-            {t.theirGuess}: <span className={lang === 'bn' ? 'font-bangla' : ''}>{wordText(res.guess, lang)}</span> {res.guessedRight ? '✓' : '✗'}
+            {t.theirGuess}: <span className={scriptClass(wordText(res.guess, lang))}>{wordText(res.guess, lang)}</span> {res.guessedRight ? '✓' : '✗'}
           </div>
         )}
       </Card>
       <Card className="p-3">
         <div className="mb-2 truncate px-1 text-xs font-black uppercase tracking-widest text-haze">
-          {t.topic}: <span className={lang === 'bn' ? 'font-bangla' : ''}>{topicName(r, lang)}</span>
+          {t.topic}: <Topic view={view} />
         </div>
         <WordGrid grid={r.grid} lang={lang} secret={res.wordCell} guess={res.guessCell} />
         <div className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs font-bold text-mist">
@@ -703,7 +704,7 @@ function Over({ view, text, send, switchGame }: { view: View; text: WordsText; s
           </Button>
           {(['mafia', 'quest', 'grid', 'mystery'] as const).map((family) => (
             <Button key={family} tone="ghost" onClick={() => switchGame(family)}>
-              {t.playNext(familyLabel(family, text.lang))}
+              {t.playNext(familyLabel(family))}
             </Button>
           ))}
         </>

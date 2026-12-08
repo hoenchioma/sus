@@ -1,4 +1,5 @@
 import { grid } from '@sus/engine';
+import { scriptClass } from '../words/parts';
 import type { GridText } from './text';
 
 export type GridView = grid.GridRoomView;
@@ -11,8 +12,13 @@ export const TEAM_STYLE: Record<Team, { text: string; bg: string; soft: string; 
   b: { text: 'text-neutral', bg: 'bg-neutral', soft: 'bg-neutral/15', ring: 'ring-neutral', key: 'bg-neutral/20 text-neutral ring-neutral/80' },
 };
 
-/** Bengali script needs the Bangla font; pick it from the word itself. */
-export const scriptClass = (text: string) => (/[ঀ-৿]/.test(text) ? 'font-bangla' : '');
+/**
+ * A word from the board, or a typed clue, in the Bangla font if it is in Bengali script. The screens around it are
+ * in English; only the words follow the room's word language.
+ */
+export function BoardWord({ word }: { word: string }) {
+  return <span className={scriptClass(word)}>{word}</span>;
+}
 
 /** A cell's colours. `key` shows an unrevealed card's colour (a leader's phone, or the end of the board). */
 function toneOf(card: CardView, key: boolean) {

@@ -1,7 +1,8 @@
 // Two boards of the grid game. Host-picks mode: a TV, the host's phone and the two leaders' phones play a board of
-// Bangla words to the end (the phones' own screens stay in English), with clues typed now and then (checking the number + 1 limit), a cancelled mis-tap, a host "End turn" and the
-// leader's hide-colours toggle. Everyone-votes mode: six phones join, one picks a team, the host shuffles the teams
-// and picks leaders, and the guessers vote words open (checking the live markers on teammates' phones and the TV),
+// Bangla words to the end, with clues typed now and then (checking the number + 1 limit), a cancelled mis-tap, a host
+// "End turn" and the leader's hide-colours toggle. Only the words are in Bangla: the phones (the host's with Polashi's
+// language set to Bangla) and the TV show everything else in English. Everyone-votes mode: six phones join, one picks
+// a team, the host shuffles the teams and picks leaders, and the guessers vote words open (checking the live markers on teammates' phones and the TV),
 // vote a turn to an end, and finally vote for the assassin. Every view the server sends to the TV and to a phone that
 // isn't leading a team is checked for the colour of a hidden card, and so are their screens.
 // Then who is in a board, with phones as plain WebSocket clients in vote mode: an offline guesser is waited for (and the
@@ -10,7 +11,7 @@
 // name out until unbanned; everyone here plays the next board and is in the next lobby, where kick and ban work too.
 // Set E2E_SHOTS to a folder to save screenshots of the TV and phones along the way.
 import { mkdirSync } from 'node:fs';
-import { phone, saveScreens, sleep, visible } from '../lib.mjs';
+import { banglaOutsideWords, phone, saveScreens, sleep, visible } from '../lib.mjs';
 import { until as wsUntil, wsRoom } from '../ws.mjs';
 
 const SHOTS = process.env.E2E_SHOTS;
@@ -69,8 +70,9 @@ async function openTv(browser, base, code, s, errors) {
   return tv;
 }
 
-async function join(browser, base, code, name, s, errors) {
-  const p = await phone(browser, errors, 'en', PHONE);
+/** `lang` presets Polashi's language on the phone, which the grid game ignores. */
+async function join(browser, base, code, name, s, errors, lang = 'en') {
+  const p = await phone(browser, errors, lang, PHONE);
   p.name = name;
   s.watch(p.page, name);
   await p.page.goto(`${base}/play/${code}`);
@@ -145,11 +147,20 @@ async function hostMode(browser, base, artifacts, errors) {
   const s = session();
   const code = await newRoom(base);
   const tv = await openTv(browser, base, code, s, errors);
-  const host = await join(browser, base, code, 'Hana Host', s, errors);
+  const host = await join(browser, base, code, 'Hana Host', s, errors, 'bn');
   const ada = await join(browser, base, code, 'Ada', s, errors);
   const ben = await join(browser, base, code, 'Benedict Long-Name', s, errors);
   const phones = [host, ada, ben];
   const pages = [['tv', tv], ...phones.map((p) => [p.name, p.page])];
+  /** With a board of Bangla words, every screen's interface is still English. */
+  let englishChecks = 0;
+  const checkEnglish = async (where) => {
+    for (const [who, page] of pages) {
+      const bangla = await banglaOutsideWords(page, phones.map((p) => p.name));
+      if (bangla) throw new Error(`${who} shows Bangla outside the words ${where}: ${bangla}`);
+    }
+    englishChecks += 1;
+  };
   try {
     const h = host.page;
     await h.getByRole('button', { name: 'বাংলা', exact: true }).click();
@@ -165,6 +176,9 @@ async function hostMode(browser, base, artifacts, errors) {
     const kinds = s.views.get('Ada').board.cards.map((c) => c.kind);
     if (kinds.some((k) => k === null)) throw new Error("a leader's phone has no key");
     if (!s.views.get('tv').board.cards.every((c) => /^[\u0980-\u09FF]+$/.test(c.word))) throw new Error('the board is not in Bangla');
+    const tvCells = await tv.locator('li[data-card]').allInnerTexts();
+    if (tvCells.length !== 25 || !tvCells.every((w) => /^[\u0980-\u09FF]+$/.test(w.trim()))) throw new Error(`the TV's board is not in Bangla: ${tvCells.join(', ')}`);
+    await checkEnglish('on the first turn');
     if (s.views.get('Hana Host').board.cards.some((c) => c.kind !== null)) throw new Error("the host's phone got the key");
 
     const tally = { hit: 0, miss: 0, limit: 0, cancelled: 0, ended: 0, clues: 0 };
@@ -185,6 +199,7 @@ async function hostMode(browser, base, artifacts, errors) {
           tally.clues += 1;
           if (!(await tv.locator('[data-clue]').innerText()).includes(CLUE)) throw new Error('the TV does not show the clue');
           if (tally.clues === 1) {
+            await checkEnglish('with a clue on the TV');
             await shot(tv, 'tv-clue');
             await shot(leader.page, 'phone-leader');
           }
@@ -261,14 +276,15 @@ async function hostMode(browser, base, artifacts, errors) {
     const end = s.views.get('tv');
     if (end.phase !== 'over') throw new Error('the host-mode board did not finish');
     await tv.locator('li[data-card][data-kind]').nth(24).waitFor();
-    // The TV speaks the room's word language.
-    if (!(await tv.getByText(/জিতেছে!$/).first().isVisible())) throw new Error('the TV has no winner headline');
+    // The TV is in English, whatever the words' language.
+    if (!(await tv.getByText(/(Gold|Purple) wins!$/).first().isVisible())) throw new Error('the TV has no winner headline');
+    await checkEnglish('at the end of the board');
     await shot(tv, 'tv-over');
     await h.getByRole('button', { name: 'New board', exact: true }).waitFor();
     if (await ada.page.getByRole('button', { name: 'New board' }).count()) throw new Error('a leader can deal a new board');
     if (!tally.clues) throw new Error('no clue was typed');
     if (s.problems.length) throw new Error(s.problems.slice(0, 3).join(' | '));
-    return `host mode: ${tally.hit ?? 0} right, ${tally.miss ?? 0} wrong, ${tally.limit} clue limits, ${tally.clues} clues, ${tally.ended} turn ended by the host, ${tally.kept ? 'a confirm kept through another reveal' : 'no confirm overlap (too few words)'}, won by ${end.board.winner}; ${s.frames()} views checked`;
+    return `host mode, Bangla words, English on every screen (${englishChecks} checks): ${tally.hit ?? 0} right, ${tally.miss ?? 0} wrong, ${tally.limit} clue limits, ${tally.clues} clues, ${tally.ended} turn ended by the host, ${tally.kept ? 'a confirm kept through another reveal' : 'no confirm overlap (too few words)'}, won by ${end.board.winner}; ${s.frames()} views checked`;
   } catch (error) {
     await saveScreens(artifacts, pages.map(([, page]) => page));
     throw error;
@@ -351,10 +367,10 @@ async function voteMode(browser, base, artifacts, errors) {
       // The vote that would reveal a word asks first; cancelling it sends nothing.
       const vote = async (g) => {
         await g.page.locator(`li[data-card="${card}"] button`).click();
-        const confirm = g.page.getByRole('button', { name: /^(Reveal|খুলুন)$/ });
+        const confirm = g.page.getByRole('button', { name: 'Reveal', exact: true });
         if (!(await visible(confirm))) return;
         if (!tally.cancelled) {
-          await g.page.getByRole('button', { name: /^(Cancel|বাতিল)$/ }).click();
+          await g.page.getByRole('button', { name: 'Cancel', exact: true }).click();
           if (tvView().board.cards[card].revealed) throw new Error('a cancelled deciding vote revealed the word');
           tally.cancelled = 1;
           await g.page.locator(`li[data-card="${card}"] button`).click();

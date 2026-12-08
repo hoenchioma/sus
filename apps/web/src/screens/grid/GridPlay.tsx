@@ -13,9 +13,8 @@ import { GamePicker } from '../../components/GamePicker';
 import { FullscreenButton } from '../../components/FullscreenButton';
 import { familyLabel, type GameFamily } from '../../config/games';
 import { useWakeLock } from '../../lib/wakeLock';
-import { LangToggle } from '../words/parts';
-import { CardGrid, endingOf, GridArt, KeyLegend, TEAM_STYLE, TeamName, votesByCard, type GridView } from './parts';
-import { useGridText, type GridText } from './text';
+import { BoardWord, CardGrid, endingOf, GridArt, KeyLegend, TEAM_STYLE, TeamName, votesByCard, type GridView } from './parts';
+import { GRID_TEXT, type GridText } from './text';
 
 type View = GridView;
 type Send = (cmd: grid.GridCommand) => void;
@@ -24,7 +23,8 @@ type SwitchGame = (game: GameFamily) => void;
 export function GridPlay({ code }: { code: string }) {
   const room = useRoom<View, grid.GridCommand>(code, 'player');
   const { view, status } = room;
-  const text = useGridText();
+  // The interface is always English; only the board's words follow the room's word language.
+  const text = GRID_TEXT;
   // With no TV in the room, the host's phone is its speaker.
   const speaker = useSpeaker(!!view?.you?.isHost && !view.tvConnected);
   useWakeLock();
@@ -33,7 +33,7 @@ export function GridPlay({ code }: { code: string }) {
 
   if (status === 'missing') {
     return (
-      <Screen className={`items-center justify-center text-center ${text.font}`}>
+      <Screen className="items-center justify-center text-center">
         <h1 className="text-3xl font-black">{text.t.roomMissing(code)}</h1>
         <Button className="mt-6" onClick={() => location.assign('/')}>
           {text.t.home}
@@ -44,7 +44,6 @@ export function GridPlay({ code }: { code: string }) {
   if (status === 'quota') {
     return (
       <QuotaNotice
-        className={text.font}
         title={text.t.quotaTitle}
         body={text.t.quotaBody(formatClock(room.quotaResetAt ?? Date.now(), text.lang))}
         action={text.t.home}
@@ -63,7 +62,7 @@ export function GridPlay({ code }: { code: string }) {
   }
 
   return (
-    <Screen className={text.font}>
+    <Screen>
       <SoundPrompt speaker={speaker} lang={text.lang} />
       <Header view={view} text={text} send={room.send} speaker={speaker} />
       <div className="flex flex-1 flex-col gap-3">
@@ -93,10 +92,7 @@ export function GridPlay({ code }: { code: string }) {
 function Join({ code, text, onJoin, error }: { code: string; text: GridText; onJoin: (n: string) => void; error: string | null }) {
   const [name, setName] = useState('');
   return (
-    <Screen className={`justify-center ${text.font}`}>
-      <div className="flex justify-end">
-        <LangToggle text={text} />
-      </div>
+    <Screen className="justify-center">
       <div className="text-center animate-rise">
         <GridArt className="mb-4" />
         <div className="text-sm font-black uppercase tracking-widest text-haze">{text.t.game}</div>
@@ -150,7 +146,6 @@ function Header({ view, text, send, speaker }: { view: View; text: GridText; sen
         </div>
         {role && <div className={`truncate text-xs font-black ${myTeam ? TEAM_STYLE[myTeam].text : ''}`}>{role}</div>}
       </div>
-      <LangToggle text={text} />
       {you.isHost && !view.tvConnected && <SoundToggle speaker={speaker} lang={text.lang} />}
       <button aria-label="Menu" className="h-10 rounded-full bg-night-700 px-4 text-sm font-bold" onClick={() => setMenu(true)}>
         ☰
@@ -172,7 +167,7 @@ function Menu({ open, onClose, view, text, send }: { open: boolean; onClose: () 
   const stage: Stage = view.phase === 'lobby' ? 'lobby' : view.phase === 'over' ? 'over' : 'game';
   return (
     <Sheet open={open} onClose={onClose} title={you.isHost ? t.host : '☰'}>
-      <div className={`flex flex-col gap-2 ${text.font}`}>
+      <div className="flex flex-col gap-2">
         <LeaveButton code={view.code} game="grid" moment={moment} isHost={you.isHost} others={others} lang={text.lang} onLeave={(next) => send({ type: 'leave', successor: next })} className="mb-3" />
         {you.isHost && <HostRoomControls code={view.code} lang={text.lang} />}
         <TestControls lang={text.lang} />
@@ -273,7 +268,7 @@ function Lobby({ view, text, send, switchGame }: { view: View; text: GridText; s
   }, [url]);
   const configure = (settings: Partial<grid.GridSettings>) => send({ type: 'configure', settings });
   const mode = view.settings.mode;
-  const problem = view.problem ? t.problems[view.problem] ?? view.problem : null;
+  const problem = view.problem;
 
   return (
     <>
@@ -472,7 +467,7 @@ function Status({ view, text }: { view: View; text: GridText }) {
         <div className="mt-2 flex items-baseline gap-2">
           <span className="text-xs font-black uppercase tracking-widest text-haze">{t.clue}</span>
           <span data-clue className={`min-w-0 flex-1 truncate text-2xl font-black ${TEAM_STYLE[b.turn].text}`}>
-            {b.clue.word} · {text.num(b.clue.count)}
+            <BoardWord word={b.clue.word} /> · {text.num(b.clue.count)}
           </span>
           <span className="shrink-0 text-sm font-bold text-mist">{t.guessesLeft(b.guessesLeft ?? 0)}</span>
         </div>
@@ -496,7 +491,7 @@ function ClueEntry({ view, text, send }: { view: View; text: GridText; send: Sen
         <div className="min-w-0 flex-1">
           <div className="text-xs font-black uppercase tracking-widest text-haze">{t.yourClue}</div>
           <div className="truncate text-2xl font-black">
-            {b.clue.word} · {text.num(b.clue.count)}
+            <BoardWord word={b.clue.word} /> · {text.num(b.clue.count)}
           </div>
         </div>
         {b.guesses === 0 && (
@@ -621,7 +616,7 @@ function Board({ view, text, send }: { view: View; text: GridText; send: Send })
       {you.canVote && !hostPick && <p className="text-center text-sm font-bold text-mist">{t.voteHint(b.needed, b.voters)}</p>}
       {agreed !== null && (
         <Card className={`flex items-center gap-3 p-3 ring-2 ${TEAM_STYLE[b.turn].ring}`}>
-          <p className="min-w-0 flex-1 font-bold">{agreed === 'end' ? t.agreedEnd : t.agreed(b.cards[agreed]!.word)}</p>
+          <p className="min-w-0 flex-1 font-bold">{agreed === 'end' ? t.agreedEnd : t.agreed(<BoardWord word={b.cards[agreed]!.word} />)}</p>
           <Button className="min-h-10 shrink-0 px-4" onClick={() => send({ type: 'vote', card: agreed })}>
             {agreed === 'end' ? t.endTurn : t.reveal}
           </Button>
@@ -659,7 +654,7 @@ function Board({ view, text, send }: { view: View; text: GridText; send: Send })
         <div className="fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-lg px-4 pb-[max(1rem,env(safe-area-inset-bottom))] animate-rise">
           <div className={`rounded-card bg-night-800 p-4 shadow-[0_-10px_40px_-10px_rgba(0,0,0,0.9)] ring-2 ${TEAM_STYLE[b.turn].ring}`}>
             <p className="text-center text-lg font-black">
-              {pending.kind === 'end' ? t.endTurnAsk(t.team[b.turn]) : t.revealAsk(b.cards[pending.card]!.word, t.team[b.turn])}
+              {pending.kind === 'end' ? t.endTurnAsk(t.team[b.turn]) : t.revealAsk(<BoardWord word={b.cards[pending.card]!.word} />, t.team[b.turn])}
             </p>
             <div className="mt-3 flex gap-2">
               <Button tone="ghost" className="flex-1" onClick={() => setPending(null)}>
@@ -748,7 +743,7 @@ function Over({ view, text, send, switchGame }: { view: View; text: GridText; se
   const { t } = text;
   const b = view.board!;
   const ending = endingOf(view, text);
-  const problem = view.problem ? t.problems[view.problem] ?? view.problem : null;
+  const problem = view.problem;
   return (
     <div className="flex flex-col gap-3 animate-rise">
       <div className="text-center">
@@ -773,7 +768,7 @@ function Over({ view, text, send, switchGame }: { view: View; text: GridText; se
           </Button>
           {(['mafia', 'quest', 'words'] as const).map((family) => (
             <Button key={family} tone="ghost" onClick={() => switchGame(family)}>
-              {t.playNext(familyLabel(family, text.lang))}
+              {t.playNext(familyLabel(family))}
             </Button>
           ))}
         </>

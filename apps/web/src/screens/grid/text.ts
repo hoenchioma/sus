@@ -1,13 +1,11 @@
-import { useMemo } from 'react';
+import { createElement, Fragment, type ReactNode } from 'react';
 import type { grid } from '@sus/engine';
 import { gameName } from '../../config/games';
-import { useStored } from '../../lib/storage';
-import { formatNumber, type Lang } from '../../skins/quest';
-import { wordsTextIn, type WordsUi } from '../words/text';
+import { WORDS_TEXT, type WordsUi } from '../words/text';
 
 type Team = grid.GridTeam;
 
-/** Interface strings for the grid game, in English and Bangla. Joining and the quota notices come from the word game's. */
+/** Interface strings for the grid game. Joining and the quota notices come from the word game's. */
 export interface GridUi
   extends Pick<
     WordsUi,
@@ -37,7 +35,6 @@ export interface GridUi
   needLeader: (team: Team) => string;
   needLeaderHint: string;
   rules: string[];
-  problems: Record<string, string>;
 
   turnOf: (team: Team) => string;
   wordsLeft: string;
@@ -55,7 +52,8 @@ export interface GridUi
   keyHidden: string;
   hostPickHint: string;
   hostPick: string;
-  revealAsk: (word: string, team: string) => string;
+  /** `word` is a word off the board, which may be Bangla: the screen passes it in its own font. */
+  revealAsk: (word: ReactNode, team: string) => ReactNode;
   reveal: string;
   cancel: string;
   endTurn: string;
@@ -64,7 +62,7 @@ export interface GridUi
   votesNeeded: (needed: number, of: number) => string;
   voteEnd: string;
   /** Votes that already make a majority (someone was taken out since): any guesser confirms them. */
-  agreed: (word: string) => string;
+  agreed: (word: ReactNode) => ReactNode;
   agreedEnd: string;
   firstGuess: string;
   theyGuess: (team: string) => string;
@@ -82,8 +80,6 @@ export interface GridUi
   cues: Record<string, string>;
 }
 
-const enBase = wordsTextIn('en').t;
-const bnBase = wordsTextIn('bn').t;
 const pick = (base: WordsUi) => ({
   join: base.join,
   yourName: base.yourName,
@@ -109,7 +105,7 @@ const pick = (base: WordsUi) => ({
 const enTeam: Record<Team, string> = { a: 'Gold', b: 'Purple' };
 
 const en: GridUi = {
-  ...pick(enBase),
+  ...pick(WORDS_TEXT.t),
   game: gameName('grid', 'en'),
   board: (n) => `Board ${n}`,
   team: enTeam,
@@ -138,7 +134,6 @@ const en: GridUi = {
     'Guess a word: your own lets you keep going, a bystander or the other team’s word ends your turn.',
     'Find all your words first to win. Reveal the assassin and your team loses at once.',
   ],
-  problems: {},
 
   turnOf: (team) => `${enTeam[team]}’s turn`,
   wordsLeft: 'words left',
@@ -156,7 +151,7 @@ const en: GridUi = {
   keyHidden: 'Colours hidden',
   hostPickHint: 'Tap the word the team calls out.',
   hostPick: 'Host picks',
-  revealAsk: (word, team) => `Reveal “${word}” for ${team}?`,
+  revealAsk: (word, team) => createElement(Fragment, null, 'Reveal “', word, `” for ${team}?`),
   reveal: 'Reveal',
   cancel: 'Cancel',
   endTurn: 'End turn',
@@ -164,7 +159,7 @@ const en: GridUi = {
   voteHint: (needed, of) => `Tap a word to vote. ${en.votesNeeded(needed, of)}`,
   votesNeeded: (needed, of) => `${needed} of ${of} guessers must agree.`,
   voteEnd: 'Vote to end turn',
-  agreed: (word) => `Most of the team agrees on “${word}”.`,
+  agreed: (word) => createElement(Fragment, null, 'Most of the team agrees on “', word, '”.'),
   agreedEnd: 'Most of the team agrees to end the turn.',
   firstGuess: 'Make one guess first',
   theyGuess: (team) => `${team} is guessing`,
@@ -189,113 +184,15 @@ const en: GridUi = {
   },
 };
 
-const bd = (n: number) => formatNumber(n, 'bn');
-const bnTeam: Record<Team, string> = { a: 'সোনালি', b: 'বেগুনি' };
-
-const bn: GridUi = {
-  ...pick(bnBase),
-  game: gameName('grid', 'bn'),
-  board: (n) => `ছক ${bd(n)}`,
-  team: bnTeam,
-  teamOf: (team) => `${bnTeam[team]} দল`,
-  mode: 'শব্দ কে বাছবেন',
-  modes: {
-    host: { name: 'হোস্ট বাছবেন', hint: 'দল যে শব্দ বলবে, হোস্ট সেটায় চাপ দেবেন। শুধু হোস্ট আর দুই দলনেতার ফোন লাগবে।' },
-    vote: { name: 'সবাই ভোট দেবেন', hint: 'সবাই কোনো এক দলে যোগ দেবেন। আন্দাজকারীরা ফোনে ভোট দেবেন; দলের বেশিরভাগকে একমত হতে হবে।' },
-  },
-  leader: 'দলনেতা',
-  leaderOf: (team) => `${bnTeam[team]} দলনেতা`,
-  pickLeader: 'দলনেতা করতে কারও নামে চাপ দিন।',
-  noLeader: 'এখনো দলনেতা নেই',
-  teams: 'দল',
-  shuffleTeams: 'দল এলোমেলো করুন',
-  joinTeam: (team) => `${bnTeam[team]} দলে যান`,
-  moveTo: (team) => `→ ${bnTeam[team]}`,
-  noTeam: 'এখনো কোনো দলে নেই',
-  makeLeader: 'দলনেতা করুন',
-  changeLeader: 'দলনেতা বদলান',
-  needLeader: (team) => `${bnTeam[team]} দলের দলনেতা নেই`,
-  needLeaderHint: 'কে উত্তর দেখবেন, বাছুন। তিনি নিজের ফোনে রং দেখবেন।',
-  rules: [
-    'দুই দল, সোনালি আর বেগুনি, প্রত্যেক দলে একজন দলনেতা। ২৫টা শব্দের কোনগুলো নিজের দলের, তা শুধু দলনেতারা দেখেন।',
-    'নিজের পালায় দলনেতা জোরে একটা শব্দ আর একটা সংখ্যা বলেন: এমন সূত্র, যা দলের ততগুলো শব্দকে মেলায়।',
-    'একটা শব্দ আন্দাজ করুন: নিজের দলের হলে আবার আন্দাজ করা যায়, নিরপেক্ষ বা অন্য দলের হলে পালা শেষ।',
-    'আগে নিজের সব শব্দ খুঁজে পেলে জয়। ঘাতক খুলে ফেললে সঙ্গে সঙ্গে হার।',
-  ],
-  problems: {
-    'Choose a leader for each team': 'প্রত্যেক দলের একজন দলনেতা বাছুন',
-    'The two leaders must be different players': 'দুই দলনেতা আলাদা খেলোয়াড় হতে হবে',
-    'Each team needs at least 2 players': 'প্রত্যেক দলে কমপক্ষে ২ জন লাগবে',
-  },
-
-  turnOf: (team) => `${bnTeam[team]} দলের পালা`,
-  wordsLeft: 'শব্দ বাকি',
-  clue: 'সূত্র',
-  noClue: 'দলনেতা জোরে সূত্র বলবেন',
-  guessesLeft: (n) => `আর ${bd(n)}টা আন্দাজ`,
-  yourClue: 'আপনার সূত্র',
-  clueHint: 'জোরে বলুন। লিখে দেওয়া ঐচ্ছিক: লিখলে টিভিতে দেখাবে, আর সংখ্যার চেয়ে একটা বেশি আন্দাজ করা যাবে।',
-  clueWord: 'একটা শব্দ',
-  clueNumber: 'সংখ্যা',
-  showClue: 'টিভিতে দেখান',
-  changeClue: 'বদলান',
-  showKey: 'রং দেখান',
-  hideKey: 'রং লুকান',
-  keyHidden: 'রং লুকানো আছে',
-  hostPickHint: 'দল যে শব্দ বলবে, সেটায় চাপ দিন।',
-  hostPick: 'হোস্ট বাছবেন',
-  revealAsk: (word, team) => `${team} দলের জন্য “${word}” খুলবেন?`,
-  reveal: 'খুলুন',
-  cancel: 'বাতিল',
-  endTurn: 'পালা শেষ',
-  endTurnAsk: (team) => `${team} দলের পালা শেষ করবেন?`,
-  voteHint: (needed, of) => `ভোট দিতে শব্দে চাপ দিন। ${bn.votesNeeded(needed, of)}`,
-  votesNeeded: (needed, of) => `${bd(of)} জনের মধ্যে ${bd(needed)} জন একমত হলে খুলবে।`,
-  voteEnd: 'পালা শেষের ভোট',
-  agreed: (word) => `দলের বেশিরভাগ “${word}”-এ একমত।`,
-  agreedEnd: 'দলের বেশিরভাগ পালা শেষ করতে একমত।',
-  firstGuess: 'আগে একটা আন্দাজ করুন',
-  theyGuess: (team) => `${team} দল আন্দাজ করছে`,
-  watching: 'আপনি এই ছকটা দেখছেন।',
-  bystander: 'নিরপেক্ষ',
-  assassin: 'ঘাতক',
-
-  wins: (team) => `${team} দল জিতেছে!`,
-  assassinFound: (team) => `${team} দল ঘাতক খুলে ফেলেছে`,
-  stopped: 'ছক থামানো হয়েছে',
-  key: 'উত্তর',
-  newBoard: 'নতুন ছক',
-  backToLobby: 'লবিতে ফিরুন',
-  endBoard: 'এই ছক শেষ করুন',
-  cues: {
-    'turn:a': 'সোনালি দলের পালা।',
-    'turn:b': 'বেগুনি দলের পালা।',
-    assassin: 'ঘাতক!',
-    'win:a': 'সোনালি দল জিতেছে!',
-    'win:b': 'বেগুনি দল জিতেছে!',
-    over: 'ছক শেষ।',
-  },
-};
-
+/**
+ * The grid game's interface: always English, on every phone, the TV and in the spoken lines. Only the board's words
+ * follow the room's word language.
+ */
 export interface GridText {
-  lang: Lang;
-  setLang: (l: Lang) => void;
+  /** The interface language, for the room controls every game shares. */
+  lang: 'en';
   t: GridUi;
   num: (n: number) => string;
-  font: string;
 }
 
-function textFor(lang: Lang, setLang: (l: Lang) => void): GridText {
-  return { lang, setLang, t: lang === 'bn' ? bn : en, num: (n) => formatNumber(n, lang), font: lang === 'bn' ? 'font-bangla' : '' };
-}
-
-/** The phone's own interface language, shared with the other games (`sus.lang`). */
-export function useGridText(): GridText {
-  const [lang, setLang] = useStored<Lang>('sus.lang', 'bn');
-  return useMemo(() => textFor(lang, setLang), [lang, setLang]);
-}
-
-/** A fixed language, e.g. the TV following the room's word language. */
-export function gridTextIn(lang: Lang): GridText {
-  return textFor(lang, () => {});
-}
+export const GRID_TEXT: GridText = { lang: 'en', t: en, num: (n) => String(n) };

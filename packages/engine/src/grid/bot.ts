@@ -109,8 +109,8 @@ export const gridBot: GameBot<GridRoom, GridCommand> = {
     if (!b) return [];
     return [
       // The cue moves on with every turn change (and the board's end), and with nothing else mid-board.
-      { id: `${TURN}${room.cue?.seq ?? 0}`, label: 'Next turn · পরের পালা' },
-      { id: `${END}${b.number}`, label: 'End of the board · ছকের শেষ' },
+      { id: `${TURN}${room.cue?.seq ?? 0}`, label: 'Next turn' },
+      { id: `${END}${b.number}`, label: 'End of the board' },
     ];
   },
 
