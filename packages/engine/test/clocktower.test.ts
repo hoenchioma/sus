@@ -17,7 +17,7 @@ function setup(script: 'troubleBrewing' | 'badMoonRising' | 'sectsAndViolets' = 
 describe('Clocktower with a human Storyteller', () => {
   for (const script of ['troubleBrewing', 'badMoonRising', 'sectsAndViolets'] as const) {
     it(`deals ${script} and protects the Grimoire`, () => {
-      const { room, host, send } = setup(script);
+      const { room, env, host, send } = setup(script);
       expect(Object.keys(room.seats)).toHaveLength(script === 'troubleBrewing' ? 5 : 7);
       const id = Object.keys(room.seats)[0]!;
       const theirs = viewClocktower(room, id);
