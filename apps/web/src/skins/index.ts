@@ -32,7 +32,7 @@ const mafia: Skin = {
     mafia: {
       name: 'Mafia',
       blurb: 'Choose someone to eliminate with your team each night.',
-      lore: "Imports olive oil. There are never any olives. Every night the family meets behind the shop to pick who's getting a visit.",
+      lore: "Apparently in the olive oil business, though they've never imported a single drop. Every night the family meets up to decide who gets a special delivery.",
     },
     godfather: {
       name: 'Godfather',
