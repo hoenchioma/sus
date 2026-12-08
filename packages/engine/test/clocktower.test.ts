@@ -15,6 +15,18 @@ function setup(script: 'troubleBrewing' | 'badMoonRising' | 'sectsAndViolets' = 
 }
 
 describe('Clocktower with a human Storyteller', () => {
+  it('syncs lobby rules slides without letting a player control the TV', () => {
+    let n = 0;
+    const env = { now: 100, random: () => 0.3, id: () => `id-${++n}` };
+    const room = createClocktowerRoom('RULE', env.now);
+    for (let i = 0; i < 6; i++) joinClocktower(room, `Person ${i}`, env);
+    const host = room.hostId!, other = room.members.find((m) => m.id !== host)!.id;
+    expect(applyClocktower(room, other, { type: 'tutorial', index: 0 }, env)).toBe('Only the host can show the rules before the game');
+    expect(applyClocktower(room, host, { type: 'tutorial', index: 2 }, env)).toBeNull();
+    expect(viewClocktower(room, 'tv').tutorial).toBe(2);
+    expect(applyClocktower(room, host, { type: 'start' }, env)).toBeNull();
+    expect(viewClocktower(room, other).tutorial).toBeNull();
+  });
   for (const script of ['troubleBrewing', 'badMoonRising', 'sectsAndViolets'] as const) {
     it(`deals ${script} and protects the Grimoire`, () => {
       const { room, env, host, send } = setup(script);

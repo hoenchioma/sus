@@ -12,6 +12,7 @@ interface Ballot { by: Id; target: Id; votes: number; }
 export interface ClocktowerRoom extends RoomPeople {
   kind: 'clocktower';
   phase: 'lobby' | 'night' | 'day' | 'over';
+  tutorial: number | null;
   script: ScriptId;
   selected: string[];
   /** Some characters modify the Outsider count; the Storyteller chooses the resulting legal bag. */
@@ -39,6 +40,7 @@ export interface ClocktowerRoom extends RoomPeople {
 export type ClocktowerCommand =
   | { type: 'leave'; successor?: Id }
   | { type: 'configure'; script?: ScriptId; selected?: string[]; outsiderAdjustment?: number }
+  | { type: 'tutorial'; index: number | null }
   | { type: 'start' }
   | { type: 'choose'; targets: Id[] }
   | { type: 'nominate'; player: Id }
@@ -118,7 +120,7 @@ function fakeLunaticInfo(room: ClocktowerRoom, id: Id, random: () => number) {
 export function createClocktowerRoom(code: string, now: number): ClocktowerRoom {
   return {
     kind: 'clocktower', code, createdAt: now, members: [], hostId: null, hostLostAt: null, tvConnected: false,
-    phase: 'lobby', script: 'troubleBrewing', selected: [], outsiderAdjustment: 0, seats: {}, storytellerId: null,
+    phase: 'lobby', tutorial: null, script: 'troubleBrewing', selected: [], outsiderAdjustment: 0, seats: {}, storytellerId: null,
     bluffs: [], lunaticInfo: {}, night: 0,
     day: 0, wake: 0, queue: [], choices: {}, messages: {}, nomination: null, nominated: [], nominators: [],
     ballots: [], marked: null, high: 0, winner: null, cue: null,
@@ -183,7 +185,7 @@ function nominate(room: ClocktowerRoom, by: Id, target: Id): string | null {
   return null;
 }
 function reset(room: ClocktowerRoom) {
-  room.phase = 'lobby'; room.seats = {}; room.storytellerId = null; room.bluffs = [];
+  room.phase = 'lobby'; room.tutorial = null; room.seats = {}; room.storytellerId = null; room.bluffs = [];
   room.lunaticInfo = {}; room.outsiderAdjustment = 0; room.night = 0; room.day = 0; room.queue = [];
   room.choices = {}; room.messages = {}; room.nomination = null; room.ballots = [];
   room.marked = null; room.high = 0; room.winner = null;
@@ -198,6 +200,12 @@ export function applyClocktower(room: ClocktowerRoom, id: Id, raw: ClocktowerCom
   const host = id === room.hostId;
   const storyteller = id === room.storytellerId;
   switch (raw.type) {
+    case 'tutorial':
+      if (!host || room.phase !== 'lobby') return 'Only the host can show the rules before the game';
+      if (raw.index !== null && (!Number.isInteger(raw.index) || raw.index < 0 || raw.index > 5))
+        return 'Pick a rules slide';
+      room.tutorial = raw.index;
+      return null;
     case 'configure': {
       if (!host || room.phase !== 'lobby') return 'Only the Storyteller changes setup';
       if (raw.script !== undefined) {
@@ -232,6 +240,7 @@ export function applyClocktower(room: ClocktowerRoom, id: Id, raw: ClocktowerCom
           roleCount(room.selected, room, 'demon') !== 1) return 'Role counts do not match the player count';
       const roles = shuffle(room.selected, env.random);
       room.storytellerId = id;
+      room.tutorial = null;
       room.bluffs = shuffle(SCRIPTS[room.script].roles.filter((r) =>
         (r.type === 'townsfolk' || r.type === 'outsider') && !room.selected.includes(r.id)).map((r) => r.id),
       env.random).slice(0, 3);
@@ -413,7 +422,7 @@ export function viewClocktower(room: ClocktowerRoom, viewer: Id | 'tv') {
     deadVote: room.seats[m.id]?.alive === false && room.seats[m.id]?.deadVote === true,
   }));
   return {
-    kind: 'clocktower' as const, code: room.code, phase: room.phase, script: room.script,
+    kind: 'clocktower' as const, code: room.code, phase: room.phase, tutorial: room.tutorial, script: room.script,
     selected: storyteller || room.phase === 'over' ? room.selected : null,
     outsiderAdjustment: storyteller || room.phase === 'over' ? room.outsiderAdjustment : null,
     day: room.day, night: room.night,

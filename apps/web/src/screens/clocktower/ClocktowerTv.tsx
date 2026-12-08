@@ -1,11 +1,15 @@
 import { clocktower } from '@sus/engine';
 import { Screen } from '../../components/ui';
 import { useRoom } from '../../lib/room';
+import { RuleSlides } from '../../components/RuleSlides';
+import { CLOCKTOWER_RULES } from './rules';
 
 type View = ReturnType<typeof clocktower.viewClocktower>;
 export function ClocktowerTv({ code }: { code: string }) {
   const { view } = useRoom<View, clocktower.ClocktowerCommand>(code, 'tv');
   if (!view) return <Screen><p>Connecting to {code}.</p></Screen>;
+  if (view.tutorial !== null && view.phase === 'lobby') return <RuleSlides game="Blood on the Clocktower"
+    slides={CLOCKTOWER_RULES} index={view.tutorial} host={false} />;
   return <Screen className="max-w-none">
     <h1 className="text-center text-5xl font-black">Blood on the Clocktower  ·  {code}</h1>
     <p className="my-6 text-center text-3xl">{clocktower.SCRIPTS[view.script].name}  ·  {view.phase === 'night'
