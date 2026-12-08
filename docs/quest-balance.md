@@ -58,6 +58,8 @@ Players asked for bigger teams in large groups: with the earlier house table, on
 
 ## A table per preset (December 2026)
 
+The 7–15 tables below have since been replaced by ones that only grow with the player count: see [Tables that grow with the player count](#tables-that-grow-with-the-player-count-december-2026).
+
 Full, with every character that fits (and the Spy from 7 players), is now the default; Beginner (no extra characters, formerly "First game") and Classic (Percival and Morgana) are the other presets. On the one table every game used before, the characters moved the odds a long way: with none of them good won 49–55%, with every one that fits 60–64% at 5–9 players (Percival and the Spy) and 40–46% at 10–15 (Oberon). So each preset now has its own table.
 
 **Method.** About 1.1 million more simulated games, with the same bots as above, on the current engine. For each player count and preset, the candidates were tables whose rounds never shrink (steps of 0 or 1), with no team bigger than the good side and round 1 leaving out at least one good player; at 5–10 no round bigger than the official table's biggest. Each was screened with 1,000–2,200 games at read skill 0.6; the promising ones were run to 4,500 games or more at 0.6 (about ±1.5 points, 95%) and 1,500 at 0.4 and 0.8 (about ±2.5).
@@ -180,3 +182,89 @@ Other sizes don't help: the best Classic tables at 5–6 measured 58–59%, and 
 **Balance meter:** Full's base at 15 is now +2.8, fitted to the new table, so Full at 15 reads −1 (about 47%). At 5–6 Full reads +3 / +4 without the Spy (about 58% / 60%), and +5 / +6 with it.
 
 **Lobby sizes from the server.** In the lobby, the server now sends the split and standard team sizes it will deal with (`table` in the room view), and the lobby shows those, and the server's balance meter, instead of working them out on the phone. A phone with an older copy of the app cached still works them out itself, so it can show the earlier sizes until it updates. That can't be fixed after the fact, but from this version on, a phone shows whatever table its server deals. A new phone talking to an older server, which sends no `table`, works them out itself as before.
+
+## Tables that grow with the player count (December 2026)
+
+The per-preset tables above jumped about from one player count to the next: Full went from 4/4/4/4/4 at 10 to 3/3/4/5/6 at 11 (round 1 shrinks) and from 4/4/5/6/6 at 14 to 4/4/4/5/5 at 15; Beginner's round 4 went from 6 at 11 to 5 at 12; Classic went from 4/5/5/5/5 at 10 to 4/4/5/6/6 at 11. Each had been picked size by size. Now, from 7 players up, adding a player never makes anything smaller:
+- no round's team is smaller at n + 1 players than at n, and nor is the total of places on teams (it grows by 0–3 a step);
+- the good count and the evil count never go down.
+
+5–6 keep the official tables. The other limits stay: round 1 leaves out at least one good player, no team is bigger than the good side, at 5–10 no round is bigger than the official table's biggest, rounds within a table never shrink (steps of 0 or 1), and round 4 needs two Betrayals from 7 players. Full keeps its splits: 5/4 at 9, one evil fewer at 12–14 (8/4, 9/4, 10/4) and 10 good / 5 evil at 15.
+
+**Method.** About 360,000 more simulated games with the same bots, on top of the earlier screens. For each preset, every table measured with 2,200+ games at read skill 0.6 (and 25–75% at 0.4 and 0.8 where measured) was a candidate, and the search ran over whole 7–15 sequences, not size by size: first the fewest points outside 47–53% at 0.6 (squared, so one far-off size counts more than several near ones), then the fewest steps of more than 2 places, then the most places. The chosen tables were run to 4,500+ games at 0.6 and 1,500+ at 0.4 and 0.8.
+
+Good wins at read skill 0.4 / 0.6 / 0.8; "Before" is the per-preset table this replaces.
+
+### Beginner
+
+| Players | Good / evil | Teams (places) | Good wins | Before | Good wins before |
+|---|---|---|---|---|---|
+| 7 | 4/3 | 3/3/4/4/4 (18) | 41 / 49 / 55 | same | |
+| 8 | 5/3 | 3/4/4/5/5 (21) | 40 / 52 / 55 | same | |
+| 9 | 6/3 | 3/4/4/5/5 (21) | 41 / 53 / 59 | same | |
+| 10 | 6/4 | 3/4/4/5/5 (21) | 38 / 53 / 64 | same | |
+| 11 | 7/4 | 4/4/5/5/5 (23) | 35 / 50 / 61 | 4/4/5/6/6 | 32 / 48 / 59 |
+| 12 | 7/5 | 4/4/5/5/6 (24) | 28 / 49 / 62 | same | |
+| 13 | 8/5 | 4/5/5/5/6 (25) | 28 / 47 / 63 | same | |
+| 14 | 9/5 | 4/5/5/6/7 (27) | 29 / 50 / 61 | same | |
+| 15 | 10/5 | 5/5/5/6/7 (28) | 29 / 48 / 59 | same | |
+
+Only 11 changes: one place fewer, so 12 no longer has a smaller round 4. The official 8–10 table stays.
+
+### Classic
+
+| Players | Good / evil | Teams (places) | Good wins | Before | Good wins before |
+|---|---|---|---|---|---|
+| 7 | 4/3 | 3/4/4/4/4 (19) | 45 / 51 / 55 | same (Full's) | |
+| 8 | 5/3 | 3/4/5/5/5 (22) | 43 / 52 / 57 | 4/5/5/5/5 (Full's) | 44 / 48 / 51 |
+| 9 | 6/3 | 4/5/5/5/5 (24) | 41 / 51 / 54 | same | |
+| 10 | 6/4 | 4/5/5/5/5 (24) | 32 / 50 / 58 | same | |
+| 11 | 7/4 | 4/5/5/5/6 (25) | 33 / 50 / 62 | 4/4/5/6/6 (Beginner's) | 35 / 51 / 62 |
+| 12 | 7/5 | 4/5/5/5/6 (25) | 28 / 49 / 63 | 4/4/5/5/6 (Beginner's) | 30 / 51 / 64 |
+| 13 | 8/5 | 4/5/5/6/6 (26) | 27 / 48 / 62 | 4/5/5/5/6 (Beginner's) | 30 / 49 / 64 |
+| 14 | 9/5 | 4/5/5/6/7 (27) | 30 / 50 / 65 | same (Beginner's) | |
+| 15 | 10/5 | 5/5/5/6/7 (28) | 31 / 48 / 61 | same (Beginner's) | |
+
+Classic now has a table of its own at every count from 7, a step bigger than Beginner's from 11 (its round 2 never drops back from 5). At 8 it takes 3/4/5/5/5 instead of Full's 4/5/5/5/5, which grew by 5 places from 7.
+
+### Full
+
+| Players | Good / evil | Teams (places) | Good wins | Before | Good wins before |
+|---|---|---|---|---|---|
+| 7 | 4/3 | 3/4/4/4/4 (19) | 47 / 55 / 60 | same | |
+| 8 | 5/3 | 4/4/4/4/5 (21) | 52 / **61** / 64 | 4/5/5/5/5 | 48 / 54 / 56 |
+| 9 | 5/4 | 4/4/4/4/5 (21) | 42 / 53 / 59 | 4/4/5/5/5 | 37 / 48 / 52 |
+| 10 | 6/4 | 4/4/4/4/5 (21) | 35 / 47 / 52 | 4/4/4/4/4 | 38 / 47 / 53 |
+| 11 | 7/4 | 4/4/4/4/5 (21) | 37 / 47 / 53 | 3/3/4/5/6 | 40 / 48 / 50 |
+| 12 | 8/4 | 4/4/4/5/5 (22) | 40 / 47 / 51 | 4/4/4/5/6 | 40 / 47 / 53 |
+| 13 | 9/4 | 4/4/4/5/5 (22) | 43 / 50 / 53 | 4/4/4/5/6 | 42 / 48 / 50 |
+| 14 | 10/4 | 4/4/4/5/5 (22) | 46 / 51 / 55 | 4/4/5/6/6 | 42 / 48 / 49 |
+| 15 | 10/5 | 4/4/4/5/5 (22) | 36 / 47 / 54 | same | |
+
+(10, 12 and 15 measure 46.9, 46.9 and 46.8% at 0.6.)
+
+**Full at 8 can't get into range.** Every character that fits leans good at 7–8 (Percival and the Spy, with three evil) and evil from 10 (Oberon), so Full wants big teams at 8 and small ones from 10 up, and teams that only grow can't have both. At 8 every table of 20–22 places gives good about 61% (4/4/4/4/4: 62; 4/4/4/4/5: 61; 4/4/4/5/5: 61; the official 3/4/4/5/5: 61); bigger ones get closer (4/4/5/5/5: 56.5; 4/5/5/5/5: 54) but then every table from 9 to 15 must be at least that big:
+
+| Full's teams from 8 up at least | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 |
+|---|---|---|---|---|---|---|---|---|
+| 4/4/4/4/5 (chosen) | 61 | 53 | 47 | 47 | 47 | 50 | 51 | 47 |
+| 4/4/5/5/5 | 56.5 | 48 | 42 | 42 | 44 | 47 | 49 | 45 |
+| 4/5/5/5/5 | 54 | 43 | – | – | 41.5 | 43.5 | 49 | 42 |
+
+Good wins at 0.6 (– not measured; the 4/5/5/5/5 row's 9 and 12–14 from 1,200 games each). One size at 61% (where the official table also gives 61%) was preferred to four sizes at 42–45%. Full at 7 is 55%, as close as the round-1 limit allows (4/4/4/4/4 would take every good player on round 1).
+
+**Full at 12–15.** With 15 at 10 good / 5 evil, its teams cap every table below it. Two caps were compared (good wins at 0.6):
+
+| 12–15 teams | 12 (8/4) | 13 (9/4) | 14 (10/4) | 15 (10/5) |
+|---|---|---|---|---|
+| **4/4/4/5/5 (chosen)** | 46.9 | 50.3 | 50.7 | 46.8 |
+| 4/4/4/5/6 | 47.2 | 48.1 | 51.4 | 45.5 |
+| 4/4/5/5/5 | 43.6 | 47.2 | 49.2 | 44.8 |
+
+4/4/4/5/6, one place bigger, would leave 15 leaning evil (45.5%); 4/4/4/5/5 keeps all four within 47–53 (12 and 15 at its edge). 12–14 lose 1–3 places against the tables before.
+
+**Sizes out of range** at read skill 0.6: Full at 8 (61%; closest in an only-growing sequence) and Full at 7 (55%, as before). Full at 5–6 is unchanged (58–59%, see above). Every other preset and size is within 47–53%; at 0.4 and 0.8 all are within 27–65%.
+
+**Which table a toggled mix plays with** still follows `questTableId`: a preset's own characters get its table, any other mix the table the meter rates closest to even. Classic's table is now one of the choices at every count from 7, so some mixes moved: Percival or the Spy alone at 8 now get Classic's table (Full's at 8 is no longer the biggest), Mordred alone or with Classic's characters at 11–14 Classic's instead of Beginner's, and Percival with Oberon and the Spy at 14 Classic's 9/5 instead of Full's 10/4. None of these tables has been live, so no dealt game is affected.
+
+**Balance meter:** the bases were refitted so each preset on its own table reads what it measured (Full at 8 now reads +4, about 61%). Checked against 24 toggled setups (2,000 games each) on the tables the rule picks: off by 1.8 points of win rate on average (largest 3.7).

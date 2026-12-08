@@ -78,26 +78,27 @@ On phones, a player kicked, banned or leaving during a game keeps their seat: it
 
 **Presets:** **Full** (the default for a new room and a new one-phone game: every character that fits at the player count, and the Spy from 7 players), **Classic** (Mohon Lal / Percival and Ghoseti Begum / Morgana) and **Beginner** (no extra characters; it used to be called First game). Rooms and one-phone setups saved before keep their settings.
 
-Each preset has its own table, tuned from simulated games so the good side wins about half the time at every player count (good / evil, then the team size for rounds 1–5; see [docs/quest-balance.md](docs/quest-balance.md)):
+Each preset has its own table, tuned from simulated games so the good side wins about half the time at every player count (good / evil, then the team size for rounds 1–5; see [docs/quest-balance.md](docs/quest-balance.md)). From 7 players up the tables only grow: adding a player never makes a round's team, the total places on teams, or the good or evil count smaller.
 
 | Players | Beginner | Classic | Full |
 |---|---|---|---|
 | 5 | 3/2: 2/3/2/3/3 | same | same |
 | 6 | 4/2: 2/3/4/3/4 | same | same |
 | 7 | 4/3: 3/3/4/4/4 | 4/3: 3/4/4/4/4 | 4/3: 3/4/4/4/4 |
-| 8 | 5/3: 3/4/4/5/5 | 5/3: 4/5/5/5/5 | 5/3: 4/5/5/5/5 |
-| 9 | 6/3: 3/4/4/5/5 | 6/3: 4/5/5/5/5 | 5/4: 4/4/5/5/5 |
-| 10 | 6/4: 3/4/4/5/5 | 6/4: 4/5/5/5/5 | 6/4: 4/4/4/4/4 |
-| 11 | 7/4: 4/4/5/6/6 | as Beginner | 7/4: 3/3/4/5/6 |
-| 12 | 7/5: 4/4/5/5/6 | as Beginner | 8/4: 4/4/4/5/6 |
-| 13 | 8/5: 4/5/5/5/6 | as Beginner | 9/4: 4/4/4/5/6 |
-| 14 | 9/5: 4/5/5/6/7 | as Beginner | 10/4: 4/4/5/6/6 |
-| 15 | 10/5: 5/5/5/6/7 | as Beginner | 10/5: 4/4/4/5/5 |
+| 8 | 5/3: 3/4/4/5/5 | 5/3: 3/4/5/5/5 | 5/3: 4/4/4/4/5 |
+| 9 | 6/3: 3/4/4/5/5 | 6/3: 4/5/5/5/5 | 5/4: 4/4/4/4/5 |
+| 10 | 6/4: 3/4/4/5/5 | 6/4: 4/5/5/5/5 | 6/4: 4/4/4/4/5 |
+| 11 | 7/4: 4/4/5/5/5 | 7/4: 4/5/5/5/6 | 7/4: 4/4/4/4/5 |
+| 12 | 7/5: 4/4/5/5/6 | 7/5: 4/5/5/5/6 | 8/4: 4/4/4/5/5 |
+| 13 | 8/5: 4/5/5/5/6 | 8/5: 4/5/5/6/6 | 9/4: 4/4/4/5/5 |
+| 14 | 9/5: 4/5/5/6/7 | 9/5: 4/5/5/6/7 | 10/4: 4/4/4/5/5 |
+| 15 | 10/5: 5/5/5/6/7 | 10/5: 5/5/5/6/7 | 10/5: 4/4/4/5/5 |
 
 - The 5–10 Beginner sizes are the official ones, except 7.
 - Full leaves the Spy out below 7 players, as the rulebook advises, and brings it in when the room reaches 7; a Spy the host turns on or off stays that way. Even so, Full leans good at 5–6 (about 58–59%) whatever the sizes; the balance meter says so.
+- Full leans good at 8 (about 61%, as on the official table): its characters want big teams at 8 and small ones from 10 up, and teams that only grow can't have both. The balance meter says so.
 - Full at 15 keeps 10 good / 5 evil, with smaller teams, so every Polashi card has a named character.
-- The table follows the characters that are on, not the preset's name. A preset's own characters get its table. Any other mix gets whichever table the balance meter rates closest to even: Oberon alone at 10+ plays with Full's table, for example, and Full without Oberon at 11+ with Beginner's.
+- The table follows the characters that are on, not the preset's name. A preset's own characters get its table. Any other mix gets whichever table the balance meter rates closest to even: Oberon alone at 10+ plays with Full's table, for example, and Full without Oberon at 11+ with Beginner's or Classic's.
 
 ### Chameleon
 
