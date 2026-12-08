@@ -33,7 +33,12 @@ function liveState(room: Room): State | null {
 function nightMove(room: Room, id: PlayerId, state: State, env: Env): Command | null {
   const night = room.night!;
   const setup = room.setup!;
-  if (!state.alive[id]) return null;
+  if (!state.alive[id]) {
+    // A ghost makes its guesses (the "Ghost guesses" rule) at a random living player.
+    const index = (night.cards[id] ?? []).findIndex((c) => c.ghost && c.target === undefined);
+    const target = pick(setup.players.map((p) => p.id).filter((p) => state.alive[p]), env.random);
+    return index >= 0 && target ? { type: 'pick', card: index, target } : null;
+  }
   if (night.stage === 'ready') return night.ready.includes(id) ? null : { type: 'ready' };
   if (night.stage !== 'awake') return null;
   const narrated = room.settings.nightStyle === 'narrated';

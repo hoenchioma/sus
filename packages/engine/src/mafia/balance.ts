@@ -29,6 +29,7 @@ const total = (roles: RoleCounts) => Object.values(roles).reduce((a, b) => a + (
 export function rolePoints(role: RoleId, rules: RuleChoices, roles: RoleCounts): number {
   const r = effectiveRules(rules, roles);
   if (role === 'godfather' && r.godfatherInnocent) return -11;
+  if (role === 'serialKiller' && !r.skProtectable) return ROLES[role].points - 1;
   return ROLES[role].points;
 }
 
@@ -38,7 +39,8 @@ export function score(roles: RoleCounts, chosen: RuleChoices): { score: number; 
 
   for (const role of ROLE_IDS) {
     const n = count(roles, role);
-    if (n && teamOf(role) !== 'neutral') {
+    // The Serial Killer is neutral, but it kills the town too, and nobody else can win while it lives.
+    if (n && (teamOf(role) !== 'neutral' || role === 'serialKiller')) {
       breakdown.push({ label: role, points: n * rolePoints(role, chosen, roles) });
     }
   }
@@ -65,20 +67,14 @@ export function bandOf(score: number): Band {
 }
 
 const LEVELS: ThreatLevel[] = ['none', 'medium', 'high', 'very-high'];
-const raise = (level: ThreatLevel, by = 1) =>
-  LEVELS[Math.min(LEVELS.length - 1, LEVELS.indexOf(level) + by)]!;
 const max = (a: ThreatLevel, b: ThreatLevel) => (LEVELS.indexOf(a) >= LEVELS.indexOf(b) ? a : b);
 
-export function neutralThreat(roles: RoleCounts, chosen: RuleChoices): ThreatLevel {
-  const rules = effectiveRules(chosen, roles);
+export function neutralThreat(roles: RoleCounts, _chosen: RuleChoices): ThreatLevel {
   const small = total(roles) <= 8;
   let level: ThreatLevel = 'none';
   if (count(roles, 'jester')) level = 'medium';
-  if (count(roles, 'serialKiller')) {
-    let killer: ThreatLevel = small ? 'very-high' : 'high';
-    if (!rules.skProtectable) killer = raise(killer);
-    level = max(level, killer);
-  }
+  // An unstoppable Serial Killer doesn't win more often in simulated games (it costs the town a point, in the score).
+  if (count(roles, 'serialKiller')) level = max(level, small ? 'very-high' : 'high');
   return level;
 }
 

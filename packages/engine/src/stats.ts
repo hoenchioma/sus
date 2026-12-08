@@ -154,6 +154,12 @@ function mafiaRecord(meta: Meta, input: MafiaInput): GameRecord {
       right = setup.roles[p.target] === p.role;
       add(by, 'roleGuesses');
       if (right) add(by, 'roleGuessesRight');
+    } else if (p.kind === 'predictMafia') {
+      // A ghost from the Mafia knows the answer: not counted.
+      if (teamOfSeat(p.by) === 'mafia') continue;
+      right = !!setup.roles[p.target] && teamOf(setup.roles[p.target]!) === 'mafia';
+      add(by, 'mafiaGuesses');
+      if (right) add(by, 'mafiaGuessesRight');
     } else {
       const death = final.deaths.find((d) => d.player === p.target);
       right = !!death && steps[death.step]?.kind === 'night' && phaseOf(death.step).number === p.night;
@@ -191,7 +197,7 @@ function mafiaRecord(meta: Meta, input: MafiaInput): GameRecord {
     deaths: final.deaths.map((d) => ({ seat: s(d.player), cause: d.cause, step: d.step })),
     ballots: input.ballots.map((b) => ({ day: b.day, runoff: b.runoff, voter: s(b.voter), target: s(b.target), ghost: b.ghost })),
     killVotes: input.killVotes.map((k) => ({ night: k.night, by: s(k.by), target: s(k.target) })),
-    predictions: input.predictions.map((p) => ({ night: p.night, by: s(p.by), kind: p.kind, role: p.role, target: s(p.target) })),
+    predictions: input.predictions.map((p) => ({ night: p.night, by: s(p.by), kind: p.kind, role: p.role, target: s(p.target), ghost: p.ghost })),
     ...(input.stopped
       ? {
           stoppedAt: {

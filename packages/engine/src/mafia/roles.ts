@@ -48,7 +48,7 @@ export const ROLES: Record<RoleId, RoleDef> = {
   lover: { id: 'lover', team: 'village', points: 3, unique: true, prompt: 'lover' },
   vigilante: { id: 'vigilante', team: 'village', points: 3, unique: true, prompt: 'vigilante', complex: true },
   mayor: { id: 'mayor', team: 'village', points: 3, unique: true },
-  serialKiller: { id: 'serialKiller', team: 'neutral', points: 0, unique: true, prompt: 'serialKiller', complex: true },
+  serialKiller: { id: 'serialKiller', team: 'neutral', points: -5, unique: true, prompt: 'serialKiller', complex: true },
   jester: { id: 'jester', team: 'neutral', points: 0, unique: true, complex: true },
 };
 
