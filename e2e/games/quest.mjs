@@ -108,8 +108,13 @@ export async function playQuest(browser, base, artifacts, { skin, players: count
     const spy = page.getByText(/🕵️ (Choose someone to inspect|কাকে পরীক্ষা করবেন)/);
     if (await visible(spy)) {
       if (!(await pick(spy.locator('xpath=ancestor::div[contains(@class,"rounded-card")]').locator('button')))) return false;
-      spiesPicked++;
-      return true;
+      // Count it once this phone has moved past the picker: until its view catches up (slower on the live site), a
+      // later pass would see the same picker and tap it again, and the server, already past it, refuses that tap.
+      // A pick that never reached the server (a phone reconnecting drops it) leaves the picker up: not counted, and
+      // the next pass taps again; the game's deadline catches a picker that never goes.
+      const moved = await spy.waitFor({ state: 'hidden', timeout: 15_000 }).then(() => true, () => false);
+      if (moved) spiesPicked++;
+      return moved;
     }
 
     if (await visible(page.getByText(/point them out|দেখিয়ে দিন/i))) return pick(page.locator('button.from-mafia'));
