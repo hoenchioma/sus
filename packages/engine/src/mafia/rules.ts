@@ -267,8 +267,9 @@ export const PRESETS: Record<'classic' | 'beginner' | 'hidden' | 'ghosts' | 'few
     label: 'Ghosts',
     description: 'Roles stay secret on death, and the dead keep playing: a ghost chat, nightly guesses and one ghost vote.',
     rules: { ghostChat: true, ghostGuess: true, ghostVote: true },
-    // Calling dead roles at night too keeps the narration from telling who has died.
-    forced: { deathReveal: 'none', deadRoleReminder: 'on' },
+    // Calling dead roles at night too keeps the narration from telling who has died, and a voted-out Lover taking
+    // their partner with them would give both away.
+    forced: { deathReveal: 'none', deadRoleReminder: 'on', loverDayDeath: false },
     hideComplexRoles: false,
     online: true,
   },

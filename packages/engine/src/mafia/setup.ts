@@ -5,41 +5,50 @@ import type { Player, PlayerId } from './types';
 type Mix = Partial<Record<RoleId, number>>;
 
 /**
- * The group's setup (a Serial Killer alongside the Mafia, with Detective, Doctor and Lover) with one Mafia member
- * where the group had two: with two it leaned Mafia in simulated games (the Village won about a quarter of them at 12).
- * The Godfather, one Mafia member and the Serial Killer stay at every count; only the town's power roles change, to
- * keep the Village winning about 40–52% at middling read skill (see docs/mafia-balance.md).
+ * The group's setup (a Serial Killer alongside the Godfather and Mafia, with Detective, Doctor and Lover, and the house
+ * rules below) with one Mafia member where the group had two: with two it leaned Mafia in simulated games (the Village
+ * won about a quarter of them at 12). That core stays at every count from 10 to 14; more roles join it as the group
+ * grows (a Bodyguard, Vigilante and Mayor for the town, a Jester, and at 14 a Roleblocker for the Mafia), chosen by
+ * simulation to keep the Village winning about 42–52% at middling read skill (see docs/mafia-balance.md).
  */
-const GROUP = (villagers: number, town: Mix = { detective: 1, doctor: 1, lover: 1 }): Mix => ({
+const GROUP = (villagers: number, extra: Mix): Mix => ({
   godfather: 1,
   mafia: 1,
   serialKiller: 1,
-  ...town,
+  detective: 1,
+  doctor: 1,
+  lover: 1,
+  ...extra,
   villager: villagers,
 });
 
 /** The house rules that group played with, suggested with its setup at 10–14. */
 const GROUP_RULES: RuleChoices = { loverDayDeath: true, skProtectable: false, votesNeeded: 'half', tieBreak: 'random' };
 
+const TOWN = { bodyguard: 1, vigilante: 1, mayor: 1 } as const;
+
 // 5–9 and 15 were validated in simulated games (about 40–60% Village wins at middling read skill); 10–14 are the
-// group's setup above. 6 and 15 players also need "No kills on night 1" to get there, which suggestedRules returns.
+// group's setup above. 6, 10, 14 and 15 players also need "No kills on night 1" to get there, which suggestedRules
+// returns.
 const SUGGESTED: Record<number, Mix> = {
   5: { mafia: 1, doctor: 1, villager: 3 },
   6: { mafia: 2, detective: 1, doctor: 1, villager: 2 },
   7: { godfather: 1, mafia: 1, detective: 1, doctor: 1, lover: 1, villager: 2 },
-  8: { godfather: 1, mafia: 1, detective: 1, doctor: 1, villager: 4 },
-  9: { godfather: 1, mafia: 1, detective: 1, villager: 6 },
-  // A Vigilante at 10 gives the Village back what the small town lacks; past 12 the Lover, then the Detective, step
-  // aside (each extra Villager is worth more to the town than the next power role).
-  10: GROUP(3, { detective: 1, doctor: 1, lover: 1, vigilante: 1 }),
-  11: GROUP(5),
-  12: GROUP(6),
-  13: GROUP(8, { detective: 1, doctor: 1 }),
-  14: GROUP(10, { doctor: 1 }),
+  // 8 and 9 gained a Bodyguard and a Mayor (for two Villagers) with the same balance: more to play with.
+  8: { godfather: 1, mafia: 1, detective: 1, doctor: 1, bodyguard: 1, mayor: 1, villager: 2 },
+  9: { godfather: 1, mafia: 1, detective: 1, bodyguard: 1, mayor: 1, villager: 4 },
+  // Three killers among ten is hard on the town: every town role it can have, and no kills on night 1.
+  10: GROUP(1, TOWN),
+  11: GROUP(2, TOWN),
+  // A Jester (the game goes on when they win) from 12 takes a little from the town; at 13 the Vigilante sits out, and
+  // at 14 a Roleblocker joins the Mafia, with no kills on night 1 to make up for most of it.
+  12: GROUP(2, { ...TOWN, jester: 1 }),
+  13: GROUP(4, { bodyguard: 1, mayor: 1, jester: 1 }),
+  14: GROUP(3, { roleblocker: 1, ...TOWN, jester: 1 }),
   15: { godfather: 1, mafia: 3, detective: 1, doctor: 1, bodyguard: 1, lover: 1, vigilante: 1, mayor: 1, villager: 5 },
 };
 
-const NO_KILL_NIGHT_1 = new Set([6, 15]);
+const NO_KILL_NIGHT_1 = new Set([6, 10, 14, 15]);
 
 /** Every rule a suggestion sets, at its default: a player count that doesn't change one puts it back. */
 const SUGGESTION_DEFAULTS: RuleChoices = {
@@ -48,45 +57,37 @@ const SUGGESTION_DEFAULTS: RuleChoices = {
   skProtectable: true,
   votesNeeded: 'majority',
   tieBreak: 'bothDie',
+  jesterEnds: true,
 };
 
-/** A suggested mix with one `from` made a `to` instead. */
-function swap(mix: Mix, from: RoleId, to: RoleId): Mix {
-  const next: Mix = { ...mix, [to]: (mix[to] ?? 0) + 1 };
-  if ((mix[from] ?? 0) > 1) next[from] = mix[from]! - 1;
-  else delete next[from];
-  return next;
-}
-
 /**
- * A preset's own suggestions, where it has them: 8–14 players, each balanced by simulation so the Village wins about as
- * often as with the Classic suggestion for the same count (see docs/mafia-balance.md). Elsewhere a preset uses the
- * general suggestion.
+ * A preset's own suggestions, where it has them: 8–14 players, each balanced by simulation to keep the Village winning
+ * about 42–52% at middling read skill where the roles allow it (see docs/mafia-balance.md). Elsewhere a preset uses
+ * the general suggestion.
  */
 const PRESET_SUGGESTED: Partial<Record<PresetId, Record<number, { counts: Mix; rules?: RuleChoices }>>> = {
-  // Hidden roles and ghost votes cost the Village a few points, more in bigger games; an extra protector or power
-  // role, or no kill on night 1, gives them back.
+  // Hidden roles and ghost votes cost the Village a few points: a Lover at 8, a Doctor at 9 or no kill on night 1 at
+  // 10–11 give them back, and the Vigilante and Roleblocker sit out at 14, where the town does well without them.
   ghosts: {
-    8: { counts: { godfather: 1, mafia: 1, detective: 1, doctor: 1, bodyguard: 1, lover: 1, villager: 2 } },
-    9: { counts: { godfather: 1, mafia: 1, detective: 1, doctor: 1, villager: 5 } },
+    8: { counts: { godfather: 1, mafia: 1, detective: 1, doctor: 1, bodyguard: 1, lover: 1, mayor: 1, villager: 1 } },
+    9: { counts: { godfather: 1, mafia: 1, detective: 1, doctor: 1, bodyguard: 1, mayor: 1, villager: 3 } },
     10: { counts: SUGGESTED[10]! },
-    11: { counts: SUGGESTED[11]! },
-    12: { counts: swap(SUGGESTED[12]!, 'villager', 'vigilante') },
-    13: { counts: SUGGESTED[13]!, rules: { noKillNight1: true } },
-    14: { counts: swap(SUGGESTED[14]!, 'villager', 'detective') },
+    11: { counts: GROUP(1, { ...TOWN, jester: 1 }), rules: { noKillNight1: true } },
+    12: { counts: SUGGESTED[12]! },
+    13: { counts: GROUP(3, { ...TOWN, jester: 1 }) },
+    14: { counts: GROUP(5, { bodyguard: 1, mayor: 1, jester: 1 }), rules: { noKillNight1: false } },
   },
-  // An extra Bodyguard and no kill on night 1 (the preset's rule) favour the Village; a Godfather who looks innocent
-  // to the Detective (also the preset's) gives some of it back. A third Mafia member instead would cost the Village
-  // 20–30 points.
+  // A Bodyguard and no kill on night 1 (the preset's rule) favour the Village; a Godfather who looks innocent to the
+  // Detective (also the preset's) gives some of it back. Where the general suggestion already has both (10), the
+  // Godfather's cover tips it a little towards the Mafia (about 38%); 14 loses the Jester.
   fewerDeaths: {
-    8: { counts: { godfather: 1, mafia: 1, detective: 1, doctor: 1, bodyguard: 1, villager: 3 } },
-    9: { counts: { godfather: 1, mafia: 1, detective: 1, bodyguard: 1, villager: 5 } },
-    10: { counts: swap(SUGGESTED[10]!, 'villager', 'bodyguard') },
-    11: { counts: swap(SUGGESTED[11]!, 'villager', 'bodyguard') },
-    12: { counts: swap(SUGGESTED[12]!, 'villager', 'bodyguard') },
-    13: { counts: swap(SUGGESTED[13]!, 'villager', 'bodyguard') },
-    // No Detective at 14, so the Godfather's cover does nothing: the Bodyguard takes the Doctor's place instead.
-    14: { counts: swap(SUGGESTED[14]!, 'doctor', 'bodyguard') },
+    8: { counts: { godfather: 1, mafia: 1, detective: 1, doctor: 1, bodyguard: 1, lover: 1, villager: 2 } },
+    9: { counts: SUGGESTED[9]! },
+    10: { counts: SUGGESTED[10]! },
+    11: { counts: GROUP(1, { ...TOWN, jester: 1 }) },
+    12: { counts: SUGGESTED[12]! },
+    13: { counts: SUGGESTED[13]! },
+    14: { counts: GROUP(4, { roleblocker: 1, ...TOWN }) },
   },
 };
 
@@ -110,6 +111,8 @@ export function suggestedRules(players: number, preset?: PresetId): RuleChoices 
   const n = clampPlayers(players);
   const rules: RuleChoices = { ...SUGGESTION_DEFAULTS, noKillNight1: NO_KILL_NIGHT_1.has(n) };
   if (n >= 10 && n <= 14) Object.assign(rules, GROUP_RULES);
+  // A suggested Jester wins without ending the game: when it ends it, the Jester wins about a third of simulated games.
+  if (suggestedRoles(n, preset).jester) rules.jesterEnds = false;
   if (!preset) return rules;
   Object.assign(rules, presetHolds(preset), PRESET_SUGGESTED[preset]?.[n]?.rules);
   return rules;

@@ -34,33 +34,41 @@ let ids = 0;
 const env = (now = 0, random = () => 0.42): Env => ({ now, random, id: () => `id${++ids}` });
 const total = (c: Partial<Record<RoleId, number>>) => Object.values(c).reduce((a, b) => a + (b ?? 0), 0);
 
-/** The group's 12-player setup with one Mafia member fewer (a Villager instead): the suggestion at 12. */
+/** The group's 12-player setup with one Mafia member fewer (a Villager instead): the core of the suggestions at 10–14. */
 const PLAYED_12 = { godfather: 1, mafia: 1, serialKiller: 1, detective: 1, doctor: 1, lover: 1, villager: 6 };
 const PLAYED_RULES = { loverDayDeath: true, skProtectable: false, votesNeeded: 'half', tieBreak: 'random' };
+const CORE = { godfather: 1, mafia: 1, serialKiller: 1, detective: 1, doctor: 1, lover: 1 };
+const TOWN = { bodyguard: 1, vigilante: 1, mayor: 1 };
 
 describe('suggested setups', () => {
-  it("suggests the group's setup at 12 with one Mafia member fewer, and its house rules", () => {
-    expect(suggestedRoles(12)).toEqual(PLAYED_12);
-    expect(suggestedRules(12)).toMatchObject({ ...PLAYED_RULES, noKillNight1: false });
+  it("builds on the group's setup at 12, with one Mafia member fewer, more roles and its house rules", () => {
+    expect(suggestedRoles(12)).toEqual({ ...CORE, ...TOWN, jester: 1, villager: 2 });
+    expect(suggestedRules(12)).toMatchObject({ ...PLAYED_RULES, noKillNight1: false, jesterEnds: false });
   });
 
-  it('keeps the Godfather, one Mafia member and the Serial Killer at 10–14, changing only the town', () => {
-    expect(suggestedRoles(10)).toEqual({ ...PLAYED_12, vigilante: 1, villager: 3 });
-    expect(suggestedRoles(11)).toEqual({ ...PLAYED_12, villager: 5 });
-    expect(suggestedRoles(13)).toEqual({ godfather: 1, mafia: 1, serialKiller: 1, detective: 1, doctor: 1, villager: 8 });
-    expect(suggestedRoles(14)).toEqual({ godfather: 1, mafia: 1, serialKiller: 1, doctor: 1, villager: 10 });
+  it('keeps the whole core at 10–14 and adds roles rather than taking any away', () => {
+    expect(suggestedRoles(10)).toEqual({ ...CORE, ...TOWN, villager: 1 });
+    expect(suggestedRoles(11)).toEqual({ ...CORE, ...TOWN, villager: 2 });
+    expect(suggestedRoles(13)).toEqual({ ...CORE, bodyguard: 1, mayor: 1, jester: 1, villager: 4 });
+    expect(suggestedRoles(14)).toEqual({ ...CORE, roleblocker: 1, ...TOWN, jester: 1, villager: 3 });
     for (let n = 10; n <= 14; n++) {
-      expect(suggestedRoles(n)).toMatchObject({ godfather: 1, mafia: 1, serialKiller: 1 });
+      for (const preset of [undefined, 'ghosts', 'fewerDeaths'] as const) expect(suggestedRoles(n, preset)).toMatchObject(CORE);
       expect(suggestedRules(n)).toMatchObject(PLAYED_RULES);
+      // A suggested Jester wins without ending the game.
+      expect(suggestedRules(n).jesterEnds).toBe(!suggestedRoles(n).jester);
     }
+    expect(suggestedRules(10).noKillNight1).toBe(true);
+    expect(suggestedRules(14).noKillNight1).toBe(true);
+    expect([11, 12, 13].map((n) => suggestedRules(n).noKillNight1)).toEqual([false, false, false]);
   });
 
-  it('keeps the other sizes as they were, and puts the 10–14 house rules back when the count leaves that range', () => {
-    expect(suggestedRoles(8)).toEqual({ godfather: 1, mafia: 1, detective: 1, doctor: 1, villager: 4 });
-    expect(suggestedRoles(9)).toEqual({ godfather: 1, mafia: 1, detective: 1, villager: 6 });
+  it('adds a Bodyguard and a Mayor at 8–9, keeps the other sizes, and puts the 10–14 rules back when the count leaves that range', () => {
+    expect(suggestedRoles(8)).toEqual({ godfather: 1, mafia: 1, detective: 1, doctor: 1, bodyguard: 1, mayor: 1, villager: 2 });
+    expect(suggestedRoles(9)).toEqual({ godfather: 1, mafia: 1, detective: 1, bodyguard: 1, mayor: 1, villager: 4 });
     expect(suggestedRoles(15)).toEqual({ godfather: 1, mafia: 3, detective: 1, doctor: 1, bodyguard: 1, lover: 1, vigilante: 1, mayor: 1, villager: 5 });
     expect(suggestedRules(15).noKillNight1).toBe(true);
-    expect(suggestedRules(9)).toMatchObject({ loverDayDeath: false, skProtectable: true, votesNeeded: 'majority', tieBreak: 'bothDie', noKillNight1: false });
+    expect(suggestedRules(9)).toMatchObject({ loverDayDeath: false, skProtectable: true, votesNeeded: 'majority', tieBreak: 'bothDie', noKillNight1: false, jesterEnds: true });
+    expect(rulesForNewCount(suggestedRules(12), 12, 9)).toMatchObject({ jesterEnds: true, tieBreak: 'bothDie' });
   });
 
   it('gives every preset a valid setup of the right size at every count', () => {
@@ -135,12 +143,37 @@ describe('presets', () => {
     }
   });
 
-  it('Ghosts at 10–14: the Classic mix with a power role or no kill on night 1 where the hidden roles cost the Village most', () => {
-    expect(presetSetup('ghosts', 10).counts).toEqual(suggestedRoles(10));
-    expect(presetSetup('ghosts', 11).counts).toEqual(suggestedRoles(11));
-    expect(presetSetup('ghosts', 12).counts).toEqual({ ...suggestedRoles(12), vigilante: 1, villager: 5 });
-    expect(presetSetup('ghosts', 13)).toMatchObject({ counts: suggestedRoles(13), rules: { noKillNight1: true } });
-    expect(presetSetup('ghosts', 14).counts).toEqual({ ...suggestedRoles(14), detective: 1, villager: 9 });
+  it('Ghosts at 10–14: the core with more roles, no kill on night 1 at 10–11, and the Lover never taking their partner on a vote', () => {
+    expect(presetSetup('ghosts', 10)).toMatchObject({ counts: suggestedRoles(10), rules: { noKillNight1: true } });
+    expect(presetSetup('ghosts', 11)).toMatchObject({ counts: { ...CORE, ...TOWN, jester: 1, villager: 1 }, rules: { noKillNight1: true, jesterEnds: false } });
+    expect(presetSetup('ghosts', 12)).toMatchObject({ counts: suggestedRoles(12), rules: { noKillNight1: false } });
+    expect(presetSetup('ghosts', 13)).toMatchObject({ counts: { ...CORE, ...TOWN, jester: 1, villager: 3 }, rules: { noKillNight1: false } });
+    expect(presetSetup('ghosts', 14)).toMatchObject({ counts: { ...CORE, bodyguard: 1, mayor: 1, jester: 1, villager: 5 }, rules: { noKillNight1: false } });
+    for (let n = 5; n <= 15; n++) {
+      const { counts, rules } = presetSetup('ghosts', n);
+      expect(rules.loverDayDeath).toBe(false);
+      const r = resolveMafiaRules({ ...rules, loverDayDeath: true }, { ...counts, lover: 1 }, 'ghosts');
+      expect(r.values.loverDayDeath).toBe(false);
+      expect(r.status.loverDayDeath).toEqual({ kind: 'locked', reason: 'Set by the Ghosts preset' });
+    }
+    // Moving between counts keeps it off, though Classic turns it on at 10–14.
+    expect(rulesForNewCount(suggestedRules(9, 'ghosts'), 9, 12, 'ghosts').loverDayDeath).toBe(false);
+  });
+
+  it('gives the presets more roles at 8–9 too', () => {
+    expect(suggestedRoles(8, 'ghosts')).toEqual({ ...suggestedRoles(8), lover: 1, villager: 1 });
+    expect(suggestedRoles(9, 'ghosts')).toEqual({ ...suggestedRoles(9), doctor: 1, villager: 3 });
+    expect(suggestedRoles(8, 'fewerDeaths')).toEqual({ godfather: 1, mafia: 1, detective: 1, doctor: 1, bodyguard: 1, lover: 1, villager: 2 });
+    expect(suggestedRoles(9, 'fewerDeaths')).toEqual(suggestedRoles(9));
+  });
+
+  it('Fewer early deaths at 10–14: the core with more roles, and a Roleblocker at 14', () => {
+    expect(presetSetup('fewerDeaths', 10).counts).toEqual(suggestedRoles(10));
+    expect(presetSetup('fewerDeaths', 11).counts).toEqual({ ...CORE, ...TOWN, jester: 1, villager: 1 });
+    expect(presetSetup('fewerDeaths', 12).counts).toEqual(suggestedRoles(12));
+    expect(presetSetup('fewerDeaths', 13).counts).toEqual(suggestedRoles(13));
+    expect(presetSetup('fewerDeaths', 14).counts).toEqual({ ...CORE, roleblocker: 1, ...TOWN, villager: 4 });
+    for (let n = 10; n <= 14; n++) expect(presetSetup('fewerDeaths', n).rules).toMatchObject({ ...PLAYED_RULES, noKillNight1: true, godfatherInnocent: true });
   });
 
   it('treats an unknown preset (from a newer version, say) as Classic', () => {
