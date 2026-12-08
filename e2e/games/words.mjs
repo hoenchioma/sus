@@ -148,7 +148,10 @@ export async function play(browser, base, artifacts) {
       if (!(await visible(page.getByText(re.goRound)))) throw new Error('the clues screen has no "go round" line');
       // Another phone's screen can be a moment behind the host's (its view arrives a little later): wait for it.
       const movesOn = await players[2].page.getByText(re.hostMovesOn).first().waitFor({ timeout: 5000 }).then(() => true, () => false);
-      if (!movesOn) throw new Error(`${players[2].name} doesn't see that the host moves on`);
+      if (!movesOn) {
+        const screen = (await players[2].page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300);
+        throw new Error(`${players[2].name} doesn't see that the host moves on; their screen: ${screen}`);
+      }
       const tapped = await tap(cluesDone);
       if (tapped) cluesEnded += 1;
       return tapped;

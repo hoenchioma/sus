@@ -356,14 +356,17 @@ describe('word game: review fixes', () => {
     expect(typeof joinWords(r, banned.name, env())).toBe('object');
   });
 
-  it("deals in only connected phones, so a sleeping one isn't dealt a word", () => {
+  it("deals in only connected phones, so a sleeping one isn't dealt a word (one that just blinked still is)", () => {
     const { r, run, host, members, env } = room(5, 24);
     while (r.round!.stage !== 'result') run(host, skip(r));
-    const asleep = members.find((m) => m.id !== host)!;
-    setWordsConnected(r, asleep.id, false, env().now);
+    const [blinked, asleep] = members.filter((m) => m.id !== host);
+    // Dropped a moment ago (a reload as the round starts): dealt in. Asleep for a minute: not.
+    setWordsConnected(r, blinked!.id, false, env().now - 5_000);
+    setWordsConnected(r, asleep!.id, false, env().now - 60_000);
     expect(run(host, { type: 'admin', action: { kind: 'nextRound' } })).toBeNull();
-    expect(r.round!.order).not.toContain(asleep.id);
-    expect(r.round!.impostor).not.toBe(asleep.id);
+    expect(r.round!.order).not.toContain(asleep!.id);
+    expect(r.round!.impostor).not.toBe(asleep!.id);
+    expect(r.round!.order).toContain(blinked!.id);
     expect(r.round!.order).toHaveLength(4);
   });
 
@@ -465,7 +468,7 @@ describe('word game: the grid', () => {
     // Someone not dealt in (their phone was asleep when the round started) learns nothing either.
     while (r.round!.stage !== 'result') run(host, skip(r));
     const asleep = members.find((m) => m.id !== host)!;
-    setWordsConnected(r, asleep.id, false, env().now);
+    setWordsConnected(r, asleep.id, false, env().now - 60_000);
     run(host, { type: 'admin', action: { kind: 'nextRound' } });
     setWordsConnected(r, asleep.id, true, env().now);
     const round = r.round!;

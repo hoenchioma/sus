@@ -8,6 +8,8 @@ import { TOPICS, topicById, type Word, type WordLang } from './topics';
 
 type PlayerId = string;
 
+/** How recently a phone may have dropped and still be dealt into a new round. */
+export const DEAL_GRACE_MS = 30_000;
 export const MIN_WORDS_PLAYERS = 3;
 export const MAX_WORDS_PLAYERS = 12;
 
@@ -198,9 +200,11 @@ export function wordsOffline(room: WordsRoom) {
 /* ---------- rounds ---------- */
 
 function startRound(room: WordsRoom, env: Env): string | null {
-  // Only phones that are here now: one that went to sleep a while ago would be marked away moments later, holding
-  // up the reveal or, as the impostor, leaving the group a round it can't win.
-  const players = room.members.filter((m) => m.connected && !m.absent).map((m) => m.id);
+  // Only phones that are here: one that went to sleep a while ago would hold up the reveal or, as the impostor, leave
+  // the group a round it can't win. A phone that dropped only a moment ago (a reload, a switch to another app, a
+  // Wi-Fi blip just as the host starts the round) is still dealt in: it's back in seconds.
+  const here = (m: Member) => !m.absent && (m.connected || env.now - m.lastSeen < DEAL_GRACE_MS);
+  const players = room.members.filter(here).map((m) => m.id);
   if (players.length < MIN_WORDS_PLAYERS) return `Needs at least ${MIN_WORDS_PLAYERS} players connected`;
   const pool = room.settings.topics.length ? TOPICS.filter((t) => room.settings.topics.includes(t.id)) : TOPICS;
   const topic = pool[Math.floor(env.random() * pool.length)] ?? TOPICS[0]!;
