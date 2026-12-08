@@ -328,7 +328,7 @@ export function applyClocktower(room: ClocktowerRoom, id: Id, raw: ClocktowerCom
           for (const id of yes) if (!room.seats[id]!.alive) room.seats[id]!.deadVote = false;
           const votes = yes.length;
           room.ballots.push({ by: nomination.by, target: nomination.target, votes });
-          const alive = Object.values(room.seats).filter((s) => s.alive).length;
+          const alive = Object.entries(room.seats).filter(([id, seat]) => seat.alive && playing(room, id)).length;
           if (votes >= Math.ceil(alive / 2) && votes >= room.high) {
             room.marked = votes > room.high ? nomination.target : null;
             room.high = votes;

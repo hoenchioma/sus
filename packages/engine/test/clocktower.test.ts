@@ -74,6 +74,18 @@ describe('Clocktower with a human Storyteller', () => {
     expect(send(b, { type: 'nominate', player: c })).toBeNull();
   });
 
+  it('does not count removed players in a vote threshold', () => {
+    const { room, host, send } = setup();
+    expect(send(host, { type: 'admin', action: { kind: 'dawn' } })).toBeNull();
+    const [a, b, c, d] = Object.keys(room.seats) as [string, string, string, string];
+    for (const id of [c, d]) expect(send(host, { type: 'admin', action: { kind: 'kick', player: id } })).toBeNull();
+    expect(send(a, { type: 'nominate', player: b })).toBeNull();
+    expect(send(a, { type: 'vote', yes: true })).toBeNull();
+    expect(send(b, { type: 'vote', yes: true })).toBeNull();
+    expect(send(host, { type: 'admin', action: { kind: 'closeVote' } })).toBeNull();
+    expect(room.marked).toBe(b);
+  });
+
   it('wakes the Drunk as the character they were shown', () => {
     const { room, host, send } = setup();
     const id = Object.keys(room.seats)[0]!;
