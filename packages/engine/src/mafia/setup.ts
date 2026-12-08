@@ -5,14 +5,21 @@ import type { Player, PlayerId } from './types';
 type Mix = Partial<Record<RoleId, number>>;
 
 /**
- * The setup a group played and liked at 12 (a Serial Killer alongside the Mafia), scaled to 10–14 by changing only
- * the number of Villagers: simulation found that keeps the Village / Mafia / Serial Killer split closest to the
- * 12-player game (see docs/mafia-balance.md). It leans Mafia, more so at 10–11.
+ * The group's setup (a Serial Killer alongside the Mafia, with Detective, Doctor and Lover) with one Mafia member
+ * where the group had two: with two it leaned Mafia in simulated games (the Village won about a quarter of them at 12).
+ * The Godfather, one Mafia member and the Serial Killer stay at every count; only the town's power roles change, to
+ * keep the Village winning about 40–52% at middling read skill (see docs/mafia-balance.md).
  */
-const GROUP = (villagers: number): Mix => ({ godfather: 1, mafia: 2, serialKiller: 1, detective: 1, doctor: 1, lover: 1, villager: villagers });
+const GROUP = (villagers: number, town: Mix = { detective: 1, doctor: 1, lover: 1 }): Mix => ({
+  godfather: 1,
+  mafia: 1,
+  serialKiller: 1,
+  ...town,
+  villager: villagers,
+});
 
 /** The house rules that group played with, suggested with its setup at 10–14. */
-const GROUP_RULES: RuleChoices = { loverDayDeath: true, skProtectable: false, votesNeeded: 'half', tieBreak: 'random', deadRoleReminder: 'off' };
+const GROUP_RULES: RuleChoices = { loverDayDeath: true, skProtectable: false, votesNeeded: 'half', tieBreak: 'random' };
 
 // 5–9 and 15 were validated in simulated games (about 40–60% Village wins at middling read skill); 10–14 are the
 // group's setup above. 6 and 15 players also need "No kills on night 1" to get there, which suggestedRules returns.
@@ -22,11 +29,13 @@ const SUGGESTED: Record<number, Mix> = {
   7: { godfather: 1, mafia: 1, detective: 1, doctor: 1, lover: 1, villager: 2 },
   8: { godfather: 1, mafia: 1, detective: 1, doctor: 1, villager: 4 },
   9: { godfather: 1, mafia: 1, detective: 1, villager: 6 },
-  10: GROUP(3),
-  11: GROUP(4),
-  12: GROUP(5),
-  13: GROUP(6),
-  14: GROUP(7),
+  // A Vigilante at 10 gives the Village back what the small town lacks; past 12 the Lover, then the Detective, step
+  // aside (each extra Villager is worth more to the town than the next power role).
+  10: GROUP(3, { detective: 1, doctor: 1, lover: 1, vigilante: 1 }),
+  11: GROUP(5),
+  12: GROUP(6),
+  13: GROUP(8, { detective: 1, doctor: 1 }),
+  14: GROUP(10, { doctor: 1 }),
   15: { godfather: 1, mafia: 3, detective: 1, doctor: 1, bodyguard: 1, lover: 1, vigilante: 1, mayor: 1, villager: 5 },
 };
 
@@ -39,8 +48,15 @@ const SUGGESTION_DEFAULTS: RuleChoices = {
   skProtectable: true,
   votesNeeded: 'majority',
   tieBreak: 'bothDie',
-  deadRoleReminder: 'auto',
 };
+
+/** A suggested mix with one `from` made a `to` instead. */
+function swap(mix: Mix, from: RoleId, to: RoleId): Mix {
+  const next: Mix = { ...mix, [to]: (mix[to] ?? 0) + 1 };
+  if ((mix[from] ?? 0) > 1) next[from] = mix[from]! - 1;
+  else delete next[from];
+  return next;
+}
 
 /**
  * A preset's own suggestions, where it has them: 8–14 players, each balanced by simulation so the Village wins about as
@@ -48,28 +64,29 @@ const SUGGESTION_DEFAULTS: RuleChoices = {
  * general suggestion.
  */
 const PRESET_SUGGESTED: Partial<Record<PresetId, Record<number, { counts: Mix; rules?: RuleChoices }>>> = {
-  // Hidden roles and ghost votes cost the Village a few points; an extra protector, or no kill on night 1, gives them back.
+  // Hidden roles and ghost votes cost the Village a few points, more in bigger games; an extra protector or power
+  // role, or no kill on night 1, gives them back.
   ghosts: {
     8: { counts: { godfather: 1, mafia: 1, detective: 1, doctor: 1, bodyguard: 1, lover: 1, villager: 2 } },
     9: { counts: { godfather: 1, mafia: 1, detective: 1, doctor: 1, villager: 5 } },
-    10: { counts: GROUP(3), rules: { noKillNight1: true } },
-    11: { counts: GROUP(4), rules: { noKillNight1: true } },
-    12: { counts: GROUP(5), rules: { noKillNight1: true } },
-    13: { counts: GROUP(6), rules: { noKillNight1: true } },
-    14: { counts: GROUP(7), rules: { noKillNight1: true } },
+    10: { counts: SUGGESTED[10]! },
+    11: { counts: SUGGESTED[11]! },
+    12: { counts: swap(SUGGESTED[12]!, 'villager', 'vigilante') },
+    13: { counts: SUGGESTED[13]!, rules: { noKillNight1: true } },
+    14: { counts: swap(SUGGESTED[14]!, 'villager', 'detective') },
   },
   // An extra Bodyguard and no kill on night 1 (the preset's rule) favour the Village; a Godfather who looks innocent
-  // to the Detective (also the preset's) gives it back. An extra Roleblocker or Mafia member instead would cost the
-  // Village 15–25 points.
+  // to the Detective (also the preset's) gives some of it back. A third Mafia member instead would cost the Village
+  // 20–30 points.
   fewerDeaths: {
     8: { counts: { godfather: 1, mafia: 1, detective: 1, doctor: 1, bodyguard: 1, villager: 3 } },
     9: { counts: { godfather: 1, mafia: 1, detective: 1, bodyguard: 1, villager: 5 } },
-    10: { counts: { ...GROUP(2), bodyguard: 1 } },
-    11: { counts: { ...GROUP(3), bodyguard: 1 } },
-    12: { counts: { ...GROUP(4), bodyguard: 1 } },
-    // From 13, a Roleblocker in place of one Mafia member brings it closer still.
-    13: { counts: { ...GROUP(5), mafia: 1, roleblocker: 1, bodyguard: 1 } },
-    14: { counts: { ...GROUP(6), mafia: 1, roleblocker: 1, bodyguard: 1 } },
+    10: { counts: swap(SUGGESTED[10]!, 'villager', 'bodyguard') },
+    11: { counts: swap(SUGGESTED[11]!, 'villager', 'bodyguard') },
+    12: { counts: swap(SUGGESTED[12]!, 'villager', 'bodyguard') },
+    13: { counts: swap(SUGGESTED[13]!, 'villager', 'bodyguard') },
+    // No Detective at 14, so the Godfather's cover does nothing: the Bodyguard takes the Doctor's place instead.
+    14: { counts: swap(SUGGESTED[14]!, 'doctor', 'bodyguard') },
   },
 };
 
@@ -96,6 +113,22 @@ export function suggestedRules(players: number, preset?: PresetId): RuleChoices 
   if (!preset) return rules;
   Object.assign(rules, presetHolds(preset), PRESET_SUGGESTED[preset]?.[n]?.rules);
   return rules;
+}
+
+/**
+ * The rules after the player count goes from `from` to `to` (a join or leave in the lobby, a new list of names): each
+ * rule the suggestions set moves to the new count's suggestion, unless the host changed it from the old count's.
+ * With no suggestion for `from` (fewer than 5 players), the baseline is the rule's default.
+ */
+export function rulesForNewCount(rules: RuleChoices, from: number, to: number, preset?: PresetId): RuleChoices {
+  const before: RuleChoices = from >= MIN_PLAYERS ? suggestedRules(from, preset) : { ...SUGGESTION_DEFAULTS, ...(preset ? presetHolds(preset) : {}) };
+  const after = suggestedRules(to, preset);
+  const next: Record<string, unknown> = { ...rules };
+  for (const [id, value] of Object.entries(after)) {
+    const current = (rules as Record<string, unknown>)[id];
+    if (current === undefined || current === (before as Record<string, unknown>)[id]) next[id] = value;
+  }
+  return next as RuleChoices;
 }
 
 export function suggestedRoles(players: number, preset?: PresetId): RoleCounts {

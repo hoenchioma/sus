@@ -3,6 +3,7 @@ import {
   apply,
   balance,
   bandOf,
+  callDeadRoles,
   createRoom,
   effectiveRules,
   gameState,
@@ -13,6 +14,7 @@ import {
   PRESETS,
   resolveMafiaRules,
   RULE_DEFS,
+  rulesForNewCount,
   score,
   setupProblems,
   suggestedRoles,
@@ -32,18 +34,23 @@ let ids = 0;
 const env = (now = 0, random = () => 0.42): Env => ({ now, random, id: () => `id${++ids}` });
 const total = (c: Partial<Record<RoleId, number>>) => Object.values(c).reduce((a, b) => a + (b ?? 0), 0);
 
-const PLAYED_12 = { godfather: 1, mafia: 2, serialKiller: 1, detective: 1, doctor: 1, lover: 1, villager: 5 };
-const PLAYED_RULES = { loverDayDeath: true, skProtectable: false, votesNeeded: 'half', tieBreak: 'random', deadRoleReminder: 'off' };
+/** The group's 12-player setup with one Mafia member fewer (a Villager instead): the suggestion at 12. */
+const PLAYED_12 = { godfather: 1, mafia: 1, serialKiller: 1, detective: 1, doctor: 1, lover: 1, villager: 6 };
+const PLAYED_RULES = { loverDayDeath: true, skProtectable: false, votesNeeded: 'half', tieBreak: 'random' };
 
 describe('suggested setups', () => {
-  it('suggests the setup the group played at 12, with its house rules', () => {
+  it("suggests the group's setup at 12 with one Mafia member fewer, and its house rules", () => {
     expect(suggestedRoles(12)).toEqual(PLAYED_12);
     expect(suggestedRules(12)).toMatchObject({ ...PLAYED_RULES, noKillNight1: false });
   });
 
-  it('scales it to 10, 11, 13 and 14 by the number of Villagers only', () => {
-    for (const n of [10, 11, 13, 14]) {
-      expect(suggestedRoles(n)).toEqual({ ...PLAYED_12, villager: n - 7 });
+  it('keeps the Godfather, one Mafia member and the Serial Killer at 10–14, changing only the town', () => {
+    expect(suggestedRoles(10)).toEqual({ ...PLAYED_12, vigilante: 1, villager: 3 });
+    expect(suggestedRoles(11)).toEqual({ ...PLAYED_12, villager: 5 });
+    expect(suggestedRoles(13)).toEqual({ godfather: 1, mafia: 1, serialKiller: 1, detective: 1, doctor: 1, villager: 8 });
+    expect(suggestedRoles(14)).toEqual({ godfather: 1, mafia: 1, serialKiller: 1, doctor: 1, villager: 10 });
+    for (let n = 10; n <= 14; n++) {
+      expect(suggestedRoles(n)).toMatchObject({ godfather: 1, mafia: 1, serialKiller: 1 });
       expect(suggestedRules(n)).toMatchObject(PLAYED_RULES);
     }
   });
@@ -53,7 +60,7 @@ describe('suggested setups', () => {
     expect(suggestedRoles(9)).toEqual({ godfather: 1, mafia: 1, detective: 1, villager: 6 });
     expect(suggestedRoles(15)).toEqual({ godfather: 1, mafia: 3, detective: 1, doctor: 1, bodyguard: 1, lover: 1, vigilante: 1, mayor: 1, villager: 5 });
     expect(suggestedRules(15).noKillNight1).toBe(true);
-    expect(suggestedRules(9)).toMatchObject({ loverDayDeath: false, skProtectable: true, votesNeeded: 'majority', tieBreak: 'bothDie', deadRoleReminder: 'auto', noKillNight1: false });
+    expect(suggestedRules(9)).toMatchObject({ loverDayDeath: false, skProtectable: true, votesNeeded: 'majority', tieBreak: 'bothDie', noKillNight1: false });
   });
 
   it('gives every preset a valid setup of the right size at every count', () => {
@@ -84,16 +91,23 @@ describe('suggested setups', () => {
 describe('balance meter', () => {
   it('counts the Serial Killer against the town (it kills villagers too), a point more when unstoppable', () => {
     const withSk = score(PLAYED_12, {}).score;
-    const withVillager = score({ ...PLAYED_12, serialKiller: 0, villager: 6 }, {}).score;
+    const withVillager = score({ ...PLAYED_12, serialKiller: 0, villager: PLAYED_12.villager + 1 }, {}).score;
     expect(withSk - withVillager).toBe(-5 - 2);
     expect(score(PLAYED_12, { skProtectable: false }).score).toBe(withSk - 1);
     expect(balance(PLAYED_12, {}).breakdown.some((b) => b.label === 'serialKiller')).toBe(true);
   });
 
-  it('says the group setup leans Mafia, as the simulations do', () => {
-    expect(bandOf(score(suggestedRoles(12), suggestedRules(12)).score)).toBe('leans-mafia');
-    expect(balance(suggestedRoles(12), suggestedRules(12)).neutralThreat).toBe('high');
-    expect(balance(suggestedRoles(12), suggestedRules(12)).warnings).not.toContain('The neutral roles will likely dominate this game.');
+  it('reads the suggestions at 10–14 and their presets as Balanced, as the simulations do', () => {
+    for (let n = 10; n <= 14; n++) {
+      for (const preset of ['classic', 'ghosts', 'fewerDeaths'] as const) {
+        const { counts, rules } = presetSetup(preset, n);
+        expect(bandOf(score(counts, rules).score)).toBe('balanced');
+      }
+      expect(balance(suggestedRoles(n), suggestedRules(n)).neutralThreat).toBe('high');
+      expect(balance(suggestedRoles(n), suggestedRules(n)).warnings).not.toContain('The neutral roles will likely dominate this game.');
+    }
+    // The group's own setup, with two Mafia members, still reads as leaning Mafia.
+    expect(bandOf(score({ ...PLAYED_12, mafia: 2, villager: 5 }, suggestedRules(12)).score)).toBe('leans-mafia');
   });
 });
 
@@ -112,12 +126,21 @@ describe('presets', () => {
     expect(resolveMafiaRules({ ghostChat: true, ghostVote: true }, {}).values.ghostVote).toBe(true);
   });
 
-  it('Fewer early deaths: no kill on night 1, an extra Bodyguard, a Godfather who looks innocent', () => {
+  it('Fewer early deaths: no kill on night 1, a Bodyguard, a Godfather who looks innocent (when there is a Detective)', () => {
     for (let n = 8; n <= 14; n++) {
       const { counts, rules } = presetSetup('fewerDeaths', n);
       expect(counts.bodyguard).toBe(1);
-      expect(effectiveRules(rules, counts, 'fewerDeaths')).toMatchObject({ noKillNight1: true, godfatherInnocent: true });
+      expect(counts).toMatchObject(n >= 10 ? { godfather: 1, mafia: 1, serialKiller: 1 } : { godfather: 1, mafia: 1 });
+      expect(effectiveRules(rules, counts, 'fewerDeaths')).toMatchObject({ noKillNight1: true, godfatherInnocent: !!counts.detective });
     }
+  });
+
+  it('Ghosts at 10–14: the Classic mix with a power role or no kill on night 1 where the hidden roles cost the Village most', () => {
+    expect(presetSetup('ghosts', 10).counts).toEqual(suggestedRoles(10));
+    expect(presetSetup('ghosts', 11).counts).toEqual(suggestedRoles(11));
+    expect(presetSetup('ghosts', 12).counts).toEqual({ ...suggestedRoles(12), vigilante: 1, villager: 5 });
+    expect(presetSetup('ghosts', 13)).toMatchObject({ counts: suggestedRoles(13), rules: { noKillNight1: true } });
+    expect(presetSetup('ghosts', 14).counts).toEqual({ ...suggestedRoles(14), detective: 1, villager: 9 });
   });
 
   it('treats an unknown preset (from a newer version, say) as Classic', () => {
@@ -323,5 +346,184 @@ describe('online: the Ghosts preset', () => {
     const host = join(room, 'ali', env()) as Member;
     expect(apply(room, host.id, { type: 'configure', settings: { preset: 'nope' as PresetId } }, env())).toBeNull();
     expect(room.settings.preset).toBe('classic');
+  });
+});
+
+/* ---------- fixes from the review of the presets ---------- */
+
+describe('dead roles are always called while roles are hidden on death', () => {
+  it("doesn't turn the calls off in any suggestion", () => {
+    for (let n = 5; n <= 15; n++) expect(suggestedRules(n).deadRoleReminder).toBeUndefined();
+  });
+
+  it('keeps them on for every preset and count, whatever was chosen, unless roles are fully revealed', () => {
+    for (const preset of Object.keys(PRESETS) as PresetId[]) {
+      for (let n = 5; n <= 15; n++) {
+        const { counts, rules } = presetSetup(preset, n);
+        for (const deathReveal of ['team', 'none'] as const) {
+          const chosen = { ...rules, deathReveal, deadRoleReminder: 'off' as const };
+          expect(callDeadRoles(effectiveRules(chosen, counts, preset))).toBe(true);
+          expect(resolveMafiaRules(chosen, counts, preset).status.deadRoleReminder?.kind).toBe('locked');
+        }
+      }
+    }
+    // With full reveals the host still chooses.
+    expect(callDeadRoles(effectiveRules({ deadRoleReminder: 'off' }, PLAYED_12))).toBe(false);
+    expect(callDeadRoles(effectiveRules({ deadRoleReminder: 'on' }, PLAYED_12))).toBe(true);
+  });
+
+  it('still calls a dead Doctor in a narrated night with Hidden roles at 12', () => {
+    const room = createRoom('ABCD', 0);
+    const members = Array.from({ length: 12 }, (_, i) => join(room, `p${i}`, env()) as Member);
+    const host = members[0]!.id;
+    expect(apply(room, host, { type: 'configure', settings: { preset: 'hidden', ...presetSetup('hidden', 12) } }, env())).toBeNull();
+    expect(apply(room, host, { type: 'start' }, env())).toBeNull();
+    const cast: RoleId[] = ['godfather', 'mafia', 'serialKiller', 'detective', 'doctor', 'lover', 'villager', 'villager', 'villager', 'villager', 'villager', 'villager'];
+    members.forEach((m, i) => (room.setup!.roles[m.id] = cast[i]!));
+    for (const m of members) apply(room, m.id, { type: 'seenRole' }, env());
+    const doctor = members[4]!.id;
+    for (const m of members) {
+      room.night!.cards[m.id]!.forEach((c, i) => apply(room, m.id, { type: 'pick', card: i, target: c.kind === 'action' && c.key === 'mafia' ? doctor : null }, env()));
+    }
+    tick(room, env(10_000));
+    expect(gameState(room)!.alive[doctor]).toBe(false);
+    apply(room, host, { type: 'admin', action: { kind: 'continue' } }, env());
+    for (const m of members) if (gameState(room)!.alive[m.id]) apply(room, m.id, { type: 'vote', target: 'skip' }, env());
+    room.settings.nightStyle = 'narrated';
+    apply(room, host, { type: 'admin', action: { kind: 'continue' } }, env());
+    expect(room.phase).toBe('night');
+    expect(room.night!.queue.map((q) => q.key)).toContain('doctor');
+  });
+});
+
+describe("a dead Mafia member doesn't see the living Mafia's night", () => {
+  const cast = { ...roles, ed: 'mafia', ali: 'villager' } as Record<string, RoleId>;
+
+  /** ed (Mafia) is voted out on day 1; night 2 begins in `nightStyle`. */
+  function deadMafia(nightStyle: Room['settings']['nightStyle']) {
+    const g = ghostGame({}, cast);
+    quickNight(g, 'fa');
+    g.run('ali', { type: 'admin', action: { kind: 'continue' } });
+    for (const m of g.room.members) if (gameState(g.room)!.alive[m.id]) g.run(m.name, { type: 'vote', target: g.id('ed') });
+    expect(gameState(g.room)!.alive[g.id('ed')]).toBe(false);
+    g.room.settings.nightStyle = nightStyle;
+    g.run('ali', { type: 'admin', action: { kind: 'continue' } });
+    expect(g.room.phase).toBe('night');
+    return g;
+  }
+
+  it('in a quick night: no kill votes while they make their ghost guesses', () => {
+    const g = deadMafia('quick');
+    const card = g.room.night!.cards[g.id('bo')]!.findIndex((c) => c.kind === 'action' && c.key === 'mafia');
+    expect(g.run('bo', { type: 'pick', card, target: g.id('hu') })).toBeNull();
+    expect(viewFor(g.room, g.id('bo')).night!.mafiaVotes).toEqual([{ voter: 'bo', target: 'hu' }]);
+    const dead = viewFor(g.room, g.id('ed'));
+    expect(dead.ghost!.cards).toHaveLength(2);
+    expect(dead.night!.mafiaVotes).toEqual([]);
+  });
+
+  it("in a narrated night: can't post in the Mafia chat, and doesn't see it", () => {
+    const g = deadMafia('narrated');
+    for (const m of g.room.members) if (gameState(g.room)!.alive[m.id]) g.run(m.name, { type: 'ready' });
+    tick(g.room, env(DUSK_MS));
+    expect(g.room.night!.queue[g.room.night!.current]?.key).toBe('mafia');
+    expect(g.run('bo', { type: 'chat', text: 'hu?' }, DUSK_MS)).toBeNull();
+    expect(g.run('ed', { type: 'chat', text: 'pick hu' }, DUSK_MS + 5_000)).toBe("You're out");
+    expect(viewFor(g.room, g.id('bo')).night!.chat).toEqual([{ from: 'bo', text: 'hu?' }]);
+    expect(viewFor(g.room, g.id('ed')).night!.chat).toEqual([]);
+  });
+});
+
+describe('chat rate limits', () => {
+  it('takes at most one ghost chat message a second from each player, and so many a phase', () => {
+    const g = toNightTwo();
+    expect(g.run('ed', { type: 'ghostChat', text: 'one' }, 1_000)).toBeNull();
+    expect(g.run('ed', { type: 'ghostChat', text: 'two' }, 1_500)).toBe('Slow down a little');
+    expect(g.run('ed', { type: 'ghostChat', text: 'three' }, 2_000)).toBeNull();
+    expect(g.room.ghostChat!.map((c) => c.text)).toEqual(['one', 'three']);
+    let now = 2_000;
+    let refused: string | null = null;
+    for (let i = 0; i < 100 && !refused; i++) refused = g.run('ed', { type: 'ghostChat', text: `m${i}` }, (now += 1_000));
+    expect(refused).toBe("That's enough messages for now");
+    const sent = g.room.ghostChat!.length;
+    expect(sent).toBeLessThan(60);
+    // A new phase (the next day) opens it again.
+    quickNight(g, null, now);
+    expect(g.room.phase).toBe('day');
+    expect(g.run('ed', { type: 'ghostChat', text: 'morning' }, now + 20_000)).toBeNull();
+  });
+
+  it('limits the Mafia chat the same way', () => {
+    const g = toNightTwo({ sleepSeconds: 3 }, 'narrated');
+    for (const m of g.room.members) if (gameState(g.room)!.alive[m.id]) g.run(m.name, { type: 'ready' });
+    tick(g.room, env(DUSK_MS));
+    expect(g.room.night!.queue[g.room.night!.current]?.key).toBe('mafia');
+    expect(g.run('ali', { type: 'chat', text: '👍 Agreed' }, DUSK_MS)).toBeNull();
+    expect(g.run('ali', { type: 'chat', text: '👍 Agreed' }, DUSK_MS + 200)).toBe('Slow down a little');
+    expect(g.run('bo', { type: 'chat', text: 'ok' }, DUSK_MS + 200)).toBeNull();
+    expect(g.room.night!.chat).toHaveLength(2);
+  });
+});
+
+describe('lobby joins and leaves keep the rules the host chose', () => {
+  it('moves only the rules the host left at the suggestion', () => {
+    const room = createRoom('ABCD', 0);
+    const members = Array.from({ length: 11 }, (_, i) => join(room, `p${i}`, env()) as Member);
+    expect(room.settings.rules).toMatchObject({ votesNeeded: 'half', tieBreak: 'random' });
+    const host = members[0]!.id;
+    expect(apply(room, host, { type: 'configure', settings: { rules: { ...room.settings.rules, votesNeeded: 'majority', deathReveal: 'team' } } }, env())).toBeNull();
+    join(room, 'p11', env());
+    expect(room.settings.counts).toEqual(suggestedRoles(12));
+    expect(room.settings.rules).toMatchObject({ votesNeeded: 'majority', deathReveal: 'team', tieBreak: 'random' });
+    // Down to 9: the rule the host didn't touch follows the suggestion; theirs stay.
+    for (const m of members.slice(8)) apply(room, m.id, { type: 'leave' }, env());
+    expect(room.members).toHaveLength(9);
+    expect(room.settings.counts).toEqual(suggestedRoles(9));
+    expect(room.settings.rules).toMatchObject({ votesNeeded: 'majority', deathReveal: 'team', tieBreak: 'bothDie', loverDayDeath: false });
+  });
+
+  it('works out the same for a list of names', () => {
+    expect(rulesForNewCount({ ...suggestedRules(9), votesNeeded: 'plurality' }, 9, 12)).toMatchObject({ votesNeeded: 'plurality', tieBreak: 'random', loverDayDeath: true });
+    expect(rulesForNewCount({}, 0, 12)).toMatchObject(suggestedRules(12));
+    expect(rulesForNewCount({ tieBreak: 'host' }, 0, 12).tieBreak).toBe('host');
+  });
+});
+
+describe('presets from a phone', () => {
+  it('only takes a preset of its own, not one inherited from Object', () => {
+    for (const id of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      expect(presetOf(id)).toBe(PRESETS.classic);
+      const room = createRoom('ABCD', 0);
+      const host = join(room, 'ali', env()) as Member;
+      expect(apply(room, host.id, { type: 'configure', settings: { preset: id as PresetId } }, env())).toBeNull();
+      expect(room.settings.preset).toBe('classic');
+      expect(() => viewFor(room, host.id)).not.toThrow();
+    }
+  });
+});
+
+describe('heartbreak with hidden roles', () => {
+  const cast = { ali: 'mafia', bo: 'godfather', cy: 'lover', di: 'detective', ed: 'villager', fa: 'villager', gu: 'villager', hu: 'villager' } as Record<string, RoleId>;
+
+  /** Night 1: the Lover spends the night with ed, and the Mafia kill the Lover. */
+  function loverKilled(deathReveal: 'full' | 'team' | 'none') {
+    const g = ghostGame({ preset: 'classic', rules: { deathReveal } }, cast);
+    const { room, run, id } = g;
+    for (const m of room.members) {
+      room.night!.cards[m.id]!.forEach((card, i) => {
+        const target = card.kind !== 'action' ? null : card.key === 'mafia' ? id('cy') : card.key === 'lover' ? id('ed') : null;
+        run(m.name, { type: 'pick', card: i, target });
+      });
+    }
+    tick(room, env(10_000));
+    expect(gameState(room)!.alive[id('cy')]).toBe(false);
+    expect(gameState(room)!.alive[id('ed')]).toBe(false);
+    return room.announcement!.entries;
+  }
+
+  it("doesn't say who died of heartbreak (which would name the Lover) unless roles are fully revealed", () => {
+    expect(loverKilled('none')).toEqual([{ name: 'cy' }, { name: 'ed' }]);
+    expect(loverKilled('team')).toEqual([{ name: 'cy', team: 'village' }, { name: 'ed', team: 'village' }]);
+    expect(loverKilled('full')).toEqual([{ name: 'cy', role: 'lover' }, { name: 'ed', role: 'villager', note: 'heartbreak' }]);
   });
 });

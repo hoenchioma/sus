@@ -2,8 +2,8 @@ import { balance, setupProblems } from './balance';
 import { phaseOf, replay, rulesOf, voteInfo, winnerOf } from './game';
 import { detectiveResult, holdersOf, nightPrompts, resolveNight, targetProblem } from './night';
 import { ROLES, teamOf, type PromptKey, type RoleId, type Team } from './roles';
-import { callDeadRoles, presetOf, PRESETS, type PresetId, type RoleCounts, type RuleChoices } from './rules';
-import { dealRoles, suggestedRoles, suggestedRules } from './setup';
+import { callDeadRoles, isPreset, presetOf, type PresetId, type RoleCounts, type RuleChoices } from './rules';
+import { dealRoles, rulesForNewCount, suggestedRoles } from './setup';
 import type { Adjustments, DayStep, NightActions, NightStep, PlayerId, Setup, State, Step, Winner } from './types';
 import { banMember, isBanned, BANNED_MESSAGE, leaveGame, nextGameMembers, offlinePlayers, takeOut, unban, type Ban, type OutReason } from '../core/people';
 
@@ -165,6 +165,8 @@ export interface Room {
   checks?: DetectiveCheck[];
   /** The "Ghost chat" rule's messages, for this game. Only dead players in the game see them. */
   ghostChat?: GhostMessage[];
+  /** Each player's last chat message (Mafia or ghost chat) and how many they've sent this phase, to limit the rate. */
+  chatSent?: Record<PlayerId, { at: number; phase: number; n: number }>;
   winner: Winner | null;
   endedByHost: boolean;
   deadline: number | null;
@@ -310,6 +312,21 @@ export function tickHost(room: RoomPeople, now: number): Member | null {
 const RESULT_MS = 10_000;
 /** How many ghost chat messages a game keeps (the oldest go first). */
 const GHOST_CHAT_KEEP = 100;
+/** A player's chat messages (Mafia or ghost chat): at most one a second, and so many each night or day. */
+const CHAT_GAP_MS = 1_000;
+const CHAT_PER_PHASE = 40;
+
+/** Why this chat message is refused (too soon after the last, or too many this phase); counts it when it isn't. */
+function chatLimit(room: Room, playerId: PlayerId, now: number): string | null {
+  const phase = room.steps.length;
+  const last = room.chatSent?.[playerId];
+  const sent = last?.phase === phase ? last.n : 0;
+  if (last && now >= last.at && now - last.at < CHAT_GAP_MS) return 'Slow down a little';
+  if (sent >= CHAT_PER_PHASE) return "That's enough messages for now";
+  (room.chatSent ??= {})[playerId] = { at: now, phase, n: sent + 1 };
+  return null;
+}
+
 /** How long a narrated night's "close your eyes" lasts before the first role is called. */
 export const DUSK_MS = 6_000;
 
@@ -480,8 +497,9 @@ function syncCounts(room: Room) {
   if (room.phase !== 'lobby') return;
   const total = Object.values(room.settings.counts).reduce((a, b) => a + (b ?? 0), 0);
   if (total !== room.members.length && room.members.length >= 5) {
+    // The rules the host changed from the old count's suggestion stay as they are.
+    room.settings.rules = rulesForNewCount(room.settings.rules, total, room.members.length, room.settings.preset);
     room.settings.counts = suggestedRoles(room.members.length, room.settings.preset);
-    room.settings.rules = { ...room.settings.rules, ...suggestedRules(room.members.length, room.settings.preset) };
   }
 }
 
@@ -658,6 +676,8 @@ function finishNight(room: Room, env: Env) {
   const rules = rulesOf(setup);
   const died = after.deaths.filter((d) => d.step === room.steps.length - 1);
   const entries = died.map((d) => revealed(room, d.player, d.cause === 'heartbreak' ? 'heartbreak' : undefined));
+  // Unless roles are fully revealed, the order of the night's deaths mustn't hint at who was the Lover either.
+  if (rules.deathReveal !== 'full') entries.sort((a, b) => memberOrder(room, a.name) - memberOrder(room, b.name));
   if (after.loverPartner && after.alive[after.loverPartner]) {
     entries.push({ name: memberName(room, after.loverPartner), note: 'partner' });
   }
@@ -673,9 +693,13 @@ function revealed(room: Room, player: PlayerId, note?: AnnouncementEntry['note']
   const role = setup.roles[player]!;
   const name = memberName(room, player);
   if (rules.deathReveal === 'full') return { name, role, note };
-  if (rules.deathReveal === 'team') return { name, team: teamOf(role), note };
-  return { name, note };
+  // "Died of heartbreak" would tell everyone the other death was the Lover: with roles hidden, a death is just a death.
+  const shown = note === 'heartbreak' ? undefined : note;
+  if (rules.deathReveal === 'team') return { name, team: teamOf(role), note: shown };
+  return { name, note: shown };
 }
+
+const memberOrder = (room: Room, name: string) => room.members.findIndex((m) => m.name === name);
 
 /* ---------- day ---------- */
 
@@ -874,7 +898,7 @@ export function apply(room: Room, playerId: PlayerId, cmd: Command, env: Env): s
       if (!isHost) return 'Only the host can change settings';
       if (room.phase !== 'lobby') return 'The game has started';
       room.settings = { ...room.settings, ...cmd.settings };
-      if (!(room.settings.preset in PRESETS)) room.settings.preset = 'classic';
+      if (!isPreset(room.settings.preset)) room.settings.preset = 'classic';
       // A preset's forced rules (the Ghosts preset never reveals roles) hold whatever else is sent.
       room.settings.rules = { ...room.settings.rules, ...presetOf(room.settings.preset).forced };
       room.settings.sleepSeconds = Math.max(3, Math.min(10, room.settings.sleepSeconds));
@@ -897,6 +921,7 @@ export function apply(room: Room, playerId: PlayerId, cmd: Command, env: Env): s
       room.predictions = [];
       room.checks = [];
       room.ghostChat = [];
+      room.chatSent = {};
       room.ballots = [];
       room.killVotes = [];
       room.gameId = env.id();
@@ -964,7 +989,13 @@ export function apply(room: Room, playerId: PlayerId, cmd: Command, env: Env): s
       if (!night || room.settings.nightStyle !== 'narrated' || !role || teamOf(role) !== 'mafia') return 'Chat is only for the Mafia in a narrated night';
       const entry = night.queue[night.current];
       if (night.stage !== 'awake' || entry?.key !== 'mafia') return 'Not now';
-      night.chat.push({ from: playerId, text: cmd.text.slice(0, 140) });
+      // Only the living Mafia are awake: a dead member has no say (and sees nothing of it).
+      if (!inGame(room, member) || !state!.alive[playerId]) return "You're out";
+      const text = String(cmd.text ?? '').trim().slice(0, 140);
+      if (!text) return null;
+      const problem = chatLimit(room, playerId, env.now);
+      if (problem) return problem;
+      night.chat.push({ from: playerId, text });
       return null;
     }
 
@@ -974,6 +1005,8 @@ export function apply(room: Room, playerId: PlayerId, cmd: Command, env: Env): s
       if (!inGame(room, member) || state!.alive[playerId]) return 'Only the dead can use the ghost chat';
       const text = String(cmd.text ?? '').trim().slice(0, 140);
       if (!text) return null;
+      const problem = chatLimit(room, playerId, env.now);
+      if (problem) return problem;
       room.ghostChat = [...(room.ghostChat ?? []), { from: playerId, text }].slice(-GHOST_CHAT_KEEP);
       return null;
     }
@@ -1469,7 +1502,8 @@ export function viewFor(room: Room, viewer: PlayerId | 'tv'): RoomView {
           ...(card.kind === 'action' && card.key === 'detective' && card.target ? liveCheck(room, card.target) : {}),
         }))
       : [];
-    const showMafia = !!myRole && teamOf(myRole) === 'mafia' && awake;
+    // Only the living Mafia see their team's votes and chat: a dead member (whose ghost guesses are scored) doesn't.
+    const showMafia = !!myRole && teamOf(myRole) === 'mafia' && awake && !!me && !!state.alive[me.id];
     night = {
       number: n.number,
       style: room.settings.nightStyle,

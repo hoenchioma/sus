@@ -13,6 +13,7 @@ import {
   setupProblems,
   suggestFixes,
   suggestedRoles,
+  rulesForNewCount,
   suggestedRules,
   teamOf,
   type Band,
@@ -71,7 +72,7 @@ export function SetupScreen({
 
   const next = () => {
     if (step === 0 && total !== draft.names.length) {
-      patch({ counts: suggestedRoles(draft.names.length, draft.preset), rules: { ...draft.rules, ...suggestedRules(draft.names.length, draft.preset) }, assigned: {} });
+      patch({ counts: suggestedRoles(draft.names.length, draft.preset), rules: rulesForNewCount(draft.rules, total, draft.names.length, draft.preset), assigned: {} });
     }
     if (step < STEPS.length - 1) setStep(step + 1);
     else start();

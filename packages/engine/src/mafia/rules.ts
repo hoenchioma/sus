@@ -144,13 +144,16 @@ export const RULE_DEFS: MafiaRuleDef[] = [
   {
     id: 'deadRoleReminder',
     label: 'Still call dead roles at night',
-    description: "Auto: on unless dead players' roles are fully revealed.",
+    description: "Auto: off while roles are fully revealed on death. Always on when they aren't, so the calls don't tell who has died.",
     options: [
       { value: 'auto', label: 'Auto' },
       { value: 'on', label: 'On' },
       { value: 'off', label: 'Off' },
     ],
     default: 'auto',
+    // With roles hidden on death, skipping a dead role's call would tell everyone who died; nothing may turn it off.
+    lockedUnless: (c) => (c.rules.deathReveal === 'full' ? null : 'Always on unless roles are fully revealed on death'),
+    lockedValue: 'on',
   },
   {
     id: 'deadCanTalk',
@@ -235,8 +238,8 @@ export function effectiveRules(chosen: RuleChoices, roles: RoleCounts, preset?: 
   return resolveMafiaRules(chosen, roles, preset).values as unknown as Rules;
 }
 
-export const callDeadRoles = (rules: Rules) =>
-  rules.deadRoleReminder === 'auto' ? rules.deathReveal !== 'full' : rules.deadRoleReminder === 'on';
+/** Whether a narrated night still calls roles whose holders are dead: always, unless roles are fully revealed on death. */
+export const callDeadRoles = (rules: Rules) => rules.deathReveal !== 'full' || rules.deadRoleReminder === 'on';
 
 export interface Preset {
   label: string;
@@ -280,4 +283,7 @@ export const PRESETS: Record<'classic' | 'beginner' | 'hidden' | 'ghosts' | 'few
 export type PresetId = keyof typeof PRESETS;
 
 /** A preset by id; an unknown id (a room saved by a newer version, say) is Classic. */
-export const presetOf = (id: string | undefined): Preset => PRESETS[id as PresetId] ?? PRESETS.classic;
+export const presetOf = (id: string | undefined): Preset => (isPreset(id) ? PRESETS[id] : PRESETS.classic);
+
+/** A preset's own id (not one inherited from Object, like `constructor`). */
+export const isPreset = (id: unknown): id is PresetId => typeof id === 'string' && Object.hasOwn(PRESETS, id);

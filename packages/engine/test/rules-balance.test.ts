@@ -34,14 +34,12 @@ describe('balance', () => {
     expect(score({ mafia: 2, detective: 1, doctor: 1, villager: 4 }, { noKillNight1: true }).score).toBe(-1 + 4);
   });
 
-  it('keeps every suggested setup valid, and balanced apart from the group setup at 10–14 (which leans Mafia)', () => {
+  it('keeps every suggested setup valid and balanced', () => {
     for (let n = 5; n <= 15; n++) {
       const roles = suggestedRoles(n);
       expect(Object.values(roles).reduce((a, b) => a + (b ?? 0), 0)).toBe(n);
       expect(setupProblems(roles)).toEqual([]);
-      const band = bandOf(score(roles, suggestedRules(n)).score);
-      if (n >= 10 && n <= 14) expect(['leans-mafia', 'strongly-mafia']).toContain(band);
-      else expect(band).toBe('balanced');
+      expect(bandOf(score(roles, suggestedRules(n)).score)).toBe('balanced');
     }
   });
 
