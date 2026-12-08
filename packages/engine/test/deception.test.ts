@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyDeception, createDeceptionRoom, joinDeception, setDeceptionConnected, tickDeception, viewDeception, type DeceptionCommand } from '../src/deception';
+import { applyDeception, createDeceptionRoom, deceptionRoomWithPeople, joinDeception, setDeceptionConnected, tickDeception, viewDeception, type DeceptionCommand } from '../src/deception';
 
 function setup(count = 6, witness = true) {
   let n = 0;
@@ -48,6 +48,14 @@ describe('Deception on phones', () => {
     expect(applyDeception(room, room.hostId!, { type: 'admin', action: { kind: 'ban', player: guest.id } }, env)).toBeNull();
     expect(room.members.some((m) => m.id === guest.id)).toBe(false);
     expect(viewDeception(room, 'tv').players.some((p) => p.id === guest.id)).toBe(false);
+  });
+  it('refuses a switch from a room with more than twelve players', () => {
+    let n = 0;
+    const env = { now: 100, random: () => 0.3, id: () => `id-${++n}` };
+    const room = createDeceptionRoom('FULL', env.now);
+    for (let i = 0; i < 12; i++) joinDeception(room, `Player ${i}`, env);
+    room.members.push({ ...room.members[0]!, id: 'extra', name: 'Extra' });
+    expect(deceptionRoomWithPeople(room)).toBe('This game takes at most 12 players');
   });
   it('deals public cards but keeps the roles and answer out of other phones and the TV', () => {
     const { room, send } = setup();

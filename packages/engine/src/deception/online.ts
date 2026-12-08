@@ -66,10 +66,10 @@ export function createDeceptionRoom(code: string, now: number): DeceptionRoom {
   };
 }
 
-export function deceptionRoomWithPeople(previous: RoomPeople): DeceptionRoom {
-  const room = createDeceptionRoom(previous.code, previous.createdAt);
-  Object.assign(room, peopleOf(previous));
-  return room;
+export function deceptionRoomWithPeople(previous: RoomPeople): DeceptionRoom | string {
+  const carried = peopleOf(previous);
+  if (carried.members.length > 12) return 'This game takes at most 12 players';
+  return Object.assign(createDeceptionRoom(previous.code, previous.createdAt), carried);
 }
 
 export function joinDeception(room: DeceptionRoom, name: string, env: Env): Member | string {
