@@ -12,13 +12,17 @@ import { questDeck, questRulesOf, replayQuest, type QuestSetup, type QuestStep }
 import type { QuestRoom } from './quest/online';
 import { QUEST_ROLES, sideOf } from './quest/roles';
 import { QUEST_RULE_DEFS } from './quest/rules';
-import { MAX_QUEST_PLAYERS, MIN_QUEST_PLAYERS, QUEST_SIDES } from './quest/tables';
+import { MAX_QUEST_PLAYERS, MIN_QUEST_PLAYERS, QUEST_SIDES, QUEST_TABLES, setupTeams } from './quest/tables';
 
 /**
  * Bump when the shape of `settings`, `timeline` or the per-seat `stats` changes.
  * 2: unfinished games (`endReason` 'unfinished', `winner` 'none'), whose timeline also has `stoppedAt`.
+ * 3 (December 2026): Mafia records can have new per-seat stats, `predictMafia` predictions and a `ghost` flag on
+ *   predictions and ballots (the Ghosts preset), new rules (the Lover's day death and the preset rules), and a balance
+ *   on the meter's refitted scale; Polashi/Avalon records have the Spy's 'from7' option and the dealt team sizes
+ *   (`settings.teams`), since the tables now differ by preset.
  */
-export const RECORD_VERSION = 2;
+export const RECORD_VERSION = 3;
 
 export interface SeatRecord {
   seat: number;
@@ -397,7 +401,7 @@ function questRecord(meta: Meta, input: QuestInput): GameRecord | null {
     endReason: winner ? final.reason ?? 'chapters' : stopped ? 'unfinished' : 'host',
     rounds: final.results.length,
     balance: questBalance(setup.rules, setup.players.length).score,
-    settings: { rules: questRulesOf(setup), firstCommander: setup.firstCommander, ...input.settings },
+    settings: { rules: questRulesOf(setup), firstCommander: setup.firstCommander, teams: [...setupTeams(setup)], ...input.settings },
     timeline,
     version: RECORD_VERSION,
     seats: setup.players.map((p, i) => ({
@@ -532,10 +536,13 @@ export function trackerRecord(body: unknown, endedAt: number): GameRecord | stri
       const n = setup.players.length;
       if (!Number.isInteger(setup.firstCommander) || setup.firstCommander < 0 || setup.firstCommander >= n) return 'Bad setup';
       if (!rolesMatchPlayers(setup) || !setup.players.every((p) => typeof setup.roles[p.id] === 'string' && has(QUEST_ROLES, setup.roles[p.id]!))) return 'Bad roles';
-      // The roles must be exactly the deck the app deals for these rules: with the table's split now, or with the one
-      // split every game had before the tables were per preset (December 2026), for a game dealt then.
+      // The roles must be exactly the deck the app deals for these rules, with a good/evil split some table has at this
+      // player count: any preset's table now, or the one split every game had before the tables were per preset
+      // (December 2026). Not only this rules' table: which one that is follows the meter, whose bases get retuned, so a
+      // game dealt with an earlier version could be refused. A split no table has is still refused.
       const dealt = setup.players.map((p) => setup.roles[p.id]!).sort().join();
-      const decks = [questDeck(n, setup.rules), questDeck(n, setup.rules, QUEST_SIDES[n])].map((d) => d.sort().join());
+      const splits = [QUEST_SIDES[n]!, ...Object.values(QUEST_TABLES).map((t) => t[n]!)];
+      const decks = splits.map((sides) => questDeck(n, setup.rules, sides).sort().join());
       if (!decks.includes(dealt)) return 'Bad roles';
       if (!Array.isArray(body.steps) || body.steps.length > 200) return 'Bad steps';
       const steps = body.steps as QuestStep[];

@@ -431,9 +431,31 @@ describe('quest games across a table change', () => {
     const upload = mafia.trackerRecord({ family: 'quest', id: '5f0c2a1e-3b4d-4c6e-8f7a-9b0c1d2e3f40', skin: 'avalon', setup, steps }, 1);
     if (typeof upload === 'string') throw new Error(upload);
     expect(upload.winner).toBe('good');
+    // The record keeps the sizes the game was dealt with.
+    expect(upload.settings).toMatchObject({ teams: [4, 5, 5, 6, 6] });
+    expect(upload.version).toBe(mafia.RECORD_VERSION);
     // A split the app never dealt is still refused.
     const made = { ...setup, roles: { ...setup.roles, p8: 'minion' as const } };
     expect(mafia.trackerRecord({ family: 'quest', id: '5f0c2a1e-3b4d-4c6e-8f7a-9b0c1d2e3f41', skin: 'avalon', setup: made, steps: [] }, 1)).toBe('Bad roles');
+  });
+
+  it("takes an upload dealt with any table's split at its player count, but not a split no table has", () => {
+    // Classic's rules at 9 players deal 6 good / 3 evil now; Full's table there has 5 / 4. Which table a mix plays
+    // with follows the meter, so a game dealt by an earlier version may have either.
+    const players = seats(9);
+    const rules = quest.QUEST_PRESETS.classic.rules;
+    const upload = (good: number, evil: number) => {
+      const deck = quest.questDeck(9, rules, { good, evil });
+      const setup: quest.QuestSetup = { players, roles: Object.fromEntries(players.map((p, i) => [p.id, deck[i]!])), cards: {}, rules, firstCommander: 0 };
+      return mafia.trackerRecord({ family: 'quest', id: '5f0c2a1e-3b4d-4c6e-8f7a-9b0c1d2e3f42', skin: 'polashi', setup, steps: [] }, 1);
+    };
+    expect(quest.tableFor(9, rules)).toMatchObject({ good: 6, evil: 3 });
+    expect(quest.QUEST_TABLES.full[9]).toMatchObject({ good: 5, evil: 4 });
+    // Past the roles check: these games just aren't over.
+    expect(upload(6, 3)).toBe('The game is not over');
+    expect(upload(5, 4)).toBe('The game is not over');
+    expect(upload(7, 2)).toBe('Bad roles');
+    expect(upload(4, 5)).toBe('Bad roles');
   });
 
   it('replays a game dealt before sizes were saved with the table of its time, and keeps it playable', () => {

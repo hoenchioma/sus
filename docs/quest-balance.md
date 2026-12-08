@@ -135,7 +135,7 @@ At 0.6, Classic on the table it doesn't use: Beginner's gave 52 / 56 / 57 / 56% 
 1. A preset's own characters, as they come out at this count, play with that preset's table.
 2. Any other mix plays with whichever table in use at this count the balance meter rates closest to even. For example, Percival or the Spy alone at 7–8 lean good, so they get Full's bigger teams. Oberon alone at 10+ leans evil, so he gets Full's smaller ones. Full without Oberon at 11+ gets Beginner's.
 
-A host's own team sizes still win. A dealt game keeps the sizes it was dealt with (saved with it), and a game saved before sizes were saved replays with the one table of its time. The stats check accepts both the current split and the earlier one, so a game dealt before this change still uploads.
+A host's own team sizes still win. A dealt game keeps the sizes it was dealt with (saved with it), and a game saved before sizes were saved replays with the one table of its time. A game's record keeps the team sizes it was dealt with (`settings.teams`, from record version 3). The one-phone upload check accepts a deck with any good/evil split one of the tables has at that player count, or the earlier one-table split: not only the one these rules get now, since which table a mix plays with follows the meter's bases, and those get retuned. A split no table has is still refused.
 
 **Balance meter:**
 - Each table has its own base per player count, fitted so each preset on its own table reads its measured lean.
