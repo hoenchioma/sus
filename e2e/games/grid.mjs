@@ -500,7 +500,8 @@ async function roomRules(base) {
     admin(host, { kind: 'kick', player: id(g2) });
     await wsUntil(() => g2.view.you?.out === 'kicked', "the kicked guesser's phone to show they're out");
     if (g2.socket.readyState !== WebSocket.OPEN) throw new Error("a kicked guesser's phone was closed");
-    if (host.view.board.votes.length || host.view.board.needed !== 1) throw new Error(`a kicked guesser's vote still counts: ${JSON.stringify(host.view.board.votes)}`);
+    // The host's update comes over its own socket and can land after the kicked phone's (on the live site it does).
+    await wsUntil(() => !host.view.board.votes.length && host.view.board.needed === 1, "the kicked guesser's vote to be dropped on the host's phone");
     if (host.view.board.cards[y].revealed) throw new Error('a kick settled a vote');
     const kickedTried = await errorOf(g2, { type: 'vote', card: y });
     if (!/not in this game/.test(kickedTried)) throw new Error(`a kicked guesser could vote: ${kickedTried}`);
