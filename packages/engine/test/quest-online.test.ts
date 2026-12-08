@@ -46,6 +46,10 @@ describe('quest room', () => {
         for (const m of members) applyQuest(r, m.id, { type: 'vote', approve: true }, env());
       } else if (s.phase === 'chapter') {
         for (const id of s.team!) applyQuest(r, id, { type: 'play', card: 'success' }, env());
+      } else if (s.phase === 'spy') {
+        // A new room plays Full, so the Spy is in.
+        const target = members.find((m) => m.id !== s.spy && !s.pastSpies.includes(m.id))!;
+        expect(applyQuest(r, s.spy!, { type: 'spy', target: target.id }, env())).toBeNull();
       } else if (s.phase === 'guess') {
         const assassin = members.find((m) => roleOf(m.id) === 'assassin')!;
         expect(viewQuest(r, assassin.id).you?.canGuess).toBe(true);
@@ -220,6 +224,42 @@ describe('fuzz: quest rooms', () => {
   }, 300_000);
 });
 
+describe('quest defaults', () => {
+  it('starts a new room and a new one-phone game on Full', () => {
+    const r = createQuestRoom('FULL', 0);
+    expect(r.settings.preset).toBe('full');
+    expect(r.settings.rules).toEqual(quest.QUEST_PRESETS.full.rules);
+    const draft = quest.defaultQuestChoice();
+    expect(draft).toEqual({ preset: 'full', rules: quest.QUEST_PRESETS.full.rules });
+    draft.rules.oberon = false;
+    expect(quest.QUEST_PRESETS.full.rules.oberon).toBe(true);
+    expect(Object.keys(quest.QUEST_PRESETS)).toEqual(['full', 'classic', 'first']);
+  });
+
+  it("deals a new room's game with Full's table, and shows the host how it leans", () => {
+    const r = createQuestRoom('FULL', 0);
+    let n = 0;
+    const env = (): Env => ({ now: 0, random: rng(6), id: () => `f-${++n}` });
+    const members = Array.from({ length: 12 }, (_, i) => joinQuest(r, `P${i}`, env()) as Member);
+    expect(viewQuest(r, members[0]!.id).balance?.score).toBe(quest.questBalance(quest.QUEST_PRESETS.full.rules, 12).score);
+    expect(applyQuest(r, members[0]!.id, { type: 'start' }, env())).toBeNull();
+    for (const m of members) applyQuest(r, m.id, { type: 'seenRole' }, env());
+    expect(viewQuest(r, 'tv').board?.teams).toEqual([4, 4, 4, 5, 6]);
+    expect(Object.values(r.setup!.roles).filter((role) => sideOf(role) === 'evil')).toHaveLength(4);
+  });
+
+  it('keeps the settings a room was saved with', () => {
+    const saved: QuestRoom = { ...createQuestRoom('OLD1', 0), settings: { rules: {}, preset: 'first', skin: 'polashi', discussionSeconds: 0, firstCommander: null } };
+    const r = JSON.parse(JSON.stringify(saved)) as QuestRoom;
+    let n = 0;
+    const env = (): Env => ({ now: 0, random: rng(7), id: () => `o-${++n}` });
+    const members = Array.from({ length: 11 }, (_, i) => joinQuest(r, `P${i}`, env()) as Member);
+    expect(applyQuest(r, members[0]!.id, { type: 'start' }, env())).toBeNull();
+    expect(r.settings.preset).toBe('first');
+    expect(quest.setupTeams(r.setup!)).toEqual([4, 4, 5, 6, 6]);
+  });
+});
+
 describe('quest team sizes', () => {
   it("uses the host's team sizes for the player count they were set at, and rejects impossible ones", () => {
     const r = createQuestRoom('TEAM', 0);
@@ -247,6 +287,20 @@ describe('quest team sizes', () => {
     expect(applyQuest(r, members[0]!.id, { type: 'start' }, env())).toBeNull();
     expect(viewQuest(r, members[0]!.id).board?.teams).toEqual([2, 3, 4, 3, 4]);
   });
+
+  it("puts the host's sizes ahead of the table for the characters in play", () => {
+    const r = createQuestRoom('TEAM', 0);
+    let n = 0;
+    const env = (): Env => ({ now: 0, random: rng(8), id: () => `v-${++n}` });
+    const members = Array.from({ length: 12 }, (_, i) => joinQuest(r, `P${i}`, env()) as Member);
+    const host = members[0]!.id;
+    expect(applyQuest(r, host, { type: 'configure', settings: { teams: { players: 12, sizes: [3, 4, 4, 5, 5] } } }, env())).toBeNull();
+    expect(applyQuest(r, host, { type: 'configure', settings: { preset: 'first', rules: {} } }, env())).toBeNull();
+    expect(quest.teamsFor(12, r.settings.rules, r.settings.teams)).toEqual([3, 4, 4, 5, 5]);
+    expect(applyQuest(r, host, { type: 'start' }, env())).toBeNull();
+    for (const m of members) applyQuest(r, m.id, { type: 'seenRole' }, env());
+    expect(viewQuest(r, host).board?.teams).toEqual([3, 4, 4, 5, 5]);
+  });
 });
 
 describe('quest seats and vote history', () => {
@@ -268,7 +322,7 @@ describe('quest seats and vote history', () => {
       const { r, members, env } = room(5, { rules: { anonymousVotes: secret } });
       for (const m of members) applyQuest(r, m.id, { type: 'seenRole' }, env());
       const state = questRoomState(r)!;
-      const team = members.slice(0, quest.teamsFor(5, r.setup!.teams)[0]!).map((m) => m.id);
+      const team = members.slice(0, quest.setupTeams(r.setup!)[0]!).map((m) => m.id);
       applyQuest(r, state.commander, { type: 'propose', team }, env());
       members.forEach((m, i) => applyQuest(r, m.id, { type: 'vote', approve: i < 2 }, env()));
       const history = viewQuest(r, members[0]!.id).board!.history;
@@ -285,7 +339,7 @@ describe('quest host controls', () => {
     const host = r.hostId!;
     for (const m of members) applyQuest(r, m.id, { type: 'seenRole' }, env());
     const commander = questRoomState(r)!.commander;
-    const team = members.slice(0, quest.teamsFor(5, r.setup!.teams)[0]!).map((m) => m.id);
+    const team = members.slice(0, quest.setupTeams(r.setup!)[0]!).map((m) => m.id);
     expect(applyQuest(r, host, { type: 'admin', action: { kind: 'pause' } }, env())).toBeNull();
     expect(viewQuest(r, members[1]!.id).paused).toBe(true);
     expect(r.deadline).toBeNull();
@@ -301,15 +355,53 @@ describe('quest host controls', () => {
 });
 
 describe('quest games across a table change', () => {
-  it('saves the team sizes with every dealt game', () => {
-    const setup = quest.dealQuest(Array.from({ length: 11 }, (_, i) => ({ id: `p${i}`, name: `P${i}` })), {}, rng(9));
-    expect(setup.teams).toEqual({ players: 11, sizes: [4, 4, 5, 5, 6] });
+  const seats = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, name: `P${i}` }));
+
+  it("saves the team sizes of the rules' table with every dealt game", () => {
+    expect(quest.dealQuest(seats(11), {}, rng(9)).teams).toEqual({ players: 11, sizes: [4, 4, 5, 6, 6] });
+    expect(quest.dealQuest(seats(11), quest.QUEST_PRESETS.full.rules, rng(9)).teams).toEqual({ players: 11, sizes: [3, 3, 4, 5, 6] });
+  });
+
+  it('keeps a game dealt with the earlier Full table on its own sizes and split, and still takes its upload', () => {
+    // 14 players, Full, as dealt before the tables were per preset: 9 good / 5 evil, teams 4/5/5/6/6.
+    const roles: quest.QuestRole[] = ['merlin', 'percival', ...Array<quest.QuestRole>(7).fill('servant'), 'assassin', 'morgana', 'mordred', 'oberon', 'minion'];
+    const players = seats(14);
+    const setup: quest.QuestSetup = {
+      players,
+      roles: Object.fromEntries(players.map((p, i) => [p.id, roles[i]!])),
+      cards: {},
+      rules: quest.QUEST_PRESETS.full.rules,
+      firstCommander: 0,
+      teams: { players: 14, sizes: [4, 5, 5, 6, 6] },
+    };
+    expect(quest.tableFor(14, setup.rules)).toMatchObject({ good: 10, evil: 4, teams: [4, 4, 5, 6, 6] });
+    expect(quest.setupTeams(setup)).toEqual([4, 5, 5, 6, 6]);
+    const good = players.slice(0, 9).map((p) => p.id);
+    const steps: quest.QuestStep[] = [];
+    let state = quest.questState(setup, steps);
+    while (state.phase !== 'over') {
+      if (state.phase === 'propose') steps.push({ kind: 'propose', team: good.slice(0, quest.setupTeams(setup)[state.chapter - 1]) });
+      else if (state.phase === 'vote') steps.push({ kind: 'vote', votes: Object.fromEntries(players.map((p) => [p.id, true])) });
+      else if (state.phase === 'chapter') steps.push({ kind: 'chapter', plays: Object.fromEntries(state.team!.map((id) => [id, 'success' as const])) });
+      else if (state.phase === 'spy') steps.push({ kind: 'spy', target: players.find((p) => !state.pastSpies.includes(p.id))!.id });
+      else steps.push({ kind: 'guess', target: 'p8' });
+      state = quest.questState(setup, steps);
+    }
+    expect(state.results.map((r) => r.team.length)).toEqual([4, 5, 5]);
+    const upload = mafia.trackerRecord({ family: 'quest', id: '5f0c2a1e-3b4d-4c6e-8f7a-9b0c1d2e3f40', skin: 'avalon', setup, steps }, 1);
+    if (typeof upload === 'string') throw new Error(upload);
+    expect(upload.winner).toBe('good');
+    // A split the app never dealt is still refused.
+    const made = { ...setup, roles: { ...setup.roles, p8: 'minion' as const } };
+    expect(mafia.trackerRecord({ family: 'quest', id: '5f0c2a1e-3b4d-4c6e-8f7a-9b0c1d2e3f41', skin: 'avalon', setup: made, steps: [] }, 1)).toBe('Bad roles');
   });
 
   it('replays a game dealt before sizes were saved with the table of its time, and keeps it playable', () => {
     const setup = quest.dealQuest(Array.from({ length: 11 }, (_, i) => ({ id: `p${i}`, name: `P${i}` })), {}, rng(10), undefined, 0);
     delete setup.teams; // as saved before December 2026
     expect(quest.setupTeams(setup)).toEqual([3, 4, 4, 5, 5]);
+    // The same at 5–10, where some tables have changed since: a 7-player game then had the official 2/3/3/4/4.
+    expect(quest.setupTeams({ players: Array(7), teams: null })).toEqual([2, 3, 3, 4, 4]);
     const ids = setup.players.map((p) => p.id);
     const steps: quest.QuestStep[] = [
       { kind: 'propose', team: ids.slice(0, 3) },

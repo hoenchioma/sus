@@ -55,3 +55,88 @@ Players asked for bigger teams in large groups: with the earlier house table, on
 - **12 players gets less.** It has the most evil for its size (5 of 12, against 33–38% at 11, 13, 14 and 15), so bigger middle rounds hurt good most there. A bigger first round costs good little, because nobody knows anything yet. So 12 grows in rounds 1 and 5.
 - **13 stays as it was.** It already leaned slightly evil.
 - **Balance meter:** unchanged. The new sizes sit at 49–52%, which its base of 0 already covers.
+
+## A table per preset (December 2026)
+
+Full, with every character that fits, is now the default; Beginner (no extra characters, formerly "First game") and Classic (Percival and Morgana) are the other presets. On the one table every game used before, the characters moved the odds a long way: with none of them good won 49–55%, with every one that fits 60–64% at 5–9 players (Percival and the Spy) and 40–46% at 10–15 (Oberon). So each preset now has its own table.
+
+**Method.** About 1.1 million more simulated games, with the same bots as above, on the current engine. For each player count and preset, the candidates were tables whose rounds never shrink (steps of 0 or 1), with no team bigger than the good side and round 1 leaving out at least one good player; at 5–10 no round bigger than the official table's biggest. Each was screened with 1,000–2,200 games at read skill 0.6; the promising ones were run to 4,500 games or more at 0.6 (about ±1.5 points, 95%) and 1,500 at 0.4 and 0.8 (about ±2.5).
+
+**The rule:**
+- The goal is 47–53% good wins at read skill 0.6, and 25–75% at 0.4 and 0.8.
+- An official 5–10 table stays wherever it was already within 4 points of even.
+- Among the tables that meet the goal, the one with the most places on teams; on a tie, the one closer to 50%.
+- A good/evil split one step from the usual one only where team sizes alone couldn't get close. Full at 9 has one evil more: sizes alone stayed at 59% or more. Full at 12–15 has one evil fewer: sizes alone only got there with 18–21 places on teams, fewer than the 21–24 of the house table that players had already asked to grow. One evil fewer at 7–8, or one more at 5–6, would give evil half the votes, and it wins about 99% of games by rejecting every team.
+- Classic plays on whichever of Beginner's and Full's tables is closer to even for it, or on its own where neither is within 4 points.
+- Round 4's two Betrayals from 7 players are unchanged.
+
+Good wins at read skill 0.4 / 0.6 / 0.8. "Before" is the one table every preset used until now.
+
+### Beginner
+
+| Players | Before | Good wins | Now | Good wins |
+|---|---|---|---|---|
+| 5 | 3/2: 2/3/2/3/3 | 49 / 53 / 53 | unchanged | |
+| 6 | 4/2: 2/3/4/3/4 | 50 / 54 / 53 | unchanged | |
+| 7 | 4/3: 2/3/3/4/4 | 48 / 55 / 60 | 3/3/4/4/4 | 41 / 49 / 55 |
+| 8 | 5/3: 3/4/4/5/5 | 40 / 52 / 55 | unchanged | |
+| 9 | 6/3: 3/4/4/5/5 | 41 / 53 / 59 | unchanged | |
+| 10 | 6/4: 3/4/4/5/5 | 38 / 53 / 64 | unchanged | |
+| 11 | 7/4: 4/4/5/5/6 | 34 / 49 / 61 | 4/4/5/6/6 | 32 / 48 / 59 |
+| 12 | 7/5: 4/4/4/5/6 | 31 / 52 / 66 | 4/4/5/5/6 | 28 / 49 / 62 |
+| 13 | 8/5: 4/4/5/5/6 | 28 / 50 / 65 | 4/5/5/5/6 | 28 / 47 / 63 |
+| 14 | 9/5: 4/5/5/6/6 | 29 / 49 / 63 | 4/5/5/6/7 | 29 / 50 / 61 |
+| 15 | 10/5: 4/5/5/6/6 | 28 / 49 / 60 | 5/5/5/6/7 | 29 / 48 / 59 |
+
+### Full
+
+| Players | Before | Good wins | Now | Good wins |
+|---|---|---|---|---|
+| 5 | 3/2: 2/3/2/3/3 | 59 / 60 / 64 | unchanged | |
+| 6 | 4/2: 2/3/4/3/4 | 62 / 63 / 61 | unchanged | |
+| 7 | 4/3: 2/3/3/4/4 | 55 / 64 / 67 | 3/4/4/4/4 | 47 / 55 / 60 |
+| 8 | 5/3: 3/4/4/5/5 | 55 / 61 / 64 | 4/5/5/5/5 | 48 / 54 / 56 |
+| 9 | 6/3: 3/4/4/5/5 | 55 / 63 / 67 | **5/4**: 4/4/5/5/5 | 37 / 49 / 54 |
+| 10 | 6/4: 3/4/4/5/5 | 37 / 45 / 51 | 4/4/4/4/4 | 38 / 47 / 53 |
+| 11 | 7/4: 4/4/5/5/6 | 34 / 42 / 44 | 3/3/4/5/6 | 40 / 48 / 50 |
+| 12 | 7/5: 4/4/4/5/6 | 28 / 42 / 53 | **8/4**: 4/4/4/5/6 | 40 / 47 / 53 |
+| 13 | 8/5: 4/4/5/5/6 | 28 / 41 / 50 | **9/4**: 4/4/4/5/6 | 42 / 48 / 50 |
+| 14 | 9/5: 4/5/5/6/6 | 27 / 40 / 49 | **10/4**: 4/4/5/6/6 | 42 / 48 / 49 |
+| 15 | 10/5: 4/5/5/6/6 | 28 / 41 / 46 | **11/4**: 5/5/5/6/6 | 40 / 48 / 48 |
+
+### Classic
+
+| Players | Before | Good wins | Now | Good wins |
+|---|---|---|---|---|
+| 5 | 3/2: 2/3/2/3/3 | 55 / 57 / 58 | unchanged | |
+| 6 | 4/2: 2/3/4/3/4 | 57 / 60 / 59 | unchanged | |
+| 7 | 4/3: 2/3/3/4/4 | 52 / 58 / 64 | Full's: 3/4/4/4/4 | 45 / 51 / 55 |
+| 8 | 5/3: 3/4/4/5/5 | 47 / 56 / 58 | Full's: 4/5/5/5/5 | 44 / 48 / 51 |
+| 9 | 6/3: 3/4/4/5/5 | 46 / 57 / 62 | own: 4/5/5/5/5 | 41 / 51 / 54 |
+| 10 | 6/4: 3/4/4/5/5 | 40 / 56 / 65 | own: 4/5/5/5/5 | 32 / 50 / 58 |
+| 11 | 7/4: 4/4/5/5/6 | 36 / 51 / 64 | Beginner's: 4/4/5/6/6 | 35 / 51 / 62 |
+| 12 | 7/5: 4/4/4/5/6 | 31 / 53 / 67 | Beginner's: 4/4/5/5/6 | 30 / 51 / 64 |
+| 13 | 8/5: 4/4/5/5/6 | 31 / 50 / 65 | Beginner's: 4/5/5/5/6 | 30 / 49 / 64 |
+| 14 | 9/5: 4/5/5/6/6 | 28 / 52 / 62 | Beginner's: 4/5/5/6/7 | 30 / 50 / 65 |
+| 15 | 10/5: 4/5/5/6/6 | 31 / 49 / 62 | Beginner's: 5/5/5/6/7 | 31 / 48 / 61 |
+
+At 0.6, Classic on the table it doesn't use: Beginner's gave 52 / 56 / 57 / 56% at 7–10; Full's gave 44 / 56% at 9–10 and 55 / 57 / 56 / 53 / 54% at 11–15. At 5–6 all three presets share the official table.
+
+**Findings:**
+- **Full at 5–6 can't be evened out by team sizes.** Good wins about 60% whatever the sizes, and one evil more gives evil half the votes. It keeps the official table, and the meter shows the lean (+5). Leaving the Spy out of Full below 7 players, as the rulebook advises, would bring it to about 57–60%.
+- **Full at 7–8 gets as close as the limits allow: 55% and 54%.** Evening them out fully takes a round-1 team of the whole good side (4/4/4/4/4 at 7 gives 50%; 5/5/5/5/5 at 8 gives 51%).
+- **Full depends less on how sharp the group is.** At 9–15 it now gives good 37–42% at read skill 0.4 and 48–54% at 0.8. Beginner's spread there is 28–41% to 59–64%.
+- **Beginner 7 was the only official table outside 4 points (55%).**
+
+**Which table a game uses** follows the characters that are on once the seat cap is applied, not the preset's label (`questTableId` in `packages/engine/src/quest/balance.ts`):
+1. A preset's own characters, as they come out at this count, play with that preset's table.
+2. Any other mix plays with whichever table in use at this count the balance meter rates closest to even. For example, Percival or the Spy alone at 7–8 lean good, so they get Full's bigger teams. Oberon alone at 10+ leans evil, so he gets Full's smaller ones. Full without Oberon at 11+ gets Beginner's.
+
+A host's own team sizes still win. A dealt game keeps the sizes it was dealt with (saved with it), and a game saved before sizes were saved replays with the one table of its time. The stats check accepts both the current split and the earlier one, so a game dealt before this change still uploads.
+
+**Balance meter:**
+- Each table has its own base per player count, fitted so each preset on its own table reads its measured lean.
+- Percival is now worth +3 at 10 players (+4 at 5–9, +2 at 11+), which fits both Classic and Full there.
+- The other characters' values are unchanged.
+- Checked against 24 toggled setups (2,000 games each) on the tables the rule picks: the meter's estimate was off by 2.0 points of win rate on average (largest 4.1).
+- The Oberon warning now shows only when the setup leans evil by 3+ meter points (about 42% or less). Full's own table makes up for Oberon, so Full no longer triggers it.

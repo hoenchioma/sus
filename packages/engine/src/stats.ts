@@ -12,7 +12,7 @@ import { questDeck, questRulesOf, replayQuest, type QuestSetup, type QuestStep }
 import type { QuestRoom } from './quest/online';
 import { QUEST_ROLES, sideOf } from './quest/roles';
 import { QUEST_RULE_DEFS } from './quest/rules';
-import { MAX_QUEST_PLAYERS, MIN_QUEST_PLAYERS } from './quest/tables';
+import { MAX_QUEST_PLAYERS, MIN_QUEST_PLAYERS, QUEST_SIDES } from './quest/tables';
 
 /** Bump when the shape of `settings`, `timeline` or the per-seat `stats` changes. */
 export const RECORD_VERSION = 1;
@@ -444,9 +444,11 @@ export function trackerRecord(body: unknown, endedAt: number): GameRecord | stri
       const n = setup.players.length;
       if (!Number.isInteger(setup.firstCommander) || setup.firstCommander < 0 || setup.firstCommander >= n) return 'Bad setup';
       if (!rolesMatchPlayers(setup) || !setup.players.every((p) => typeof setup.roles[p.id] === 'string' && has(QUEST_ROLES, setup.roles[p.id]!))) return 'Bad roles';
-      // The roles must be exactly the deck the app deals for these rules.
+      // The roles must be exactly the deck the app deals for these rules: with the table's split now, or with the one
+      // split every game had before the tables were per preset (December 2026), for a game dealt then.
       const dealt = setup.players.map((p) => setup.roles[p.id]!).sort().join();
-      if (dealt !== questDeck(n, setup.rules).sort().join()) return 'Bad roles';
+      const decks = [questDeck(n, setup.rules), questDeck(n, setup.rules, QUEST_SIDES[n])].map((d) => d.sort().join());
+      if (!decks.includes(dealt)) return 'Bad roles';
       if (!Array.isArray(body.steps) || body.steps.length > 200) return 'Bad steps';
       const steps = body.steps as QuestStep[];
       const plays = (st: QuestStep) => st.kind !== 'chapter' || (isObject(st.plays) && Object.values(st.plays).every((c) => c === 'success' || c === 'betray'));

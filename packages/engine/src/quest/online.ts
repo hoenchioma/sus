@@ -14,8 +14,8 @@ import {
 } from './game';
 import { knowledgeOf } from './knowledge';
 import { sideOf, type QuestRole, type Side } from './roles';
-import { type QuestPresetId, type QuestRuleChoices } from './rules';
-import { failsNeeded, MAX_QUEST_PLAYERS, MIN_QUEST_PLAYERS, setupTeams, tableFor, validTeams, type CustomTeams } from './tables';
+import { defaultQuestChoice, type QuestPresetId, type QuestRuleChoices } from './rules';
+import { failsNeeded, MAX_QUEST_PLAYERS, MIN_QUEST_PLAYERS, setupTeams, validTeams, type CustomTeams } from './tables';
 
 export interface QuestSettings {
   rules: QuestRuleChoices;
@@ -124,7 +124,7 @@ export function createQuestRoom(code: string, now: number, skin: QuestSkinId = '
     members: [],
     hostId: null,
     hostLostAt: null,
-    settings: { rules: {}, preset: 'first', skin, discussionSeconds: 0, firstCommander: null },
+    settings: { ...defaultQuestChoice(), skin, discussionSeconds: 0, firstCommander: null },
     phase: 'lobby',
     setup: null,
     steps: [],
@@ -332,7 +332,6 @@ export function applyQuest(room: QuestRoom, playerId: PlayerId, cmd: QuestComman
       if (room.phase !== 'lobby') return 'Already started';
       const n = room.members.length;
       if (n < MIN_QUEST_PLAYERS) return `Needs at least ${MIN_QUEST_PLAYERS} players`;
-      tableFor(n);
       const players = room.members.map((m) => ({ id: m.id, name: m.name }));
       const first = room.settings.firstCommander !== null && room.settings.firstCommander < n ? room.settings.firstCommander : undefined;
       room.setup = dealQuest(players, room.settings.rules, env.random, cardFaces(room.settings.skin), first);

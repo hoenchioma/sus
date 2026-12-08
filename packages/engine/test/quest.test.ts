@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { quest } from '../src';
 
-const { applyQuestStep, cardFaces, dealQuest, failsNeeded, initialQuestState, knowledgeOf, questBalance, questDeck, questStepProblem, replayQuest, resolveQuestRules, ritualScript, tableFor, teamSize } = quest;
+const { applyQuestStep, cardFaces, dealQuest, failsNeeded, initialQuestState, knowledgeOf, questBalance, questDeck, questStepProblem, replayQuest, resolveQuestRules, ritualScript, setupTeams, tableFor } = quest;
 type QuestRole = quest.QuestRole;
 type QuestSetup = quest.QuestSetup;
 type QuestStep = quest.QuestStep;
@@ -29,14 +29,72 @@ const play = (team: string[], betray: string[] = []) => ({
 });
 
 describe('quest tables', () => {
-  it('matches the official 5–10 player table and the house table up to 15', () => {
-    expect([5, 6, 7, 8, 9, 10].map((n) => [tableFor(n).good, tableFor(n).evil])).toEqual([[3, 2], [4, 2], [4, 3], [5, 3], [6, 3], [6, 4]]);
-    expect(tableFor(13).teams).toEqual([4, 4, 5, 5, 6]);
-    expect([tableFor(15).good, tableFor(15).evil]).toEqual([10, 5]);
+  const { QUEST_PRESETS, QUEST_TABLES, questTableId, setupTeams } = quest;
+  const at = (preset: quest.QuestPresetId, n: number) => {
+    const t = tableFor(n, QUEST_PRESETS[preset].rules);
+    return [`${t.good}/${t.evil}`, t.teams.join('')];
+  };
+
+  it('gives each preset its own table, per player count', () => {
+    const counts = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+    expect(counts.map((n) => at('first', n))).toEqual([
+      ['3/2', '23233'], ['4/2', '23434'], ['4/3', '33444'], ['5/3', '34455'], ['6/3', '34455'], ['6/4', '34455'],
+      ['7/4', '44566'], ['7/5', '44556'], ['8/5', '45556'], ['9/5', '45567'], ['10/5', '55567'],
+    ]);
+    expect(counts.map((n) => at('full', n))).toEqual([
+      ['3/2', '23233'], ['4/2', '23434'], ['4/3', '34444'], ['5/3', '45555'], ['5/4', '44555'], ['6/4', '44444'],
+      ['7/4', '33456'], ['8/4', '44456'], ['9/4', '44456'], ['10/4', '44566'], ['11/4', '55566'],
+    ]);
+    expect(counts.map((n) => at('classic', n))).toEqual([
+      ['3/2', '23233'], ['4/2', '23434'], ['4/3', '34444'], ['5/3', '45555'], ['6/3', '45555'], ['6/4', '45555'],
+      ['7/4', '44566'], ['7/5', '44556'], ['8/5', '45556'], ['9/5', '45567'], ['10/5', '55567'],
+    ]);
+    // The official 5–10 table stays for Beginner wherever it was already about even.
+    for (const n of [5, 6, 8, 9, 10]) expect(QUEST_TABLES.beginner[n]!.teams).toEqual(setupTeams({ players: Array(n) }));
+  });
+
+  it('keeps every table playable: good outnumbers evil, rounds never shrink (the official 5 and 6 aside), every evil character that fits has a seat', () => {
+    for (const id of ['beginner', 'classic', 'full'] as const) {
+      for (let n = 5; n <= 15; n++) {
+        const { good, evil, teams } = QUEST_TABLES[id][n]!;
+        expect(good + evil).toBe(n);
+        expect(evil).toBeLessThan(good);
+        expect(teams.every((s) => s >= 2 && s <= good)).toBe(true);
+        if (n > 6) expect(teams.every((s, i) => i === 0 || s >= teams[i - 1]!)).toBe(true);
+        // Every evil character that fits still has a seat.
+        expect(evil).toBeGreaterThanOrEqual(1 + quest.evilPowerCap(n));
+      }
+    }
     expect(failsNeeded(6, 4)).toBe(1);
     expect(failsNeeded(7, 4)).toBe(2);
     expect(failsNeeded(15, 4)).toBe(2);
     expect(failsNeeded(15, 5)).toBe(1);
+  });
+
+  it('follows the characters that are on, not the preset label', () => {
+    const full = QUEST_PRESETS.full.rules;
+    // Full's characters as they come out at 5–6 (no room for Mordred or Oberon) still get Full's table.
+    expect(questTableId(full, 6)).toBe('full');
+    expect(questTableId({ percival: true, morgana: true, lady: true }, 6)).toBe('full');
+    // Morgana without Percival is locked, so that's a Beginner game.
+    expect(questTableId({ morgana: true }, 12)).toBe('beginner');
+    // Oberon alone at 10+ leans evil: Full's table, which makes up for him.
+    expect(questTableId({ oberon: true }, 12)).toBe('full');
+    expect(tableFor(12, { oberon: true }).evil).toBe(4);
+    // Full without Oberon at 10+ would lean good on Full's small teams: Beginner's instead.
+    expect(questTableId({ ...full, oberon: false }, 12)).toBe('beginner');
+    // Percival or the Spy alone at 7–8 lean good: Full's bigger teams.
+    expect(questTableId({ percival: true }, 8)).toBe('full');
+    expect(questTableId({ lady: true }, 7)).toBe('full');
+    // Rules that don't change who is in play don't change the table.
+    expect(tableFor(10, { ...full, anonymousVotes: true, firstCommander: 'host' })).toBe(tableFor(10, full));
+  });
+
+  it('deals the split of the table for these rules', () => {
+    const deck = questDeck(12, QUEST_PRESETS.full.rules);
+    expect(deck.filter((r) => ['assassin', 'morgana', 'mordred', 'oberon', 'minion'].includes(r)).sort()).toEqual(['assassin', 'mordred', 'morgana', 'oberon']);
+    expect(questDeck(12, {}).filter((r) => r === 'minion')).toHaveLength(4);
+    expect(questDeck(9, QUEST_PRESETS.full.rules).sort()).toEqual(['assassin', 'merlin', 'minion', 'mordred', 'morgana', 'percival', 'servant', 'servant', 'servant']);
   });
 });
 
@@ -63,9 +121,26 @@ describe('quest rules', () => {
   it('warns about the Spy below 7 players and marks 11+ as experimental', () => {
     expect(questBalance({ lady: true }, 6).warnings).toContain('ladySmall');
     expect(questBalance({}, 12).warnings).toContain('experimental');
-    expect(questBalance({ percival: true, morgana: true }, 8).score).toBe(2);
-    expect(questBalance({ percival: true, morgana: true, mordred: true, oberon: true }, 10).score).toBe(4 - 2 + 0 - 6);
+  });
+
+  it('shows each preset about even on its own table, and how toggled characters lean', () => {
+    for (let n = 7; n <= 15; n++) {
+      for (const preset of ['full', 'classic', 'first'] as const) {
+        // Full at 7–8 gets as close as the limits on team sizes allow: about 54%.
+        const allowed = preset === 'full' && n <= 8 ? 2 : 1;
+        expect(Math.abs(questBalance(quest.QUEST_PRESETS[preset].rules, n).score)).toBeLessThanOrEqual(allowed);
+      }
+    }
+    // At 5–6 nothing evens out Percival and the Spy: Full leans good there, and the meter says so.
+    expect(questBalance(quest.QUEST_PRESETS.full.rules, 5).score).toBeGreaterThanOrEqual(4);
+    expect(questBalance({ percival: true, morgana: true }, 8).breakdown).toEqual([
+      { label: 'base', points: -2 },
+      { label: 'percival', points: 4 },
+      { label: 'morgana', points: -2 },
+    ]);
+    // Oberon alone helps evil a lot, even on the table that suits him best; on Full's own table he's made up for.
     expect(questBalance({ oberon: true }, 8).warnings).toContain('oberonStrong');
+    expect(questBalance(quest.QUEST_PRESETS.full.rules, 12).warnings).not.toContain('oberonStrong');
   });
 });
 
@@ -121,10 +196,10 @@ describe('quest flow', () => {
       const team = ids(7).slice(0, size).concat(betray.filter((b) => !ids(7).slice(0, size).includes(b))).slice(-size);
       steps.push({ kind: 'propose', team }, allYes(s), play(team, betray));
     };
-    run(teamSize(7, 1), []);
-    run(teamSize(7, 2), ['p4']);
-    run(teamSize(7, 3), []);
-    run(teamSize(7, 4), ['p4']);
+    run(setupTeams(s)[0]!, []);
+    run(setupTeams(s)[1]!, ['p4']);
+    run(setupTeams(s)[2]!, []);
+    run(setupTeams(s)[3]!, ['p4']);
     const st = replayQuest(s, steps).states.at(-1)!;
     expect(st.results.map((r) => r.winner)).toEqual(['good', 'evil', 'good', 'good']);
     expect(st.phase).toBe('guess');
@@ -165,7 +240,7 @@ describe('quest flow', () => {
     let st = initialQuestState(s);
     expect(st.spy).toBe('p1');
     const chapter = (betray: string[] = []) => {
-      const team = ids(7).slice(7 - teamSize(7, st.chapter));
+      const team = ids(7).slice(7 - setupTeams(s)[st.chapter - 1]!);
       st = applyQuestStep(s, st, { kind: 'propose', team });
       st = applyQuestStep(s, st, allYes(s));
       st = applyQuestStep(s, st, play(team, betray));

@@ -220,6 +220,7 @@ export function QuestSettingsPanel({
   const n = Math.max(quest.MIN_QUEST_PLAYERS, Math.min(quest.MAX_QUEST_PLAYERS, players));
   const resolved = quest.resolveQuestRules(rules, n);
   const balance = quest.questBalance(rules, n);
+  const table = quest.tableFor(n, rules);
   const { t } = text;
   const powers = ['percival', 'morgana', 'mordred', 'oberon', 'lady'] as const;
   const warningText: Record<string, string> = { experimental: t.experimental, ladySmall: t.ladySmall, oberonStrong: t.oberonStrong };
@@ -241,7 +242,7 @@ export function QuestSettingsPanel({
         <div className="flex items-baseline justify-between">
           <span className="font-black">{text.terms.sides.good} ⇄ {text.terms.sides.evil}</span>
           <span className="text-sm font-bold tabular-nums text-mist">
-            {text.num(quest.tableFor(n).good)} / {text.num(quest.tableFor(n).evil)}
+            {text.num(table.good)} / {text.num(table.evil)}
           </span>
         </div>
         <div className="relative mt-2 h-3 rounded-full bg-gradient-to-r from-mafia via-sun to-village">
@@ -352,10 +353,25 @@ export function SeatList({
   );
 }
 
-/** The host can change how many go on each round's team; the table's sizes for this many players are the default. */
-export function TeamSizes({ players, custom, text, onChange }: { players: number; custom: quest.CustomTeams | null; text: QuestText; onChange: (t: quest.CustomTeams | null) => void }) {
-  const standard = quest.tableFor(players).teams;
-  const sizes = quest.teamsFor(players, custom);
+/**
+ * The host can change how many go on each round's team. The default is the table's sizes for this many players and
+ * these characters, so they change as characters are switched on and off; the host's own sizes stay until reset.
+ */
+export function TeamSizes({
+  players,
+  rules,
+  custom,
+  text,
+  onChange,
+}: {
+  players: number;
+  rules: quest.QuestRuleChoices;
+  custom: quest.CustomTeams | null;
+  text: QuestText;
+  onChange: (t: quest.CustomTeams | null) => void;
+}) {
+  const standard = quest.tableFor(players, rules).teams;
+  const sizes = quest.teamsFor(players, rules, custom);
   const isStandard = sizes.every((s, i) => s === standard[i]);
   const set = (i: number, by: number) => {
     const next = sizes.map((s, j) => (j === i ? Math.min(players, Math.max(1, s + by)) : s));

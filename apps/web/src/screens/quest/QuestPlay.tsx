@@ -334,7 +334,7 @@ function Lobby({ view, text, send, switchGame }: { view: View; text: QuestText; 
                   ))}
                 </Setting>
                 {n >= quest.MIN_QUEST_PLAYERS && n <= quest.MAX_QUEST_PLAYERS && (
-                  <TeamSizes players={n} custom={view.settings.teams ?? null} text={text} onChange={(teams) => configure({ teams })} />
+                  <TeamSizes players={n} rules={view.settings.rules} custom={view.settings.teams ?? null} text={text} onChange={(teams) => configure({ teams })} />
                 )}
                 <Setting label={text.t.firstCommander}>
                   <Chip active={view.settings.firstCommander === null} onClick={() => configure({ firstCommander: null })}>

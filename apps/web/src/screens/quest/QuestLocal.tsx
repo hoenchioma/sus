@@ -34,7 +34,8 @@ interface Saved {
   startedAt?: number;
 }
 
-const emptyDraft: Draft = { names: [], rules: {}, preset: 'first', skin: 'polashi', firstCommander: null };
+// A new draft starts on the default preset; a draft already saved on this phone keeps its own settings.
+const emptyDraft: Draft = { names: [], ...quest.defaultQuestChoice(), skin: 'polashi', firstCommander: null };
 
 export function QuestLocal() {
   const [draft, setDraft] = useStored<Draft>('sus.quest.draft', emptyDraft);
@@ -164,7 +165,7 @@ function SetupQuest({
           extra={
             <>
               {n >= quest.MIN_QUEST_PLAYERS && n <= quest.MAX_QUEST_PLAYERS && (
-                <TeamSizes players={n} custom={draft.teams ?? null} text={text} onChange={(teams) => setDraft({ ...draft, teams })} />
+                <TeamSizes players={n} rules={draft.rules} custom={draft.teams ?? null} text={text} onChange={(teams) => setDraft({ ...draft, teams })} />
               )}
               <div className="rounded-2xl bg-night-800/70 p-4">
                 <div className="mb-2 font-extrabold">{t.firstCommander}</div>

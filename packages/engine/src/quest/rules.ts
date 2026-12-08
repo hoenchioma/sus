@@ -62,10 +62,24 @@ export function resolveQuestRules(chosen: QuestRuleChoices, players: number): Re
 export const effectiveQuestRules = (chosen: QuestRuleChoices, players: number) =>
   resolveQuestRules(chosen, players).values as unknown as QuestRules;
 
+/**
+ * The presets, in the order the lobby shows them. Full (every character that fits at the player count, and the Spy)
+ * is the default for a new room and a new one-phone game. Beginner has no extra characters; its id stays `first`
+ * (it was "First game") so rooms and drafts saved with it still work. Each one plays with its own team sizes
+ * (see `questTableId`).
+ */
 export const QUEST_PRESETS = {
-  first: { label: 'firstGame', rules: {} as QuestRuleChoices },
-  classic: { label: 'classic', rules: { percival: true, morgana: true } as QuestRuleChoices },
   full: { label: 'full', rules: { percival: true, morgana: true, mordred: true, oberon: true, lady: true } as QuestRuleChoices },
+  classic: { label: 'classic', rules: { percival: true, morgana: true } as QuestRuleChoices },
+  first: { label: 'beginner', rules: {} as QuestRuleChoices },
 } as const;
 
 export type QuestPresetId = keyof typeof QUEST_PRESETS;
+
+export const DEFAULT_QUEST_PRESET: QuestPresetId = 'full';
+
+/** What a new room's lobby and a new one-phone game start with: the default preset and its characters. */
+export const defaultQuestChoice = (): { preset: QuestPresetId; rules: QuestRuleChoices } => ({
+  preset: DEFAULT_QUEST_PRESET,
+  rules: { ...QUEST_PRESETS[DEFAULT_QUEST_PRESET].rules },
+});

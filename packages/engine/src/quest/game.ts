@@ -1,6 +1,7 @@
 import { QUEST_ROLES, sideOf, type QuestRole, type Side } from './roles';
 import { effectiveQuestRules, type QuestRuleChoices, type QuestRules } from './rules';
-import { failsNeeded, setupTeams, tableFor, type CustomTeams } from './tables';
+import { tableFor } from './balance';
+import { failsNeeded, setupTeams, type CustomTeams } from './tables';
 
 export type PlayerId = string;
 
@@ -238,8 +239,9 @@ function shuffle<T>(items: T[], random: () => number) {
   return out;
 }
 
-export function questDeck(players: number, chosen: QuestRuleChoices): QuestRole[] {
-  const { good, evil } = tableFor(players);
+/** The characters dealt for these rules: the table's good/evil split, or `sides` to rebuild an older game's deck. */
+export function questDeck(players: number, chosen: QuestRuleChoices, sides: { good: number; evil: number } = tableFor(players, chosen)): QuestRole[] {
+  const { good, evil } = sides;
   const rules = effectiveQuestRules(chosen, players);
   const goodRoles: QuestRole[] = ['merlin', ...(rules.percival ? ['percival' as const] : [])];
   const evilRoles: QuestRole[] = [
@@ -268,8 +270,8 @@ export function dealQuest(
     cards: cardFaces(roles, random),
     rules: chosen,
     firstCommander: firstCommander ?? Math.floor(random() * players.length),
-    // Saved with the game, so a later change to the table can't change a game already being played.
-    teams: { players: players.length, sizes: [...tableFor(players.length).teams] },
+    // The table for these rules, saved with the game, so a later change to the tables can't change a game already being played.
+    teams: { players: players.length, sizes: [...tableFor(players.length, chosen).teams] },
   };
 }
 
