@@ -20,6 +20,8 @@ export interface GridUi
   teamOf: (team: Team) => string;
   mode: string;
   modes: Record<grid.GridMode, { name: string; hint: string }>;
+  hardness: string;
+  hardnesses: Record<grid.GridHardness, { name: string; hint: string }>;
   leader: string;
   leaderOf: (team: Team) => string;
   pickLeader: string;
@@ -52,6 +54,15 @@ export interface GridUi
   keyHidden: string;
   hostPickHint: string;
   hostPick: string;
+  /** Before play: the host swaps a word nobody knows. */
+  replaceWord: string;
+  replaceOffer: string;
+  replaceHint: string;
+  replaceAsk: (word: ReactNode) => ReactNode;
+  replace: string;
+  /** Shown to leaders before the first clue: the host swapped these words. */
+  replacedNotice: (words: ReactNode) => ReactNode;
+  done: string;
   /** `word` is a word off the board, which may be Bangla: the screen passes it in its own font. */
   revealAsk: (word: ReactNode, team: string) => ReactNode;
   reveal: string;
@@ -115,6 +126,12 @@ const en: GridUi = {
     host: { name: 'Host picks', hint: 'The host taps the word the team calls out. Only the host and the two leaders need a phone.' },
     vote: { name: 'Everyone votes', hint: 'Everyone joins on a team. Guessers vote on their phones; most of the team must agree.' },
   },
+  hardness: 'Board difficulty',
+  hardnesses: {
+    easy: { name: 'Easy', hint: 'Words picked at random.' },
+    medium: { name: 'Medium', hint: 'A few words share a theme, split between the teams: some clues pull both ways.' },
+    hard: { name: 'Hard', hint: 'Many words share themes or have two meanings, and the assassin often hides among them.' },
+  },
   leader: 'Leader',
   leaderOf: (team) => `${enTeam[team]} leader`,
   pickLeader: 'Tap a player to make them leader.',
@@ -151,6 +168,13 @@ const en: GridUi = {
   keyHidden: 'Colours hidden',
   hostPickHint: 'Tap the word the team calls out.',
   hostPick: 'Host picks',
+  replaceWord: 'Replace a word',
+  replaceOffer: 'A word nobody knows? Swap it before the first clue.',
+  replaceHint: 'Tap a word nobody knows to swap it for another. The key stays the same.',
+  replaceAsk: (word) => createElement(Fragment, null, 'Replace “', word, '”?'),
+  replace: 'Replace',
+  replacedNotice: (words) => createElement(Fragment, null, '🔁 New words from the host: ', words),
+  done: 'Done',
   revealAsk: (word, team) => createElement(Fragment, null, 'Reveal “', word, `” for ${team}?`),
   reveal: 'Reveal',
   cancel: 'Cancel',

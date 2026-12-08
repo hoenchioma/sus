@@ -170,6 +170,8 @@ async function hostMode(browser, base, artifacts, errors) {
   try {
     const h = host.page;
     await h.getByRole('button', { name: 'বাংলা', exact: true }).click();
+    await h.getByRole('button', { name: 'Hard', exact: true }).click();
+    await until(() => s.views.get('tv')?.settings.hardness === 'hard', 'the hard setting');
     if (!(await h.getByRole('button', { name: 'Choose a leader for each team' }).isDisabled())) throw new Error('Start was allowed without leaders');
     await h.locator('[data-team="a"]').getByRole('button', { name: 'Ada', exact: true }).click();
     await h.locator('[data-team="b"]').getByRole('button', { name: ben.name, exact: true }).click();
@@ -186,6 +188,20 @@ async function hostMode(browser, base, artifacts, errors) {
     if (tvCells.length !== 25 || !tvCells.every((w) => /^[\u0980-\u09FF]+$/.test(w.trim()))) throw new Error(`the TV's board is not in Bangla: ${tvCells.join(', ')}`);
     await checkEnglish('on the first turn');
     if (s.views.get('Hana Host').board.cards.some((c) => c.kind !== null)) throw new Error("the host's phone got the key");
+    // Before the first clue, the host swaps a word nobody knows: the card keeps its colour, and every screen gets the new word.
+    if (await ada.page.getByRole('button', { name: /Replace a word/ }).count()) throw new Error('a leader can replace words');
+    const dealt = s.views.get('tv').board.cards.map((c) => c.word);
+    await h.getByRole('button', { name: /Replace a word/ }).click();
+    await h.locator('li[data-card="4"] button').click();
+    await h.getByRole('button', { name: 'Replace', exact: true }).waitFor();
+    await shot(h, 'phone-host-replace');
+    await h.getByRole('button', { name: 'Replace', exact: true }).click();
+    const swapped = await until(() => (s.views.get('tv').board.cards[4].word !== dealt[4] ? s.views.get('tv').board.cards[4].word : null), 'the word to be replaced');
+    if (dealt.includes(swapped) || !/^[\u0980-\u09FF]+$/.test(swapped)) throw new Error(`replaced "${dealt[4]}" with "${swapped}"`);
+    await until(() => ['Ada', ben.name, 'Hana Host'].every((who) => s.views.get(who).board.cards[4].word === swapped), 'the new word on every phone');
+    if (s.views.get('Ada').board.cards.some((c, i) => c.kind !== kinds[i])) throw new Error('replacing a word changed the key');
+    await h.locator('li[data-card]').nth(4).getByText(swapped).waitFor();
+    await h.getByRole('button', { name: 'Done', exact: true }).click();
 
     const tally = { hit: 0, miss: 0, limit: 0, cancelled: 0, ended: 0, clues: 0 };
     let hidOnce = false;
@@ -205,6 +221,8 @@ async function hostMode(browser, base, artifacts, errors) {
           tally.clues += 1;
           if (!(await tv.locator('[data-clue]').innerText()).includes(CLUE)) throw new Error('the TV does not show the clue');
           if (tally.clues === 1) {
+            // Play has started: no more swapping words.
+            await until(async () => !(await h.getByRole('button', { name: /Replace a word/ }).count()), 'Replace a word to go');
             await checkEnglish('with a clue on the TV');
             await shot(tv, 'tv-clue');
             await shot(leader.page, 'phone-leader');
@@ -290,7 +308,7 @@ async function hostMode(browser, base, artifacts, errors) {
     if (await ada.page.getByRole('button', { name: 'New board' }).count()) throw new Error('a leader can deal a new board');
     if (!tally.clues) throw new Error('no clue was typed');
     if (s.problems.length) throw new Error(s.problems.slice(0, 3).join(' | '));
-    return `host mode, Bangla words, English on every screen (${englishChecks} checks): ${tally.hit ?? 0} right, ${tally.miss ?? 0} wrong, ${tally.limit} clue limits, ${tally.clues} clues, ${tally.ended} turn ended by the host, ${tally.kept ? 'a confirm kept through another reveal' : 'no confirm overlap (too few words)'}, won by ${end.board.winner}; ${s.frames()} views checked`;
+    return `host mode, hard board of Bangla words (one replaced before play), English on every screen (${englishChecks} checks): ${tally.hit ?? 0} right, ${tally.miss ?? 0} wrong, ${tally.limit} clue limits, ${tally.clues} clues, ${tally.ended} turn ended by the host, ${tally.kept ? 'a confirm kept through another reveal' : 'no confirm overlap (too few words)'}, won by ${end.board.winner}; ${s.frames()} views checked`;
   } catch (error) {
     await saveScreens(artifacts, pages.map(([, page]) => page));
     throw error;
@@ -471,11 +489,12 @@ async function roomRules(base) {
     // 1. A guesser's phone goes offline: still in the board, still counted, the host is told; their vote is waited for.
     g2.socket.close();
     await wsUntil(() => host.options?.offline?.some((o) => o.name === g2.name), "the host's offline notice");
-    if (g1.options?.offline) throw new Error('a player who is not the host sees the offline notice');
     const x = own()[0];
     command(g1, { type: 'vote', card: x });
     await wsUntil(() => host.view.board.votes.length === 1, 'the first vote');
     await sleep(300);
+    // Checked only now: g1's phone has had the updates after its own vote, so it can't be behind the host's notice.
+    if (g1.options?.offline) throw new Error('a player who is not the host sees the offline notice');
     if (host.view.board.cards[x].revealed) throw new Error('a vote settled without the offline guesser');
     if (host.view.board.needed !== 2 || host.view.board.voters !== 2) throw new Error(`an offline guesser changed the majority: ${host.view.board.needed}/${host.view.board.voters}`);
     if (host.view.players.find((p) => p.name === g2.name).absent) throw new Error('an offline guesser was taken out');
@@ -500,7 +519,10 @@ async function roomRules(base) {
     admin(host, { kind: 'kick', player: id(g2) });
     await wsUntil(() => g2.view.you?.out === 'kicked', "the kicked guesser's phone to show they're out");
     if (g2.socket.readyState !== WebSocket.OPEN) throw new Error("a kicked guesser's phone was closed");
-    if (host.view.board.votes.length || host.view.board.needed !== 1) throw new Error(`a kicked guesser's vote still counts: ${JSON.stringify(host.view.board.votes)}`);
+    // The host's update comes over its own socket and can land after the kicked phone's (on the live site it does).
+    await wsUntil(() => !host.view.board.votes.length && host.view.board.needed === 1, "the kicked guesser's vote to be dropped on the host's phone").catch(() => {
+      throw new Error(`a kicked guesser's vote still counts: ${JSON.stringify({ votes: host.view.board.votes, needed: host.view.board.needed })}`);
+    });
     if (host.view.board.cards[y].revealed) throw new Error('a kick settled a vote');
     const kickedTried = await errorOf(g2, { type: 'vote', card: y });
     if (!/not in this game/.test(kickedTried)) throw new Error(`a kicked guesser could vote: ${kickedTried}`);
