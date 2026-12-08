@@ -54,5 +54,19 @@ describe('Clocktower with a human Storyteller', () => {
     expect(room.marked).toBeNull();
     expect(room.high).toBe(3);
   });
+
+  it('wakes the Drunk as the character they were shown', () => {
+    const { room, host, send } = setup();
+    const id = Object.keys(room.seats)[0]!;
+    expect(send(host, { type: 'admin', action: { kind: 'role', player: id, role: 'drunk', shown: 'empath' } })).toBeNull();
+    expect(send(host, { type: 'admin', action: { kind: 'dawn' } })).toBeNull();
+    expect(send(host, { type: 'admin', action: { kind: 'nextNight' } })).toBeNull();
+    while (room.queue[room.wake] !== 'empath' && room.wake < room.queue.length)
+      expect(send(host, { type: 'admin', action: { kind: 'nextWake' } })).toBeNull();
+    expect(viewClocktower(room, id).current).toBe('empath');
+    expect(send(id, { type: 'choose', targets: [] })).toBeNull();
+    expect(viewClocktower(room, id).you?.role).toBe('empath');
+    expect(viewClocktower(room, id).grimoire).toBeNull();
+  });
 });
 
