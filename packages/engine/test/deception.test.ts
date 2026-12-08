@@ -34,8 +34,8 @@ describe('Deception on phones', () => {
     const env = { now: 100, random: () => 0.3, id: () => `id-${++n}` };
     const room = createDeceptionRoom('SAFE', env.now);
     joinDeception(room, 'Host', env);
-    expect(applyDeception(room, room.hostId!, ({ type: 'configure', settings: { cards: 5, junk: 'ignored' } }
-      as unknown as DeceptionCommand), env)).toBeNull();
+    const command = { type: 'configure', settings: { cards: 5, junk: 'ignored' } } as unknown as DeceptionCommand;
+    expect(applyDeception(room, room.hostId!, command, env)).toBeNull();
     expect(room.settings).toEqual({ accomplice: false, witness: false, cards: 5 });
   });
   it('removes a banned player from the lobby and frees their seat', () => {
