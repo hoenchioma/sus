@@ -310,9 +310,10 @@ export function applyDeception(room: DeceptionRoom, id: Id, raw: DeceptionComman
         return null;
       }
       if (a.kind !== 'kick' && a.kind !== 'ban') return 'Unknown action';
+      forgetOwner(room, target.id);
       if (a.kind === 'ban') banMember(room, target, env);
-      else if (room.phase === 'lobby' || room.phase === 'over') room.members = room.members.filter((m) => m.id !== target.id);
-      else takeOut(target, 'kicked');
+      if (room.phase === 'lobby' || room.phase === 'over') room.members = room.members.filter((m) => m.id !== target.id);
+      else if (a.kind === 'kick') takeOut(target, 'kicked');
       if (target.id === murderer(room) && room.phase !== 'lobby' && room.phase !== 'over') {
         finish(room, 'investigators');
         return null;

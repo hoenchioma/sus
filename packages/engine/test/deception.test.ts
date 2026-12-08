@@ -38,6 +38,17 @@ describe('Deception on phones', () => {
       as unknown as DeceptionCommand), env)).toBeNull();
     expect(room.settings).toEqual({ accomplice: false, witness: false, cards: 5 });
   });
+  it('removes a banned player from the lobby and frees their seat', () => {
+    let n = 0;
+    const env = { now: 100, random: () => 0.3, id: () => `id-${++n}` };
+    const room = createDeceptionRoom('BAN', env.now);
+    joinDeception(room, 'Host', env);
+    joinDeception(room, 'Guest', env);
+    const guest = room.members.find((m) => m.name === 'Guest')!;
+    expect(applyDeception(room, room.hostId!, { type: 'admin', action: { kind: 'ban', player: guest.id } }, env)).toBeNull();
+    expect(room.members.some((m) => m.id === guest.id)).toBe(false);
+    expect(viewDeception(room, 'tv').players.some((p) => p.id === guest.id)).toBe(false);
+  });
   it('deals public cards but keeps the roles and answer out of other phones and the TV', () => {
     const { room, send } = setup();
     const killer = Object.keys(room.roles).find((id) => room.roles[id] === 'murderer')!;
