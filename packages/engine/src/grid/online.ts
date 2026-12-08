@@ -37,6 +37,8 @@ export const MIN_TEAM_PLAYERS = 2;
 export const MAX_CLUE_COUNT = 9;
 /** Words dealt recently are kept off the next boards while the list has enough others. */
 const RECENT_WORDS = 150;
+/** Words the host may replace on one board before play: enough for the odd unknown word, not for re-rolling it. */
+export const MAX_REPLACES = 10;
 
 export const otherTeam = (team: GridTeam): GridTeam => (team === 'a' ? 'b' : 'a');
 
@@ -79,6 +81,8 @@ export interface GridBoard {
   last: number | null;
   /** Leaders replaced or taken out during this board: they've seen the key, so they don't vote until the next one. */
   sawKey?: PlayerId[];
+  /** Cards whose word the host replaced before play, in order (a card can appear more than once). */
+  replaced?: number[];
 }
 
 export interface GridRoom {
@@ -124,8 +128,11 @@ export type GridAdmin =
   /** Says whose turn it was meant for, so a tap that lands after the turn has passed does nothing. */
   | { kind: 'reveal'; card: number; team: GridTeam }
   | { kind: 'endTurn'; team: GridTeam }
-  /** Before play starts: swaps a word nobody knows for another, keeping the card's kind. See `boardUntouched`. */
-  | { kind: 'replaceWord'; card: number }
+  /**
+   * Before play starts: swaps a word nobody knows for another, keeping the card's kind. See `boardUntouched`. Says which
+   * word it was meant for, so a repeated tap doesn't replace the new word too.
+   */
+  | { kind: 'replaceWord'; card: number; word?: string }
   /** In the lobby: out of the lobby. During a board: out of it, watching, and back for the next one. */
   | { kind: 'kick'; player: PlayerId }
   /** Out like a kick, and can't come back to the room until unbanned. */
@@ -674,12 +681,17 @@ function admin(room: GridRoom, action: GridAdmin, env: Env): string | null {
       // Only while nobody has used the board: a clue or a guess may already have built on the word.
       if (!b || !boardUntouched(b)) return 'Words can only be replaced before play starts';
       if (!isCard(room, action.card)) return 'Pick a word';
+      // A host who leads a team (or did on this board) has seen the key: swapping words would let them steer the board.
+      if (GRID_TEAMS.some((t) => room.leaders[t] === room.hostId) || b.sawKey?.includes(room.hostId!)) return "You've seen the key, so you can't replace words";
       const card = b.cards[action.card]!;
+      if (action.word !== undefined && action.word !== card.word) return null;
+      if ((b.replaced?.length ?? 0) >= MAX_REPLACES) return `At most ${MAX_REPLACES} words can be replaced on one board`;
       const words = b.cards.map((c) => c.word);
       const word = replacementWord(room.settings.lang, hardnessOf(room.settings), words, room.recent, card.word, env.random);
       if (!word) return 'There is no other word to put there';
       // The kind stays, so the leaders' keys don't change.
       card.word = word;
+      b.replaced = [...(b.replaced ?? []), action.card];
       room.recent = [...room.recent, word].slice(-RECENT_WORDS);
       return null;
     }
@@ -796,6 +808,8 @@ export interface GridRoomView {
     last: number | null;
     /** Nothing has happened on the board yet, so the host can still replace a word (see `boardUntouched`). */
     fresh: boolean;
+    /** While fresh: the cards whose word the host replaced, so leaders planning a clue notice the new words. */
+    replaced: number[];
   } | null;
   cue: GridRoom['cue'];
   tvConnected: boolean;
@@ -859,6 +873,7 @@ export function viewGrid(room: GridRoom, viewer: PlayerId | 'tv'): GridRoomView 
           ending: b.ending,
           last: b.last,
           fresh: room.phase === 'play' && boardUntouched(b),
+          replaced: room.phase === 'play' && boardUntouched(b) ? [...new Set(b.replaced ?? [])] : [],
         }
       : null,
     cue: room.cue,

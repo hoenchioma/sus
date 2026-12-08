@@ -259,6 +259,39 @@ describe('grid: the host replaces a word before play', () => {
     expect(r.board!.cards.every((c) => !c.revealed)).toBe(true);
   });
 
+  it('is refused to a host who leads a team: they have seen the key', () => {
+    const { r, run, host, admin } = room(3, {}, 21);
+    expect(admin({ kind: 'leader', team: 'a', player: host })).toBeNull();
+    run(host, { type: 'start' });
+    const words = wordsOf(r);
+    expect(viewGrid(r, host).board!.cards.every((c) => c.kind !== null)).toBe(true);
+    expect(admin({ kind: 'replaceWord', card: 0 })).toBe("You've seen the key, so you can't replace words");
+    expect(wordsOf(r)).toEqual(words);
+  });
+
+  it('does nothing when the word has already changed (a repeated or late tap), and stops after the limit', () => {
+    const { r, run, host, admin, members } = room(3, {}, 22);
+    run(host, { type: 'start' });
+    const first = wordsOf(r)[4]!;
+    expect(admin({ kind: 'replaceWord', card: 4, word: first })).toBeNull();
+    const second = wordsOf(r)[4]!;
+    expect(second).not.toBe(first);
+    // The same tap again names the old word: the new one stays.
+    expect(admin({ kind: 'replaceWord', card: 4, word: first })).toBeNull();
+    expect(wordsOf(r)[4]).toBe(second);
+    // Leaders are shown which cards have new words while they plan the first clue.
+    expect(viewGrid(r, members[1]!.id).board!.replaced).toEqual([4]);
+    for (let i = 1; i < grid.MAX_REPLACES; i++) expect(admin({ kind: 'replaceWord', card: i % 3 })).toBeNull();
+    const words = wordsOf(r);
+    expect(admin({ kind: 'replaceWord', card: 9 })).toBe(`At most ${grid.MAX_REPLACES} words can be replaced on one board`);
+    expect(wordsOf(r)).toEqual(words);
+    expect(viewGrid(r, members[1]!.id).board!.replaced.sort()).toEqual([0, 1, 2, 4]);
+    // Once play starts the list goes: it's only there to catch the leaders' eye before the first clue.
+    const leader = r.leaders[r.board!.turn]!;
+    expect(run(leader, { type: 'clue', word: 'Signal', count: 1 })).toBeNull();
+    expect(viewGrid(r, members[1]!.id).board!.replaced).toEqual([]);
+  });
+
   it('is refused once play has started: a clue typed, a vote, a reveal, a turn ended, or between boards', () => {
     const TOO_LATE = 'Words can only be replaced before play starts';
     // In the lobby, there is no board yet.

@@ -60,6 +60,8 @@ export interface GridUi
   replaceHint: string;
   replaceAsk: (word: ReactNode) => ReactNode;
   replace: string;
+  /** Shown to leaders before the first clue: the host swapped these words. */
+  replacedNotice: (words: ReactNode) => ReactNode;
   done: string;
   /** `word` is a word off the board, which may be Bangla: the screen passes it in its own font. */
   revealAsk: (word: ReactNode, team: string) => ReactNode;
@@ -171,6 +173,7 @@ const en: GridUi = {
   replaceHint: 'Tap a word nobody knows to swap it for another. The key stays the same.',
   replaceAsk: (word) => createElement(Fragment, null, 'Replace “', word, '”?'),
   replace: 'Replace',
+  replacedNotice: (words) => createElement(Fragment, null, '🔁 New words from the host: ', words),
   done: 'Done',
   revealAsk: (word, team) => createElement(Fragment, null, 'Reveal “', word, `” for ${team}?`),
   reveal: 'Reveal',

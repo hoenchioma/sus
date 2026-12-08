@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
 import { grid } from '@sus/engine';
 import { Button, Card, Chip, Screen, Sheet } from '../../components/ui';
@@ -567,7 +567,9 @@ function Board({ view, text, send }: { view: View; text: GridText; send: Send })
   const [pending, setPending] = useState<Pending>(null);
   // Before play, the host can swap words nobody knows: a tap then picks the word to replace.
   const [replacing, setReplacing] = useState(false);
-  const swapping = you.isHost && replacing && b.fresh;
+  // A host who leads a team has seen the key, so the server refuses their swaps: they don't get the offer.
+  const canReplace = you.isHost && b.fresh && you.leader === null;
+  const swapping = canReplace && replacing;
 
   const vote = view.settings.mode === 'vote';
   const leading = you.leader !== null;
@@ -607,13 +609,25 @@ function Board({ view, text, send }: { view: View; text: GridText; send: Send })
     <>
       {you.isHost && <NeedLeader view={view} text={text} send={send} />}
       <Status view={view} text={text} />
-      {you.isHost && b.fresh && (
+      {canReplace && (
         <Card className={`flex items-center gap-3 p-3 ${swapping ? 'ring-2 ring-sky' : ''}`}>
           <p className="min-w-0 flex-1 text-sm font-bold text-mist">{swapping ? t.replaceHint : t.replaceOffer}</p>
           <Button tone="ghost" className="min-h-10 shrink-0 px-3 text-sm" aria-pressed={swapping} onClick={() => setReplacing(!replacing)}>
             {swapping ? t.done : `🔁 ${t.replaceWord}`}
           </Button>
         </Card>
+      )}
+      {leading && b.fresh && b.replaced.length > 0 && (
+        <p className="text-center text-sm font-bold text-sky">
+          {t.replacedNotice(
+            b.replaced.map((i, n) => (
+              <Fragment key={i}>
+                {n > 0 && ', '}
+                <BoardWord word={b.cards[i]!.word} />
+              </Fragment>
+            )),
+          )}
+        </p>
       )}
       {you.leader === b.turn && b.guesses === 0 && <ClueEntry key={`${b.number}:${b.turn}`} view={view} text={text} send={send} />}
 
@@ -697,7 +711,7 @@ function Board({ view, text, send }: { view: View; text: GridText; send: Send })
                 className="flex-1"
                 onClick={() => {
                   if (pending.kind === 'vote') send({ type: 'vote', card: pending.card });
-                  else if (pending.kind === 'replace') send({ type: 'admin', action: { kind: 'replaceWord', card: pending.card } });
+                  else if (pending.kind === 'replace') send({ type: 'admin', action: { kind: 'replaceWord', card: pending.card, word: b.cards[pending.card]!.word } });
                   else send({ type: 'admin', action: pending.kind === 'reveal' ? { kind: 'reveal', card: pending.card, team: b.turn } : { kind: 'endTurn', team: b.turn } });
                   setPending(null);
                 }}
