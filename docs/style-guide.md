@@ -26,9 +26,12 @@ disagree, check the code, then fix whichever is wrong.
 | `packages/engine/src/<game>/` | One folder per game: `mafia/`, `quest/` (Polashi/Avalon), `words/` (Chameleon), `grid/` (Codenames). |
 | `packages/engine/src/stats.ts` | The anonymous game record and its version. |
 | `packages/engine/test/` | Vitest tests, one file per area (`night.test.ts`, `quest-online.test.ts`, `fuzz.test.ts`), shared helpers in `helpers.ts`. |
-| `apps/server/src/` | The Worker and the `RoomObject` Durable Object (`index.ts`), stats writes (`stats.ts`). |
+| `apps/server/src/` | The Worker, the `RoomObject` Durable Object (one per room) and the `PairObject` one (TV pairing codes, memory only) in `index.ts`; stats writes in `stats.ts`. |
+| `apps/server/scripts/deploy.mjs` | The deploy: custom domain, the stats database and its key, then `wrangler deploy`. |
+| `apps/server/migrations/` | The stats database schema, one numbered file per change. |
 | `apps/web/src/` | `screens/` (one folder per game after Mafia), `components/` (shared UI), `skins/`, `art/`, `lib/`, `config/games.ts`. |
-| `e2e/` | Simulated games: `run.mjs`, one file per scenario in `games/`, helpers in `lib.mjs` and `ws.mjs`. |
+| `apps/androidtv/` | The Android TV app: a small Gradle-built wrapper around `/tv`. |
+| `e2e/` | Simulated games: `run.mjs`, one file per scenario in `games/` (exporting `play`), helpers in `lib.mjs` and `ws.mjs`. |
 | `docs/` | Design notes and balance write-ups (`mafia-balance.md`, `quest-balance.md`). |
 
 Mafia and Polashi/Avalon have the same parts: `roles.ts`, `rules.ts`, `game.ts` (setup, steps, replay), `online.ts`
@@ -134,14 +137,23 @@ Each game's `online.ts` exposes the same set of functions, which the server call
 | `tick` / `nextAlarm` | `tickQuest` / `questNextAlarm` | Timers. |
 | `viewFor` | `viewQuest` | What one viewer (or `'tv'`) may see. |
 
-Chameleon and Codenames follow the same names with their own suffix (`applyWords`, `viewGrid`). A new game adds its
-room type to `AnyRoom` and `GAME_IDS`, a branch to each entry of `games`, and its bot to `BOTS` in
-`apps/server/src/index.ts`; the rest of the server doesn't change.
+Chameleon and Codenames follow the same names with their own suffix (`applyWords`, `viewGrid`). There is no
+registry: each game is a branch in several places in `apps/server/src/index.ts`, and a new game needs all of them:
 
-### Commands return an error string or null
+- its room type in `AnyRoom`, its id in `GameId` and `GAME_IDS`;
+- a type guard on its room's `kind` (like `isQuest`) and a branch in `gameOf`;
+- a branch in each of the seven entries of `games`: `join`, `offline`, `connected`, `apply`, `tick`, `alarm`, `view`;
+- a branch in `roomFor`, which calls the game's `*RoomWithPeople` when the host switches games;
+- a branch in the `/init` handler of `RoomObject`, which calls the game's `create*Room`;
+- a decision in `finishedGame` and `recordedInProgress` (stats): recorded like Mafia and Polashi/Avalon, or left out
+  like Chameleon and Codenames;
+- its bot in `BOTS`.
 
-Room functions change the room they are given and return `null` on success, or a short message the server sends back
-as `{ type: 'error', message }` for the phone to show:
+### Refusals are error strings
+
+Room functions change the room they are given and return a short message when they refuse, which the server sends
+back as `{ type: 'error', message }` for the phone to show. On success `apply` returns `null`, and `join` returns the
+new `Member`:
 
 ```ts
 export function join(room: Room, name: string, env: Env): Member | string {
@@ -178,7 +190,8 @@ export function join(room: Room, name: string, env: Env): Member | string {
 - It holds sockets, loads and saves the room (one storage key, `'room'`), schedules the alarm from `nextAlarm`, and
   sends each socket its own view. It doesn't know any game's rules.
 - Storage writes cost quota on the free tier: don't write when nothing changed (a ping only commits when `tick` moved
-  something), and never reschedule an alarm that is already overdue (`writeRoom`).
+  something). After an alarm has run, `writeRoom` drops a game timer that is still overdue instead of scheduling it
+  again, which would loop; any other save schedules the next alarm as usual.
 - Stats never get in the way of a game: records are written with `ctx.waitUntil(...)` and failures are only logged.
 - Logs carry the room code and phase, never names, tokens or device ids.
 
@@ -206,7 +219,7 @@ Durable Object storage outlives deploys, and phones keep an old copy of the app 
 - **Retired games reopen as something playable.** The murder mystery was removed, and its saved rooms reopen as a
   Mafia lobby with the same people (`core/retired.ts`, tested in `retired.test.ts`). Removing a game means adding its
   `kind` to `RETIRED_GAMES`, not dropping its rooms.
-- **Stats records are versioned.** Bump `RECORD_VERSION` in `stats.ts` when the shape of `settings`, `timeline` or
+- **Stats records are versioned.** Bump `RECORD_VERSION` in `packages/engine/src/stats.ts` when the shape of `settings`, `timeline` or
   per-seat `stats` changes, and add a line to its comment saying what changed. The check on one-phone uploads still
   accepts what an older app can send (any table's good/evil split, or the split every game had before).
 - **Room markers keep their old forms.** `finishedGame` in `apps/server/src/index.ts` still accepts the older
@@ -254,8 +267,8 @@ outlines, playful motion (inspired by Kurzgesagt; never copy their characters or
 ### Phone first, then TV
 
 - Every screen is built for a phone held in one hand: `Screen` caps the width at `max-w-lg`, pads for safe areas
-  (`env(safe-area-inset-*)`) and uses `min-h-dvh`. Touch targets are at least `min-h-10` (chips) or `min-h-12`
-  (buttons).
+  (`env(safe-area-inset-*)`) and uses `min-h-dvh`. Make new touch targets at least `min-h-10` (like `Chip`) or
+  `min-h-12` (like `Button`). Older exceptions: the round `h-8`/`h-9` icon buttons in `screens/Setup.tsx`.
 - Assume someone is glancing at your phone: secrets are shown on hold (`HoldButton`, "Hold to reveal") and the
   styling of a secret must not give it away (the Chameleon grid outline is faint on purpose).
 - The TV dashboard (`screens/Tv.tsx`, `<Game>Tv.tsx`) shows the shared picture in large type and is never required:
@@ -266,7 +279,9 @@ outlines, playful motion (inspired by Kurzgesagt; never copy their characters or
 - Function components with named exports; no default exports. Props are typed inline
   (`{ saved: Saved; onDone: () => void }`), or with an interface when shared.
 - Local state with `useState`; per-phone preferences with `useStored` (`lib/storage.ts`), whose keys start with
-  `sus.` (`sus.lang`, `sus.sound`, `sus.test`). Storage can fail (private mode): `useStored` falls back to memory.
+  `sus.` (`sus.lang`, `sus.game`, `sus.draft`, `sus.groups`, `sus.quest.pause`). Storage can fail (private mode):
+  `useStored` falls back to memory. A few keys are read directly instead (`sus.sound` in `lib/audio.ts`, `sus.test`
+  in `lib/stats.ts`), each wrapped the same way.
 - A phone's room socket and commands go through `lib/room.ts`; screens don't open sockets of their own. Mode 1
   screens (`Board.tsx`, `QuestLocal.tsx`) call the engine's step functions directly and save the game locally.
 
@@ -275,8 +290,8 @@ outlines, playful motion (inspired by Kurzgesagt; never copy their characters or
 - `strict`, `noUncheckedIndexedAccess`, `noUnused*` and `verbatimModuleSyntax` are on (`tsconfig.base.json`). Type
   imports use `import type` or inline `type` specifiers.
 - **`interface` for object shapes, `type` for unions and aliases** (`type Team = 'village' | 'mafia' | 'neutral'`,
-  `type Step = NightStep | DayStep`). A few local one-off object types use `type` (`type Pending = ...` in
-  `GridPlay.tsx`).
+  `type Step = NightStep | DayStep`). A few local object shapes use `type` instead (`PeopleAction` in
+  `components/RoomControls.tsx`, `VoteHistory` in `screens/quest/parts.tsx`).
 - **String unions, not enums.** There are no enums in the repo. Ids are camelCase strings (`'serialKiller'`,
   `'predictMafia'`).
 - **Tagged unions** carry a `kind` (steps, rule status, announcements) or `type` (commands, socket messages), and
@@ -343,8 +358,10 @@ For the interface, the README and the docs alike:
   fallback. Test names are sentences that state the behaviour:
   `it('keeps a Jester who was voted out as a winner when the game is later given up', ...)`.
 - **Every bug fix gets a test** that fails without it; a review fix usually comes with one ("Tests for each fix").
-- **Fuzz tests** (`fuzz.test.ts`, `bots.test.ts`) play many whole games with random legal moves across rule variants
-  and check that nothing gets stuck, crashes or leaks. `FUZZ_GAMES` raises the count locally.
+- **Fuzz tests** (`fuzz.test.ts`) play many whole Mafia games with random legal moves across rule variants and check
+  that nothing gets stuck, crashes or leaks a role into any view. `FUZZ_GAMES` raises the count locally.
+  `bots.test.ts` (Mafia, Polashi/Avalon, Chameleon) and `grid-bot.test.ts` play the dummies through whole games with
+  seeded randomness, checking that every move is accepted and nothing gets stuck; they don't check views.
 - **Deterministic**: tests never use real randomness or time. Build `Env` with a seeded generator and a counter for
   ids, so a failing seed can be replayed:
   ```ts
@@ -354,8 +371,10 @@ For the interface, the README and the docs alike:
   `test/helpers.ts` cover the common cases.
 - **Simulated games** (`npm run e2e`, Playwright) play full games with bot phones in Chromium against the local
   Worker. CI runs them on every pull request, and the deploy workflow runs them again against the live site as the
-  smoke test. Run one with `node e2e/run.mjs <name>`. A new game or room feature adds a scenario in `e2e/games/` and
-  its name to the `e2e` script.
+  smoke test. To run one locally, `npm run build` first (the local Worker serves `apps/web/dist`), then
+  `node e2e/run.mjs <name>`. A new game or room feature adds a scenario in `e2e/games/` that exports `play`, and its
+  name to the `e2e` script. Code several scenarios share can live there too (`games/quest.mjs` exports `playQuest`
+  for `polashi.mjs` and `avalon.mjs`); such a file isn't a scenario and stays out of the script.
 - **E2E must not depend on network order.** Each phone's view arrives on its own socket; never assume one phone has
   an update because another one does. Wait for the phone you check:
   ```js
@@ -381,15 +400,19 @@ For the interface, the README and the docs alike:
 - Stats are pseudonymous. Records hold seat numbers; the server turns names and device ids into keyed HMAC codes
   (`apps/server/src/stats.ts`) and stores neither. Without `STATS_SECRET` nothing is recorded: never fall back to a
   known key.
-- `expectAnonymous` checks that no record carries a name, player id or token; use it in every stats test.
+- A `GameRecord` carries no player id or token, and no name outside `seats[].name`, which only the server reads, to
+  hash it before writing (`SeatRecord.name`: "Never stored"). `expectAnonymous` in `test/helpers.ts` drops
+  `seats[].name` and checks the rest; use it in every stats test. Because of that field, never log a record as it
+  is.
 - Test games are flagged (`is_test`) and test rooms are never recorded.
 - Never put secrets, tokens, account ids, real domains or `.env` values in code, commits, PRs or logs. Deploy
   settings come from environment variables and GitHub secrets (README, "Deploying").
 
 ## 13. Branches, commits and pull requests
 
-- **Branch names**: `feature/`, `fix/` or `chore/` plus a few words (`fix/codenames-kick-e2e-race`). Older branches
-  had no prefix.
+- **Branch names** follow the rule in `CLAUDE.md`: the kind of change picks the prefix (`feature/`, `fix/`,
+  `chore/`) and the topic is short, lowercase and hyphenated (`fix/codenames-kick-e2e-race`). Branches from before
+  the rule had no prefix.
 - **Commit subject**: the area, a colon, and what is now true, in plain words, with no full stop:
   - `Mafia: the Godfather only looks innocent with another Mafia member in play`
   - `Stats: record version 3, Polashi/Avalon team sizes in the record`
