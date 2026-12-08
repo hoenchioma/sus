@@ -158,7 +158,8 @@ export async function play(browser, base, artifacts) {
       if (!movesOn) {
         if (!(await visible(cluesDone))) return false;
         await saveScreens(artifacts, [...players.map((p) => p.page), tv]);
-        const screen = (await players[2].page.locator('main').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(-400);
+        // Phone screens have no <main>; the body, briefly, so a failure isn't held up 30s.
+        const screen = (await players[2].page.locator('body').innerText({ timeout: 2000 }).catch(() => '')).replace(/\s+/g, ' ').slice(-400);
         throw new Error(`${players[2].name} doesn't see that the host moves on; the end of their screen: ${screen}`);
       }
       const tapped = await tap(cluesDone);
