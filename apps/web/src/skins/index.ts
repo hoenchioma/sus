@@ -27,7 +27,7 @@ const mafia: Skin = {
     villager: {
       name: 'Civilian',
       blurb: 'No powers. Just your wits and your vote.',
-      lore: "Runs a bakery, has three cats and zero secrets. Can't do anything fancy at night, but has an excellent nose for liars at the town meeting.",
+      lore: "Runs a bakery, has three cats and zero secrets. A model citizen who has never once missed a town hall meeting.",
     },
     mafia: {
       name: 'Mafia',
@@ -112,7 +112,7 @@ const werewolf: Skin = {
     villager: {
       name: 'Villager',
       blurb: 'No powers. Just your wits and your vote.',
-      lore: "Keeps goats, talks to them, and is fairly sure one of them is a werewolf. No powers, just a pitchfork and strong opinions at the village meeting.",
+      lore: "Keeps goats, talks to them, and is fairly sure one of them is a werewolf. A model villager who has never once missed a village meeting.",
     },
     mafia: {
       name: 'Werewolf',
