@@ -265,7 +265,8 @@ export function applyClocktower(room: ClocktowerRoom, id: Id, raw: ClocktowerCom
       return null;
     }
     case 'choose': {
-      if (room.phase !== 'night' || !playing(room, id) || !room.seats[id]?.alive)
+      if (room.phase !== 'night' || !playing(room, id) ||
+          (!room.seats[id]?.alive && !['ravenkeeper', 'moonchild'].includes(room.seats[id]?.role ?? '')))
         return 'Not your night action';
       const current = room.queue[room.wake];
       if (!current || (room.seats[id]?.role !== current &&

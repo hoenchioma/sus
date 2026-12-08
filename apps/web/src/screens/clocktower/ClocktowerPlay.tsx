@@ -29,7 +29,7 @@ export function ClocktowerPlay({ code }: { code: string }) {
   if (room.status === 'missing') return <Screen><p>Room {code} is gone.</p><Button onClick={() => location.assign('/')}>Home</Button></Screen>;
   if (room.status === 'quota') return <Screen><p>Phone games are paused for today.</p><Button onClick={() => location.assign('/')}>Home</Button></Screen>;
   if (room.status === 'needJoin') return (
-    <Screen className="justify-center"><h1 className="text-center text-3xl font-black">{familyLabel('clocktower')} · {code}</h1>
+    <Screen className="justify-center"><h1 className="text-center text-3xl font-black">Clocktower  ·  {code}</h1>
       <form className="mt-8 flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); if (name.trim()) room.join(name.trim()); }}>
         <input className="min-h-14 rounded-2xl bg-night-700 px-5 text-ink" placeholder="Your name" maxLength={20}
           value={name} onChange={(e) => setName(e.target.value)} />
@@ -157,7 +157,8 @@ export function ClocktowerPlay({ code }: { code: string }) {
         </> : <>
           {view.marked && <p className="text-sky">Marked for execution: {byId(view.marked)} ({view.high} votes)</p>}
           {!view.marked && view.high > 0 && <p>Top vote is tied; nobody is marked.</p>}
-          {!storyteller && you.role && <div><p>Nominate an alive player (once today):</p>
+          {!storyteller && you.role && view.players.find((p) => p.id === you.id)?.alive &&
+            !view.nominators.includes(you.id) && <div><p>Nominate a player (once today):</p>
             <div className="flex flex-wrap gap-2">{view.players.filter((p) => p.id !== you.id &&
               !view.nominated.includes(p.id)).map((p) =>
               <Button key={p.id} tone="ghost" onClick={() => send({ type: 'nominate', player: p.id })}>{p.name}</Button>)}</div>
