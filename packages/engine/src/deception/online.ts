@@ -155,6 +155,7 @@ export function applyDeception(room: DeceptionRoom, id: Id, raw: DeceptionComman
       if (room.settings.accomplice && players.length < 6) return 'Accomplice needs 6 players';
       if (room.settings.witness && !room.settings.accomplice) return 'Witness needs an accomplice';
       // The host runs the room, and acts as the silent Forensic Scientist.
+      room.ownerId = id;
       const remaining = shuffle(players.filter((m) => m.id !== id), env.random);
       room.roles = Object.fromEntries(players.map((m) => [m.id, 'investigator' as Role]));
       room.roles[id] = 'scientist';
@@ -200,7 +201,7 @@ export function applyDeception(room: DeceptionRoom, id: Id, raw: DeceptionComman
       return null;
     }
     case 'next': {
-      if (!isScientist && !host) return 'Only the scientist advances the round';
+      if (!isScientist) return 'Only the scientist advances the round';
       if (room.phase === 'evidence') {
         if (room.tiles.some((t) => t.bullet === null)) return 'Place all six markers first';
         room.phase = 'presentation';

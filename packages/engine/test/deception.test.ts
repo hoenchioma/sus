@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyDeception, createDeceptionRoom, joinDeception, tickDeception, viewDeception, type DeceptionCommand } from '../src/deception';
+import { applyDeception, createDeceptionRoom, joinDeception, setDeceptionConnected, tickDeception, viewDeception, type DeceptionCommand } from '../src/deception';
 
 function setup(count = 6, witness = true) {
   let n = 0;
@@ -174,6 +174,24 @@ describe('Deception on phones', () => {
     expect(room.phase).toBe('reversal');
     expect(send(host, { type: 'admin', action: { kind: 'kick', player: witness } })).toBeNull();
     expect(room.winner).toBe('investigators');
+  });
+
+  it('does not let the first room host reclaim the Scientist seat mid-game', () => {
+    let next = 0;
+    const env = { now: 100, random: () => 0.3, id: () => `id-${++next}` };
+    const room = createDeceptionRoom('HOST', env.now);
+    for (let i = 0; i < 5; i++) joinDeception(room, `Person ${i}`, env);
+    const first = room.hostId!;
+    setDeceptionConnected(room, first, false, env.now - 100_000);
+    expect(tickDeception(room, env)).toBe(true);
+    const scientist = room.hostId!;
+    expect(scientist).not.toBe(first);
+    expect(applyDeception(room, scientist, { type: 'start' }, env)).toBeNull();
+    setDeceptionConnected(room, first, true, env.now);
+    expect(room.hostId).toBe(scientist);
+    expect(room.roles[scientist]).toBe('scientist');
+    expect(viewDeception(room, first).you?.isHost).toBe(false);
+    expect(applyDeception(room, first, { type: 'admin', action: { kind: 'end' } }, env)).toBe('Only the host can do that');
   });
 });
 
