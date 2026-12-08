@@ -40,7 +40,6 @@ export function DeceptionPlay({ code }: { code: string }) {
   const yourHand = view.players.find((p) => p.id === you.id)?.hand;
   const select = view.players.find((p) => p.id === suspect);
   const send = room.send;
-  const resetChoice = (player: string) => { setSuspect(player); setClue(null); setMeans(null); };
   const canGuess = ['evidence', 'presentation'].includes(view.phase) && role !== 'scientist'
     && view.players.find((p) => p.id === you.id)?.badge;
   const resetChoice = (id: string) => { setSuspect(id); setClue(null); setMeans(null); };
