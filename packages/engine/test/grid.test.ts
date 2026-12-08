@@ -609,7 +609,8 @@ describe('grid game: who is in the board', () => {
     const { r, run, admin, host, members, env } = room(6, 'vote', 57);
     run(host, { type: 'pickTeam', team: 'a' });
     run(host, { type: 'start' });
-    const team = r.board!.turn;
+    // Gold (with the host on it) has players to spare for a new leader, whoever's turn it is.
+    const team: GridTeam = 'a';
     const banned = members.find((m) => m.id === r.leaders[team])!;
     banned.phone = 'phone-key-1';
     const token = banned.token;

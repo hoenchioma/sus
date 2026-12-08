@@ -30,6 +30,9 @@ telescope microscope dice chess gift envelope calendar statue fountain diamond g
 hook saw axe shovel screw wire pipe sink pyramid globe newspaper poster paint crayon chalk eraser ruler bench swing
 slide tire parachute lantern torch
 doctor nurse teacher farmer pilot chef king queen pirate soldier judge clown wizard artist singer baby
+spring pitch seal crane palm trunk match club mole organ deck bark cell file scale spike staff yard note harp
+mint throne court knight prince racket goal pool bishop board jack barn hay passport suitcase spark ash coal chest
+bolt drill desk tank
 `;
 
 const BN = `
@@ -56,6 +59,9 @@ const BN = `
 মূর্তি ফোয়ারা হীরা সোনা রুপা মুক্তা বুদবুদ জাল বড়শি করাত কুড়াল কোদাল পাইপ কল পিরামিড গ্লোব পত্রিকা রং
 চক রাবার স্কেল বেঞ্চ দোলনা টায়ার লণ্ঠন টর্চ
 ডাক্তার নার্স শিক্ষক কৃষক পাইলট রাঁধুনি রাজা রানি জলদস্যু সৈনিক বিচারক জাদুকর শিল্পী গায়ক শিশু মাঝি জেলে
+বাজ চাল কাঁটা হাল দাঁড় তাল কড়ি গোলা হাতা কাঠি পাড় খোল শাখা শঙ্খ গুলি ফল কালি চর কোষ তোড়া বেত মন্ত্রী গজ ফিতা
+পাল্লা ঘুঁটি ঝুমকা হার মোহর শিল জোনাকি ঢাক বীণা সেতার সিংহাসন লাঙল কাস্তে ধান খড় ছাই কয়লা খাতা রোদ বর্শা টাকা
+সিন্দুক পাপড়ি টিপ পাশা ব্যাট দল নল
 `;
 
 const listOf = (text: string) => text.split(/\s+/).filter(Boolean);
