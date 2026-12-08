@@ -26,6 +26,7 @@ import {
   words,
   grid,
   RELOAD_TV,
+  reloadToken,
   reopenRetiredRoom,
   type BotGame,
   type Command,
@@ -249,7 +250,11 @@ export class RoomObject extends DurableObject<Env> {
   private reloadOnce(screen: string | null): boolean {
     const room = this.room as (AnyRoom & RetiredScreens) | null;
     if (!room?.reloadScreens || !screen || !room.reloadScreens.includes(screen)) return false;
-    room.reloadScreens = room.reloadScreens.filter((s) => s !== screen);
+    // A listed screen reloads whenever it next connects, even mid-game or after one (it has never been reloaded since
+    // the room reopened; an old screen can't show the game, a new one comes straight back to its seat). The list drains
+    // one entry at a time, and the room itself expires.
+    const i = room.reloadScreens.indexOf(screen);
+    room.reloadScreens = room.reloadScreens.filter((_, j) => j !== i);
     if (room.reloadScreens.length === 0) delete room.reloadScreens;
     return true;
   }
@@ -628,7 +633,8 @@ export class RoomObject extends DurableObject<Env> {
 
     // A copy of the app from before a game was retired may still have that game's screen open, which can't show this
     // room: like a game switch, it reloads and comes back in as the room's game now.
-    if (this.reloadOnce(member ? member.id : att.tv ? RELOAD_TV : null)) {
+    const oldToken = url.searchParams.get('token');
+    if (this.reloadOnce(member ? member.id : att.tv ? RELOAD_TV : oldToken ? reloadToken(oldToken) : null)) {
       server.send(JSON.stringify({ type: 'gameChanged' }));
       server.close(4006, 'game changed');
       await this.save();
