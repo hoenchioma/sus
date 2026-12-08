@@ -201,6 +201,8 @@ describe('quest rules', () => {
     // Oberon alone helps evil a lot, even on the table that suits him best; on Full's own table he's made up for.
     expect(questBalance({ oberon: true }, 8).warnings).toContain('oberonStrong');
     expect(questBalance(quest.QUEST_PRESETS.full.rules, 12).warnings).not.toContain('oberonStrong');
+    // At 10 Full plays the rulebook's table, where Oberon tips it towards evil (about 42%): the default room says so.
+    expect(questBalance(quest.QUEST_PRESETS.full.rules, 10).warnings).toContain('oberonStrong');
   });
 });
 

@@ -42,7 +42,7 @@ const charactersOf = (rules: QuestRules) => CHARACTERS.map((c) => rules[c]).join
 
 const PRESET_TABLE: Record<QuestPresetId, QuestTableId> = { full: 'full', classic: 'classic', first: 'beginner' };
 
-/** A table's base: its own, or that of the table it shares (Full and Classic at 5–6). */
+/** A table's base: its own, or that of the table it shares (every preset's at 5–10, but for Full at 9). */
 function baseOf(table: QuestTableId, players: number): number {
   const shared = (Object.keys(BASE) as QuestTableId[]).find((id) => BASE[id][players] !== undefined && QUEST_TABLES[id][players] === QUEST_TABLES[table][players]);
   return shared ? BASE[shared][players]! : 0;
@@ -57,8 +57,9 @@ const lean = (table: QuestTableId, rules: QuestRules, players: number) =>
  * 1. The characters of a preset (Full, Classic or Beginner as they come out at this player count) play with that
  *    preset's table, the one tuned for exactly them.
  * 2. Any other mix plays with whichever of the tables in use at this count the balance meter rates closest to even
- *    for it: e.g. Percival or the Spy alone at 7–8 lean good, so they get Full's bigger teams; Oberon alone at 10+
- *    leans evil, so it gets Full's smaller ones; Full without Oberon at 11+ gets Beginner's.
+ *    for it. At 5–10 every table has the rulebook's sizes, so the only choice is Full's one evil more at 9, which
+ *    Percival or the Spy alone take (they lean good). From 11 up, Oberon alone leans evil, so it gets Full's smaller
+ *    teams, and Full without Oberon gets Beginner's.
  */
 export function questTableId(chosen: QuestRuleChoices, players: number): QuestTableId {
   const rules = effectiveQuestRules(chosen, players);
@@ -94,7 +95,8 @@ export function questBalance(chosen: QuestRuleChoices, players: number): QuestBa
   const score = breakdown.reduce((a, b) => a + b.points, 0);
 
   const warnings: string[] = [];
-  // Full's table makes up for Oberon at 10+; the warning is for a mix where nothing does.
+  // From 11 up Full's own table makes up for Oberon. At 10 every preset plays the rulebook's table, where Full leans
+  // evil (about 42%), so the default Full room there gets the warning too.
   if (rules.oberon && score <= -3) warnings.push('oberonStrong');
   if (rules.lady && players < 7) warnings.push('ladySmall');
   if (isExperimental(players)) warnings.push('experimental');

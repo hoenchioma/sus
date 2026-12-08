@@ -119,7 +119,7 @@ At 5–10 players every preset uses the rulebook's table (good / evil, then the 
 - Full leaves the Spy out below 7 players, as the rulebook advises, and brings it in when the room reaches 7; a Spy the host turns on or off stays that way.
 - From 11 up Oberon keeps Full leaning a little evil (about 44–45% at 11 and 15) whatever the sizes.
 - Full at 15 keeps 10 good / 5 evil, with smaller teams, so every Polashi card has a named character.
-- The table follows the characters that are on, not the preset's name. A preset's own characters get its table. Any other mix gets whichever table the balance meter rates closest to even: Oberon alone at 10+ plays with Full's table, for example, and Full without Oberon at 11+ with Beginner's or Classic's.
+- The table follows the characters that are on, not the preset's name. A preset's own characters get its table. Any other mix gets whichever table the balance meter rates closest to even: at 5–10 every table has the rulebook's sizes, so the only difference is Full's 5 good / 4 evil at 9, which Percival or the Spy alone also get; from 11 up Oberon alone plays with Full's table, for example, and Full without Oberon with Beginner's or Classic's.
 
 ### Chameleon
 
