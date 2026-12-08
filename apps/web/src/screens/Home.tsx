@@ -15,7 +15,7 @@ const BLURBS: Record<GameFamily, string> = {
   quest: `${gameName('polashi')} and ${gameName('avalon')}: chapters, secret votes and one last guess.`,
   words: `${gameName('words')}: everyone gets the secret word except one impostor. Give a clue, then vote out the bluffer.`,
   grid: `${gameName('grid')}: two teams, 25 words on the TV. Follow your leader's one-word clues to your team's words, and steer clear of the assassin.`,
-  deception: 'A murderer hides a clue and a means among the table's cards. The Forensic Scientist points to evidence; everyone has one solve attempt.',
+  deception: 'A murderer hides a clue and a means among the other cards. The Forensic Scientist points to evidence; everyone has one solve attempt.',
 };
 
 export function Home({ canContinue, onContinue, onNew }: { canContinue: boolean; onContinue: () => void; onNew: () => void }) {
