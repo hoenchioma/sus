@@ -38,19 +38,24 @@ describe('quest tables', () => {
   it('gives each preset its own table, per player count', () => {
     const counts = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
     expect(counts.map((n) => at('first', n))).toEqual([
-      ['3/2', '23233'], ['4/2', '23434'], ['4/3', '33444'], ['5/3', '34455'], ['6/3', '34455'], ['6/4', '34455'],
-      ['7/4', '44555'], ['7/5', '44556'], ['8/5', '45556'], ['9/5', '45567'], ['10/5', '55567'],
+      ['3/2', '23233'], ['4/2', '23434'], ['4/3', '23344'], ['5/3', '34455'], ['6/3', '34455'], ['6/4', '34455'],
+      ['7/4', '34456'], ['7/5', '34456'], ['8/5', '44456'], ['9/5', '44456'], ['10/5', '45556'],
     ]);
     expect(counts.map((n) => at('full', n))).toEqual([
-      ['3/2', '23233'], ['4/2', '23434'], ['4/3', '34444'], ['5/3', '44445'], ['5/4', '44445'], ['6/4', '44445'],
-      ['7/4', '44445'], ['8/4', '44455'], ['9/4', '44455'], ['10/4', '44455'], ['10/5', '44455'],
+      ['3/2', '23233'], ['4/2', '23434'], ['4/3', '23344'], ['5/3', '34455'], ['5/4', '34455'], ['6/4', '34455'],
+      ['7/4', '34455'], ['8/4', '34456'], ['9/4', '34456'], ['10/4', '34456'], ['10/5', '34456'],
     ]);
     expect(counts.map((n) => at('classic', n))).toEqual([
-      ['3/2', '23233'], ['4/2', '23434'], ['4/3', '34444'], ['5/3', '34555'], ['6/3', '45555'], ['6/4', '45555'],
-      ['7/4', '45556'], ['7/5', '45556'], ['8/5', '45566'], ['9/5', '45567'], ['10/5', '55567'],
+      ['3/2', '23233'], ['4/2', '23434'], ['4/3', '23344'], ['5/3', '34455'], ['6/3', '34455'], ['6/4', '34455'],
+      ['7/4', '44456'], ['7/5', '44456'], ['8/5', '44556'], ['9/5', '44567'], ['10/5', '44567'],
     ]);
-    // The official 5–10 table stays for Beginner wherever it was already about even.
-    for (const n of [5, 6, 8, 9, 10]) expect(QUEST_TABLES.beginner[n]!.teams).toEqual(setupTeams({ players: Array(n) }));
+    // 5–10 is the rulebook's table for every preset: its team sizes, and its split but for Full at 9 (one evil more).
+    for (const id of ['beginner', 'classic', 'full'] as const) {
+      for (let n = 5; n <= 10; n++) {
+        expect(QUEST_TABLES[id][n]!.teams, `${id} ${n}`).toEqual(setupTeams({ players: Array(n) }));
+        expect(QUEST_TABLES[id][n]!.evil, `${id} ${n}`).toBe(id === 'full' && n === 9 ? 4 : quest.QUEST_SIDES[n]!.evil);
+      }
+    }
   });
 
   it('keeps every table playable: good outnumbers evil, rounds never shrink (the official 5 and 6 aside), every evil character that fits has a seat', () => {
@@ -80,7 +85,8 @@ describe('quest tables', () => {
         b.teams.forEach((s, i) => expect(s, `${where}, round ${i + 1}`).toBeGreaterThanOrEqual(a.teams[i]!));
         const sum = (t: number[]) => t.reduce((x, y) => x + y, 0);
         expect(sum(b.teams) - sum(a.teams), `${where}, places`).toBeGreaterThanOrEqual(0);
-        expect(sum(b.teams) - sum(a.teams), `${where}, places`).toBeLessThanOrEqual(3);
+        // The rulebook's own 7 → 8 step adds 5 places; every other step at most 3.
+        expect(sum(b.teams) - sum(a.teams), `${where}, places`).toBeLessThanOrEqual(n === 7 ? 5 : 3);
         expect(b.good, `${where}, good`).toBeGreaterThanOrEqual(a.good);
         expect(b.evil, `${where}, evil`).toBeGreaterThanOrEqual(a.evil);
       }
@@ -100,14 +106,18 @@ describe('quest tables', () => {
     expect(tableFor(12, { oberon: true }).evil).toBe(4);
     // At 15, Full's table keeps 10 good / 5 evil with smaller teams, for Full and for Oberon's mixes that use it.
     for (const rules of [full, { oberon: true }, { ...full, lady: false }, { percival: true, oberon: true }]) {
-      expect(tableFor(15, rules)).toEqual({ good: 10, evil: 5, teams: [4, 4, 4, 5, 5] });
+      expect(tableFor(15, rules)).toEqual({ good: 10, evil: 5, teams: [3, 4, 4, 5, 6] });
     }
     // Full without Oberon at 10+ would lean good on Full's small teams: Beginner's instead.
     expect(questTableId({ ...full, oberon: false }, 12)).toBe('beginner');
-    // Percival or the Spy alone at 7 lean good: Full's bigger teams there. At 8 Classic's are the biggest.
-    expect(questTableId({ percival: true }, 7)).toBe('full');
-    expect(questTableId({ lady: true }, 7)).toBe('full');
-    expect(questTableId({ percival: true }, 8)).toBe('classic');
+    // At 5–10 every table has the rulebook's sizes, so any mix plays them; only the split at 9 differs. Percival or
+    // the Spy alone at 9 lean good, so they get Full's one evil more there.
+    for (const rules of [{ percival: true }, { lady: true }, { oberon: true }, {}]) {
+      for (const n of [7, 8, 10]) expect(tableFor(n, rules).teams).toEqual(setupTeams({ players: Array(n) }));
+    }
+    expect(tableFor(9, { percival: true }).evil).toBe(4);
+    expect(tableFor(9, { lady: true }).evil).toBe(4);
+    expect(tableFor(9, { oberon: true }).evil).toBe(3);
     // Rules that don't change who is in play don't change the table.
     expect(tableFor(10, { ...full, anonymousVotes: true, firstCommander: 'host' })).toBe(tableFor(10, full));
   });
@@ -169,19 +179,22 @@ describe('quest rules', () => {
   });
 
   it('shows each preset about even on its own table, and how toggled characters lean', () => {
-    for (let n = 7; n <= 15; n++) {
+    // From 11 up each preset's own table keeps it within 2 points (5 points of win rate) of even.
+    for (let n = 11; n <= 15; n++) {
       for (const preset of ['full', 'classic', 'first'] as const) {
-        // Full at 7 gets as close as the round-1 limit allows (about 55%), and at 8 leans good (about 61%): its teams
-        // only grow from there, and bigger ones at 8 would leave 10–15 leaning evil.
-        const allowed = preset === 'full' && n === 8 ? 4 : preset === 'full' && n === 7 ? 2 : 1;
-        expect(Math.abs(questBalance(quest.QUEST_PRESETS[preset].rules, n).score)).toBeLessThanOrEqual(allowed);
+        expect(Math.abs(questBalance(quest.QUEST_PRESETS[preset].rules, n).score), `${preset} ${n}`).toBeLessThanOrEqual(2);
       }
     }
+    // At 5–10 it's the rulebook's table, about even for the base game. The meter shows how the characters lean on it:
+    // Full leans good at 7–8 (Percival and the Spy against three evil) and evil at 10 (Oberon); Classic a little good.
+    expect([5, 6, 7, 8, 9, 10].map((n) => questBalance(quest.QUEST_PRESETS.first.rules, n).score).every((x) => Math.abs(x) <= 1)).toBe(true);
+    expect([7, 8, 9, 10].map((n) => questBalance(quest.QUEST_PRESETS.full.rules, n).score)).toEqual([5, 4, 0, -4]);
+    expect([7, 8, 9, 10].map((n) => questBalance(quest.QUEST_PRESETS.classic.rules, n).score)).toEqual([3, 2, 2, 0]);
     // At 5–6 nothing evens out Percival: Full (without the Spy there) leans good, and the meter says so.
-    expect(questBalance(quest.QUEST_PRESETS.full.rules, 5).score).toBe(3);
-    expect(questBalance({ ...quest.QUEST_PRESETS.full.rules, lady: true }, 5).score).toBe(5);
+    expect(questBalance(quest.QUEST_PRESETS.full.rules, 5).score).toBe(2);
+    expect(questBalance({ ...quest.QUEST_PRESETS.full.rules, lady: true }, 5).score).toBe(4);
+    // On the rulebook's table at 8 the base rounds to 0, so only the characters are listed.
     expect(questBalance({ percival: true, morgana: true }, 8).breakdown).toEqual([
-      { label: 'base', points: -1 },
       { label: 'percival', points: 4 },
       { label: 'morgana', points: -2 },
     ]);

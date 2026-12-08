@@ -38,62 +38,58 @@ export const QUEST_SIDES: Record<number, { good: number; evil: number }> = {
 
 const row = (players: number, teams: Teams, evil = QUEST_SIDES[players]!.evil): Table => ({ good: players - evil, evil, teams });
 
-// From simulated games (docs/quest-balance.md, "Tables that grow with the player count"). Each preset's table, from 7
-// players up, only ever grows as players join: no round's team, nor the total places on teams, nor the good or evil
-// count, is smaller at n + 1 players than at n (5–6 keep the official tables). Within that, each sequence was chosen
-// as a whole to keep good winning 47–53% of games at middling read skill (and 25–75% for weaker and sharper groups),
-// preferring bigger teams; round 1 always leaves out at least one good player, and at 5–10 no round is bigger than
-// the official table's biggest. The official 8–10 table stays for Beginner. A split one step from the usual one only
-// where team sizes alone couldn't get there: Full at 9 (one evil more) and 12–14 (one evil fewer). One evil fewer at
-// 7–8 or more at 5–6 would give evil half the votes. Full at 15 keeps 10 good / 5 evil: Polashi has ten named good
-// characters, and an eleventh good player would get a generic card.
+// 5–10 players: the rulebook's team sizes for every preset (its 5–10 table is playtested; only Full at 9 deals one
+// evil more, 5 good / 4 evil). 11–15 is a house rule, chosen from simulated games (docs/quest-balance.md, "The
+// rulebook at 5–10"): the bots' read skill was first calibrated so the rulebook's own 5–10 game comes out even, and
+// at that skill each preset's 11–15 sequence was picked to keep good near half. From 7 players up a table only grows
+// as players join: no round's team, nor the good or evil count, is smaller at n + 1 players than at n. Round 1 always
+// leaves out at least one good player, and rounds within a table never shrink. Full at 15 keeps 10 good / 5 evil:
+// Polashi has ten named good characters, and an eleventh good player would get a generic card.
 const BEGINNER: Record<number, Table> = {
   5: row(5, [2, 3, 2, 3, 3]),
   6: row(6, [2, 3, 4, 3, 4]),
-  7: row(7, [3, 3, 4, 4, 4]),
+  7: row(7, [2, 3, 3, 4, 4]),
   8: row(8, [3, 4, 4, 5, 5]),
   9: row(9, [3, 4, 4, 5, 5]),
   10: row(10, [3, 4, 4, 5, 5]),
-  11: row(11, [4, 4, 5, 5, 5]),
-  12: row(12, [4, 4, 5, 5, 6]),
-  13: row(13, [4, 5, 5, 5, 6]),
-  14: row(14, [4, 5, 5, 6, 7]),
-  15: row(15, [5, 5, 5, 6, 7]),
+  11: row(11, [3, 4, 4, 5, 6]),
+  12: row(12, [3, 4, 4, 5, 6]),
+  13: row(13, [4, 4, 4, 5, 6]),
+  14: row(14, [4, 4, 4, 5, 6]),
+  15: row(15, [4, 5, 5, 5, 6]),
 };
 
-// Every character that fits leans good at 7–8 (Percival and the Spy, with three evil) and evil at 10–15 (Oberon), so
-// Full wants big teams at 8 and small ones from 10 up. Teams that only grow can't give it both: Full's stay small
-// (4/4/4/4/5 from 8, 4/4/4/5/5 from 12), and 8 leans good (about 61%, as on the official table) rather than 10–12 and
-// 15 leaning evil. At 5–6 (Percival, and no Spy) no table gets close (good wins about 58–59% whatever the sizes), so it
-// keeps the official one; 7 gets as close as the round-1 limit allows.
+// Full (every character that fits) on the rulebook's sizes leans good at 7–8 (Percival and the Spy, with three evil)
+// and evil at 10 (Oberon); 9 deals one evil more. From 11 up Oberon keeps it leaning evil whatever the sizes, so its
+// teams stay small, and 12–14 deal one evil fewer.
 const FULL: Record<number, Table> = {
   5: BEGINNER[5]!,
   6: BEGINNER[6]!,
-  7: row(7, [3, 4, 4, 4, 4]),
-  8: row(8, [4, 4, 4, 4, 5]),
-  9: row(9, [4, 4, 4, 4, 5], 4),
-  10: row(10, [4, 4, 4, 4, 5]),
-  11: row(11, [4, 4, 4, 4, 5]),
-  12: row(12, [4, 4, 4, 5, 5], 4),
-  13: row(13, [4, 4, 4, 5, 5], 4),
-  14: row(14, [4, 4, 4, 5, 5], 4),
-  15: row(15, [4, 4, 4, 5, 5]),
+  7: BEGINNER[7]!,
+  8: BEGINNER[8]!,
+  9: row(9, [3, 4, 4, 5, 5], 4),
+  10: BEGINNER[10]!,
+  11: row(11, [3, 4, 4, 5, 5]),
+  12: row(12, [3, 4, 4, 5, 6], 4),
+  13: row(13, [3, 4, 4, 5, 6], 4),
+  14: row(14, [3, 4, 4, 5, 6], 4),
+  15: row(15, [3, 4, 4, 5, 6]),
 };
 
-// Classic (Percival and Morgana) leans good at 7–10 on Beginner's table, so its teams are bigger there and stay a
-// step ahead of Beginner's from 11 up. At 5–6 nothing gets closer than the official table.
+// Classic (Percival and Morgana) plays the rulebook's sizes at 5–10, where it leans a little good, and a step bigger
+// than Beginner's from 11 up.
 const CLASSIC: Record<number, Table> = {
   5: BEGINNER[5]!,
   6: BEGINNER[6]!,
-  7: row(7, [3, 4, 4, 4, 4]),
-  8: row(8, [3, 4, 5, 5, 5]),
-  9: row(9, [4, 5, 5, 5, 5]),
-  10: row(10, [4, 5, 5, 5, 5]),
-  11: row(11, [4, 5, 5, 5, 6]),
-  12: row(12, [4, 5, 5, 5, 6]),
-  13: row(13, [4, 5, 5, 6, 6]),
-  14: row(14, [4, 5, 5, 6, 7]),
-  15: row(15, [5, 5, 5, 6, 7]),
+  7: BEGINNER[7]!,
+  8: BEGINNER[8]!,
+  9: BEGINNER[9]!,
+  10: BEGINNER[10]!,
+  11: row(11, [4, 4, 4, 5, 6]),
+  12: row(12, [4, 4, 4, 5, 6]),
+  13: row(13, [4, 4, 5, 5, 6]),
+  14: row(14, [4, 4, 5, 6, 7]),
+  15: row(15, [4, 4, 5, 6, 7]),
 };
 
 export const QUEST_TABLES: Record<QuestTableId, Record<number, Table>> = { beginner: BEGINNER, classic: CLASSIC, full: FULL };

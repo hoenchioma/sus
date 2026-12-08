@@ -268,3 +268,53 @@ Good wins at 0.6 (– not measured; the 4/5/5/5/5 row's 9 and 12–14 from 1,200
 **Which table a toggled mix plays with** still follows `questTableId`: a preset's own characters get its table, any other mix the table the meter rates closest to even. Classic's table is now one of the choices at every count from 7, so some mixes moved: Percival or the Spy alone at 8 now get Classic's table (Full's at 8 is no longer the biggest), Mordred alone or with Classic's characters at 11–14 Classic's instead of Beginner's, and Percival with Oberon and the Spy at 14 Classic's 9/5 instead of Full's 10/4. None of these tables has been live, so no dealt game is affected.
 
 **Balance meter:** the bases were refitted so each preset on its own table reads what it measured (Full at 8 now reads +4, about 61%). Checked against 24 toggled setups (2,000 games each) on the tables the rule picks: off by 1.8 points of win rate on average (largest 3.7).
+
+## The rulebook at 5–10 (December 2026)
+
+The owner pointed out that the official 5–10 table is playtested, so a simulator that finds it leaning good is more
+likely to be off than the rulebook. The simulator agreed: at read skill 0.6, the one these notes called "middling",
+the base game (no characters) on the official table came out at 52–55% for good, and at 0.4 at 38–48%. The bots'
+skill is a free parameter, so it was calibrated against the rulebook instead of guessed:
+
+| Read skill | 5 | 6 | 7 | 8 | 9 | 10 | Average |
+|---|---|---|---|---|---|---|---|
+| 0.45 | 51.0 | 51.6 | 47.9 | 43.8 | 46.0 | 40.5 | 46.8 |
+| 0.5 | 51.9 | 51.6 | 49.7 | 46.1 | 50.2 | 45.5 | 49.2 |
+| **0.55** | 51.0 | 52.7 | 52.4 | 49.5 | 49.9 | 46.9 | **50.4** |
+| 0.6 | 53.0 | 53.7 | 54.6 | 52.0 | 53.4 | 52.8 | 53.3 |
+
+Good wins, base game on the official 5–10 table, 4,000–5,000 games each. From here on, "middling" means **0.55**.
+
+**5–10 is now the rulebook's table for every preset**, sizes and split, with one change kept from before: Full at 9
+deals 5 good / 4 evil (51% at 0.55, against about 63% with 6/3). The characters still tip the official table, and the
+balance meter shows it (good wins at 0.55):
+
+| Players | Classic | Full |
+|---|---|---|
+| 7 | 56.8 | 61.1 |
+| 8 | 53.5 | 57.5 |
+| 9 | 55.3 | 50.6 (5/4) |
+| 10 | 51.2 | 42.3 |
+
+**11–15 was searched again at 0.55**, growing from the official 10-player sizes (3/4/4/5/5):
+- The candidates were every table at least that big in each round, with rounds that never shrink and grow by 0–1, round 1 below the good count, no round over 7 and at most 29 places: 390 tables over the three presets and 5 counts.
+- The good and evil split per count is as before: Full has one evil fewer at 12–14 and 10 good / 5 evil at 15.
+- Each candidate got 1,000 games. Those within 4 points of even got 2,000 more.
+- The search ran over whole 11–15 sequences, as before: fewest points outside 47–53% (squared), then the fewest steps of more than 2 places, then the most places.
+- The chosen tables then got 2,000 more games at 0.55, and 1,500 each at 0.4 and 0.8.
+
+Good wins at read skill 0.4 / 0.55 / 0.8 (the 0.55 numbers from 3,000–5,000 games):
+
+| Players | Beginner | | Classic | | Full | |
+|---|---|---|---|---|---|---|
+| 11 | 7/4: 3/4/4/5/6 | 36 / 50.0 / 60 | 7/4: 4/4/4/5/6 | 38 / 51.5 / 65 | 7/4: 3/4/4/5/5 | 41 / 43.8 / 49 |
+| 12 | 7/5: 3/4/4/5/6 | 29 / 47.9 / 66 | 7/5: 4/4/4/5/6 | 31 / 48.4 / 68 | 8/4: 3/4/4/5/6 | 42 / 47.1 / 51 |
+| 13 | 8/5: 4/4/4/5/6 | 31 / 46.9 / 66 | 8/5: 4/4/5/5/6 | 31 / 46.7 / 65 | 9/4: 3/4/4/5/6 | 43 / 48.5 / 53 |
+| 14 | 9/5: 4/4/4/5/6 | 35 / 48.6 / 66 | 9/5: 4/4/5/6/7 | 31 / 47.0 / 66 | 10/4: 3/4/4/5/6 | 46 / 52.1 / 56 |
+| 15 | 10/5: 4/5/5/5/6 | 32 / 45.8 / 61 | 10/5: 4/4/5/6/7 | 31 / 47.3 / 62 | 10/5: 3/4/4/5/6 | 35 / 45.0 / 54 |
+
+- The tables are smaller than the ones chosen at 0.6: a slightly weaker read helps evil, so good needs less room.
+- **Full at 11 and 15 stays a little evil** (44–45%) on every table that fits the sequence: Oberon takes away good's best signal, and Full's sizes from 11 up are already the smallest that grow from 10. The same is true of the official Full at 10 (42%).
+- The step from the official 7 to 8 adds 5 places, more than the at-most-3 rule allows elsewhere; it is the rulebook's own step and stays.
+
+**Balance meter:** the bases were refitted to the 0.55 measurements. On the official table the meter predicts Classic and Full at 7–10 within about 3 points of what was simulated (Full at 7: +5, about 62%; Full at 10: −4, about 40%).
