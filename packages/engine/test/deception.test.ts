@@ -109,6 +109,8 @@ describe('Deception on phones', () => {
     expect(room.round).toBe(2);
     expect(send(host, { type: 'bullet', tile: 0, option: 1 })).toBe('Only the new scene tile can be marked');
     expect(send(host, { type: 'bullet', tile: 2, option: 1 })).toBeNull();
+    expect(send(host, { type: 'bullet', tile: 2, option: 2 })).toBeNull();
+    expect(room.tiles[2]?.bullet).toBe(2);
   });
 
   it('returns to a clean lobby after a scientist connection loss, without handing out the answer', () => {
@@ -128,6 +130,22 @@ describe('Deception on phones', () => {
     const { room, host, send } = setup(4, false);
     expect(send(host, { type: 'admin', action: { kind: 'end' } })).toBeNull();
     expect(room.winner).toBe('abandoned');
+  });
+
+  it('skips an absent first presenter', () => {
+    const { room, host, send } = setup(4, false);
+    const killer = Object.keys(room.roles).find((id) => room.roles[id] === 'murderer')!;
+    expect(send(killer, { type: 'crime', clue: 0, means: 0 })).toBeNull();
+    for (let tile = 0; tile < 6; tile++) expect(send(host, { type: 'bullet', tile, option: 0 })).toBeNull();
+    const first = room.members[(room.members.findIndex((m) => m.id === host) + 1) % room.members.length]!;
+    if (first.id === killer) {
+      const other = room.members.find((m) => m.id !== host && m.id !== killer)!;
+      room.members.splice(room.members.indexOf(first), 1);
+      room.members.push(first);
+      other.absent = true;
+    } else first.absent = true;
+    expect(send(host, { type: 'next' })).toBeNull();
+    expect(room.members[room.nextSpeaker]?.absent).toBeFalsy();
   });
 });
 

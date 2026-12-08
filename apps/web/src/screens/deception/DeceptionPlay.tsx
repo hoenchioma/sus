@@ -5,10 +5,12 @@ import { BannedScreen, HostRoomControls, JoinNameHint, ShareRoomLink } from '../
 import { GamePicker } from '../../components/GamePicker';
 import { useRoom } from '../../lib/room';
 import { familyLabel } from '../../config/games';
+import { useWakeLock } from '../../lib/wakeLock';
 
 type View = ReturnType<typeof deception.viewDeception>;
 
 export function DeceptionPlay({ code }: { code: string }) {
+  useWakeLock();
   const room = useRoom<View, deception.DeceptionCommand>(code, 'player');
   const view = room.view;
   const [name, setName] = useState('');
@@ -106,7 +108,7 @@ export function DeceptionPlay({ code }: { code: string }) {
                 <h3 className="font-black">{tile.title}</h3>
                 <div className="mt-2 flex flex-wrap gap-2">{tile.options.map((option, j) =>
                   <button key={option} disabled={role !== 'scientist' || view.phase !== 'evidence' ||
-                    (view.round > 1 && bullet !== null)}
+                    (view.round > 1 && i !== view.freshTile)}
                     onClick={() => send({ type: 'bullet', tile: i, option: j })}
                     className={`min-h-10 rounded-full px-3 py-2 text-sm ${bullet === j ? 'bg-sky text-night-950' : 'bg-night-800 text-mist'}`}>
                     {option}</button>)}</div>

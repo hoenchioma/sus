@@ -16,6 +16,7 @@ export interface DeceptionRoom extends RoomPeople {
   solution: { clue: number; means: number } | null;
   round: number;
   tiles: TileInPlay[];
+  freshTile: number | null;
   deck: SceneTile[];
   nextSpeaker: number;
   badges: Id[];
@@ -59,7 +60,7 @@ export function createDeceptionRoom(code: string, now: number): DeceptionRoom {
   return {
     kind: 'deception', code, createdAt: now, members: [], hostId: null, hostLostAt: null, tvConnected: false,
     phase: 'lobby', settings: { accomplice: false, witness: false, cards: 4 }, roles: {}, hands: {},
-    solution: null, round: 0, tiles: [], deck: [], nextSpeaker: 0, badges: [], winner: null, cue: null,
+    solution: null, round: 0, tiles: [], freshTile: null, deck: [], nextSpeaker: 0, badges: [], winner: null, cue: null,
   };
 }
 
@@ -107,6 +108,7 @@ function reset(room: DeceptionRoom) {
   room.solution = null;
   room.round = 0;
   room.tiles = [];
+  room.freshTile = null;
   room.deck = [];
   room.badges = [];
   room.winner = null;
@@ -161,6 +163,7 @@ export function applyDeception(room: DeceptionRoom, id: Id, raw: DeceptionComman
       room.tiles = [CAUSE, location, ...room.deck.splice(0, 4)].map((tile) => ({ tile, bullet: null }));
       room.solution = null;
       room.round = 1;
+      room.freshTile = null;
       room.nextSpeaker = 0;
       room.phase = 'crime';
       cue(room, 'closeEyes');
@@ -182,7 +185,7 @@ export function applyDeception(room: DeceptionRoom, id: Id, raw: DeceptionComman
       const tile = room.tiles[raw.tile];
       if (!Number.isInteger(raw.tile) || !tile || !Number.isInteger(raw.option) ||
           raw.option < 0 || raw.option >= tile.tile.options.length) return 'Pick an option on a scene tile';
-      if (room.round > 1 && tile.bullet !== null) return 'Only the new scene tile can be marked';
+      if (room.round > 1 && raw.tile !== room.freshTile) return 'Only the new scene tile can be marked';
       tile.bullet = raw.option;
       return null;
     }
@@ -193,6 +196,9 @@ export function applyDeception(room: DeceptionRoom, id: Id, raw: DeceptionComman
         room.phase = 'presentation';
         const seat = room.members.findIndex((m) => m.id === scientist(room));
         room.nextSpeaker = (seat + 1) % room.members.length;
+        for (let i = 0; i < room.members.length && room.members[room.nextSpeaker]?.absent; i++)
+          room.nextSpeaker = (room.nextSpeaker + 1) % room.members.length;
+        room.freshTile = null;
         cue(room, 'present');
         return null;
       }
@@ -213,6 +219,7 @@ export function applyDeception(room: DeceptionRoom, id: Id, raw: DeceptionComman
           const replacement = room.deck.shift();
           if (!replacement) return 'No scene tiles remain';
           room.tiles[discard] = { tile: replacement, bullet: null };
+          room.freshTile = discard;
           room.nextSpeaker = next;
           room.round++;
           room.phase = 'evidence';
@@ -292,7 +299,7 @@ export function applyDeception(room: DeceptionRoom, id: Id, raw: DeceptionComman
         finish(room, 'investigators');
         return null;
       }
-      // An absent scientist cannot keep presenting; the new host can finish the game or return to lobby.
+      // Finish when no investigator still in the game can solve.
       if (room.phase !== 'lobby' && room.phase !== 'over' && !canStillSolve(room))
         finish(room, 'murderer');
       return null;
@@ -331,7 +338,8 @@ export function viewDeception(room: DeceptionRoom, viewer: Id | 'tv') {
       isHost: m.id === room.hostId, hand: room.phase === 'lobby' ? null : room.hands[m.id] ?? null,
       badge: room.badges.includes(m.id) })),
     you: me ? { id: me.id, name: me.name, isHost: me.id === room.hostId, out: me.out, role } : null,
-    settings: room.settings, tiles: room.tiles, nextSpeaker: room.members[room.nextSpeaker]?.id ?? null,
+    settings: room.settings, tiles: room.tiles, freshTile: room.freshTile,
+    nextSpeaker: room.members[room.nextSpeaker]?.id ?? null,
     // The murderer and accomplice know the answer. The witness sees the two culprits but not which is which.
     solution: closed || role === 'scientist' || role === 'murderer' || role === 'accomplice' ? solution : null,
     suspects: closed || role === 'scientist' || role === 'murderer' || role === 'accomplice'
