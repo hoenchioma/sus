@@ -217,6 +217,8 @@ function playOnline(seed: number) {
     if (r() < 0.01) run(host(), { type: 'admin', action: { kind: 'skip' } });
 
     checkViews(room);
+    // A game given up at any moment (the room back to the lobby, or expired) can be recorded as it stands.
+    if (loops % 5 === 0) expectUnfinishedRecord(room, now);
     if (room.night?.stage === 'dusk') {
       // Night is falling: nobody is awake yet, and every phone in the game is told when the first role is called.
       if (dusk?.night !== room.night.number) {
@@ -263,6 +265,16 @@ function playOnline(seed: number) {
   expectAnonymous(record, room.members);
   expect(record.seats.filter((s) => s.survived).length).toBe(room.setup!.players.filter((p) => final.alive[p.id]).length);
   return { players, style, winner: room.winner, loops };
+}
+
+/** A mid-game room's unfinished record: none before the first night is over; after it, the game so far and no winner. */
+function expectUnfinishedRecord(room: Room, now: number) {
+  const record = mafiaRoomRecord(room, { endedAt: now }, { unfinished: true });
+  if (room.phase === 'over') return;
+  if (room.phase === 'lobby' || room.phase === 'reveal' || !room.steps.length) return expect(record).toBeNull();
+  expect(record).toMatchObject({ winner: 'none', endReason: 'unfinished', rounds: room.steps.filter((s) => s.kind === 'night').length });
+  expectAnonymous(record!, room.members);
+  expect((record!.timeline as { stoppedAt: { phase: string } }).stoppedAt.phase).toBe(room.phase);
 }
 
 function playTracker(seed: number) {

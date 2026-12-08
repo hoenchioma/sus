@@ -40,7 +40,7 @@ async function refused(p, action) {
 
 /** Rows in the local stats database for games that ended since `since` (an ISO time). */
 function gamesSince(since) {
-  const out = execFileSync('npx', ['wrangler', 'd1', 'execute', 'sus-stats', '--local', '--json', '--command', `SELECT id, family FROM games WHERE ended_at >= '${since}'`], {
+  const out = execFileSync('npx', ['wrangler', 'd1', 'execute', 'sus-stats', '--local', '--json', '--command', `SELECT id, family, is_test FROM games WHERE ended_at >= '${since}'`], {
     cwd: new URL('../../apps/server/', import.meta.url),
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'ignore'],
@@ -64,7 +64,7 @@ export async function play(browser, base, artifacts) {
   try {
     if ((await roomInfo(base, normal.code)).test) throw new Error('a normal room says it is a test room');
     const people = [];
-    for (const name of ['Ana', 'Bo', 'Cy', 'Di', 'Ed']) people.push((await normal.open({ name, test: true })).p);
+    for (const name of ['Ana', 'Bo', 'Cy', 'Di', 'Ed']) people.push((await normal.open({ name })).p);
     const [host] = people;
     if (host.options.test) throw new Error('a normal room sent test options');
     for (const action of [{ kind: 'addDummies', count: 3 }, { kind: 'finishStep' }, { kind: 'jump', target: 'over' }, { kind: 'skipTimer' }]) {
@@ -257,5 +257,7 @@ export async function play(browser, base, artifacts) {
     rows = gamesSince(since);
   }
   if (rows.length !== 1) throw new Error(`expected only the normal room's game in the stats, found ${rows.length}: ${JSON.stringify(rows)}`);
-  return `${notes.join('; ')}; stats: only the normal room's game recorded`;
+  // Its players are e2e phones, which are test phones: the game is saved, marked as a test.
+  if (rows[0].is_test !== 1) throw new Error("the normal room's game, played on test phones, was not saved as a test");
+  return `${notes.join('; ')}; stats: only the normal room's game recorded, as a test`;
 }
