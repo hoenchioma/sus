@@ -144,7 +144,11 @@ export function applyDeception(room: DeceptionRoom, id: Id, raw: DeceptionComman
       if (s.accomplice !== undefined && typeof s.accomplice !== 'boolean') return 'Invalid setup';
       if (s.witness !== undefined && typeof s.witness !== 'boolean') return 'Invalid setup';
       if (s.cards !== undefined && !([3, 4, 5] as unknown[]).includes(s.cards)) return 'Invalid card count';
-      room.settings = { ...room.settings, ...s };
+      room.settings = {
+        accomplice: s.accomplice ?? room.settings.accomplice,
+        witness: s.witness ?? room.settings.witness,
+        cards: s.cards ?? room.settings.cards,
+      };
       if (!room.settings.accomplice) room.settings.witness = false;
       return null;
     }

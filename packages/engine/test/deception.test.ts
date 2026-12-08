@@ -28,6 +28,16 @@ describe('Deception on phones', () => {
     expect(applyDeception(room, host, { type: 'start' }, env)).toBeNull();
     expect(viewDeception(room, 'tv').tutorial).toBeNull();
   });
+
+  it('does not store arbitrary client keys in settings', () => {
+    let n = 0;
+    const env = { now: 100, random: () => 0.3, id: () => `id-${++n}` };
+    const room = createDeceptionRoom('SAFE', env.now);
+    joinDeception(room, 'Host', env);
+    expect(applyDeception(room, room.hostId!, { type: 'configure', settings: { cards: 5, junk: 'ignored' } }
+      as unknown as DeceptionCommand, env)).toBeNull();
+    expect(room.settings).toEqual({ accomplice: false, witness: false, cards: 5 });
+  });
   it('deals public cards but keeps the roles and answer out of other phones and the TV', () => {
     const { room, send } = setup();
     const killer = Object.keys(room.roles).find((id) => room.roles[id] === 'murderer')!;
