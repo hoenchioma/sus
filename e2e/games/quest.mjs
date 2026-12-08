@@ -108,6 +108,10 @@ export async function playQuest(browser, base, artifacts, { skin, players: count
     const spy = page.getByText(/🕵️ (Choose someone to inspect|কাকে পরীক্ষা করবেন)/);
     if (await visible(spy)) {
       if (!(await pick(spy.locator('xpath=ancestor::div[contains(@class,"rounded-card")]').locator('button')))) return false;
+      // Count it once this phone has moved past the picker: until its view catches up (slower on the live site), a
+      // later pass would see the same picker and tap it again, and the server, already past it, refuses that tap.
+      const moved = await spy.waitFor({ state: 'hidden', timeout: 15_000 }).then(() => true, () => false);
+      if (!moved) throw new Error(`${NAMES[players.indexOf(p)]}'s Spy picker stayed up 15s after a pick`);
       spiesPicked++;
       return true;
     }
