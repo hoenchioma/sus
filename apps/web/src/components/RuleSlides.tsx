@@ -17,7 +17,7 @@ export function RuleSlides({ game, slides, index, host, onNavigate }: {
   if (!slide) return null;
   return <Screen className="max-w-5xl justify-center">
     <div className="mb-5 flex items-center justify-between gap-3 text-sm font-bold text-mist">
-      <span>{game} � How to play</span><span>{index + 1} / {slides.length}</span>
+      <span>{game} / How to play</span><span>{index + 1} / {slides.length}</span>
     </div>
     <div className="mb-7 flex gap-2" aria-label={`Slide ${index + 1} of ${slides.length}`}>
       {slides.map((_, i) => <div key={i} className={`h-2 flex-1 rounded-full transition-colors duration-500 ${i <= index ? 'bg-sky' : 'bg-night-700'}`} />)}
