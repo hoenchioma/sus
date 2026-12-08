@@ -261,7 +261,7 @@ export interface Preset {
 
 export const PRESETS: Record<'classic' | 'beginner' | 'hidden' | 'ghosts' | 'fewerDeaths', Preset> = {
   classic: { label: 'Classic', description: 'The suggested mix and the standard rules.', rules: {}, hideComplexRoles: false },
-  beginner: { label: 'Beginner', description: 'Classic rules, with the trickier roles tucked away.', rules: {}, hideComplexRoles: true },
+  beginner: { label: 'Beginner', description: 'Classic rules with only the simpler roles; the trickier ones are tucked away.', rules: {}, hideComplexRoles: true },
   hidden: {
     label: 'Hidden roles',
     description: 'Nothing is revealed on death; the dead can talk and have one ghost vote.',

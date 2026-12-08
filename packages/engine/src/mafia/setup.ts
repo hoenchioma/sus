@@ -29,6 +29,27 @@ const DEAL: readonly RoleId[] = [
   'villager', // 15
 ];
 
+/**
+ * Beginner's own order, with none of the trickier roles (Serial Killer, Vigilante, Jester, Roleblocker): the Godfather
+ * with a Detective, Doctor and Mayor at 5, then Mafia members at 6, 10 and 13 and the Bodyguard (7), Lover (11) and
+ * Villagers in between. With no Serial Killer, each Mafia member is the step that costs the Village 15–25 points, so
+ * no kills on night 1 comes in at 10, with the second one. Chosen by simulation over whole sequences like Classic's
+ * (see docs/mafia-balance.md).
+ */
+const BEGINNER_DEAL: readonly RoleId[] = [
+  'godfather', 'detective', 'doctor', 'mayor', 'villager', // 5
+  'mafia', // 6
+  'bodyguard', // 7
+  'villager', // 8
+  'villager', // 9
+  'mafia', // 10
+  'lover', // 11
+  'villager', // 12
+  'mafia', // 13
+  'villager', // 14
+  'villager', // 15
+];
+
 /** A deal order with two cards trading places. */
 function swapped(order: readonly RoleId[], a: RoleId, b: RoleId): RoleId[] {
   const i = order.indexOf(a);
@@ -48,8 +69,8 @@ function swapped(order: readonly RoleId[], a: RoleId, b: RoleId): RoleId[] {
  *   Godfather only looks innocent with another Mafia member in play (from 10), so at 7–9 the Detective can find him,
  *   and 9 leans towards the Village (about 62%): every other order that keeps the Detective in by 10 does as well.
  */
-const PRESET_DEAL: Partial<Record<PresetId, readonly RoleId[]>> = { fewerDeaths: swapped(DEAL, 'lover', 'bodyguard') };
-const NO_KILL_NIGHT_1_FROM: Partial<Record<PresetId, number>> & { classic: number } = { classic: 14, ghosts: 10 };
+const PRESET_DEAL: Partial<Record<PresetId, readonly RoleId[]>> = { fewerDeaths: swapped(DEAL, 'lover', 'bodyguard'), beginner: BEGINNER_DEAL };
+const NO_KILL_NIGHT_1_FROM: Partial<Record<PresetId, number>> & { classic: number } = { classic: 14, ghosts: 10, beginner: 10 };
 
 /**
  * The house rules the group played with (the Lover's partner dying when the Lover is voted out, an unstoppable Serial

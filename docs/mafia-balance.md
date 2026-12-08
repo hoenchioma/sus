@@ -119,6 +119,26 @@ Each row adds one card to the row above. Win shares are Village / Mafia / Serial
 | 14 | + Mafia | 26 / 56 / 15 | 40 / 46 / 12 | 54 / 34 / 10 |
 | 15 | + Villager | 31 / 52 / 15 | **46** / 40 / 12 | 62 / 28 / 9 |
 
+**Beginner** has its own order, with none of the roles marked as trickier (Serial Killer, Vigilante, Jester, Roleblocker; the lobby hides them while the preset is on). It used Classic's order before, so it dealt the Vigilante from 5, the Serial Killer from 6 and the Jester from 8, and from 8 it was Classic. Its cards are the Godfather, Mafia members, Detective, Doctor, Bodyguard, Lover, Mayor and Villagers. Every mix at 5–15 of the Godfather, a range of Mafia members for the count (none or one at 5–6, up to two or three at 13–15) and any of the five town roles (823 mixes) was run at 4,000 games at s = 0.35 with Classic's rule switches, and again at 3,000 for every other place the house rules (7–12) and no kills on night 1 (9–15) could switch on; every chain from 5 to 15 was scored as Classic's were, and the chosen one rerun at 10,000 games straight from the engine.
+
+With no Serial Killer, the Mafia members are the killer steps, and each costs the Village about 15–25 points: from one Mafia member at 5 to four at 13, three of the eleven sizes land low and the ones before them high. No kills on night 1 comes in at **10**, with the second Mafia member; the house rules from 8, as in Classic.
+
+| Players | Adds | s = 0.25 | s = 0.35 | s = 0.45 |
+|---|---|---|---|---|
+| 5 | Godfather, Detective, Doctor, Mayor, Villager | 51 / 49 | 61 / 39 | 69 / 31 |
+| 6 | Mafia | 33 / 67 | 38 / 63 | 42 / 58 |
+| 7 | Bodyguard | 42 / 58 | **49** / 51 | 57 / 43 |
+| 8 | Villager; house rules | 37 / 63 | **48** / 52 | 60 / 40 |
+| 9 | Villager | 43 / 57 | 56 / 44 | 69 / 31 |
+| 10 | Mafia; no kills on night 1 | 28 / 72 | 39 / 61 | 55 / 45 |
+| 11 | Lover | 37 / 63 | **51** / 49 | 65 / 35 |
+| 12 | Villager | 43 / 57 | 59 / 41 | 74 / 26 |
+| 13 | Mafia | 22 / 78 | 35 / 65 | 49 / 51 |
+| 14 | Villager | 27 / 73 | **43** / 57 | 61 / 39 |
+| 15 | Villager | 33 / 68 | **50** / 50 | 68 / 32 |
+
+At 12–14 a Mafia member moves the Village about 30 points (12 is 59% with two, 27% with three), so one size there is far out wherever it goes: with a Villager at 13 and the Mafia member at 14, 13 would be 66%. Without a Mafia member at 6, a lone Godfather needs the Detective and Doctor in by 6 to keep 7 near the band once the Mafia member joins, and those put 6 at 70% or more.
+
 **Hidden roles** deals Classic's cards and rules with nothing revealed on death, so the Lover's partner never dies on a vote (Classic's house rules would turn it on from 8). The Village wins 52 / 32 / 44 / 47 / 53 / 35 / 39 / 45 / 49 / 36 / 40% at 5–15 (s = 0.35).
 
 The Serial Killer wins 14–28% in Classic once it's in (more in Ghosts, where its victims' roles stay hidden), and the Mafia 18–46%.
@@ -128,15 +148,17 @@ The Serial Killer wins 14–28% in Classic once it's in (more in Ghosts, where i
 - **6 (35%; Ghosts and Fewer early deaths 33%):** the Serial Killer's step. A second killer at 6 reaches at most 41% (Godfather, Mafia, Detective, Doctor, Vigilante, Mayor), but every 5-card start that leads to it has the Village at 59% or more. Putting the step at 7 instead (Mafia, Doctor, Vigilante, 2 Villagers; then a Jester; the Serial Killer at 7) gives 45 / 55 / 36 at 5–7: the same gap, one size later.
 - **10 (37%; Ghosts 39%, Fewer early deaths 36%):** the Mafia member's step, and at most 38–40% with the house rules whatever four cards join the core (the best, a Bodyguard, Vigilante, Mayor and Villager, comes after a 9 at about 58% that the meter calls leaning Village). Without the house rules 10 could reach 43%, but 8 and 9 would then be at about 52% and 61%.
 - **9 (54%; Ghosts 54%, Fewer early deaths 62%):** the size before the Mafia member, which has to be 10 without one killer. Fewer early deaths is higher since its Godfather only looks innocent from 10 (see above).
+- **Beginner 5 (61%), 6 (38%), 9 (56%), 10 (39%), 12 (59%), 13 (35%):** the Mafia members' steps at 6, 10 and 13, and the sizes before them (see above).
 - **13 (55%; Ghosts 56%, Fewer early deaths 57%):** 12 plus a Villager, kept as chosen (12 is 48%).
 - **5 (54%; Fewer early deaths 56%)**, **Ghosts 14 (38%)** and **Fewer early deaths 14 (40%)** are a little outside. 14 has the only Mafia step left after 13, and Ghosts and Fewer early deaths can't add no kills on night 1 there (they already have it); a Roleblocker in place of the second Mafia member would be 42% in Classic.
 
 ### Meter
 
-The meter reads every Classic suggestion as Balanced (+1, −4, +3, +2, +4, −5, −2, 0, +2, −3, −1 at 5–15). In the presets it reads two as leaning, as the simulations also say, and these are left as they are; 10–14 are Balanced everywhere:
+The meter reads every Classic suggestion as Balanced (+1, −4, +3, +2, +4, −5, −2, 0, +2, −3, −1 at 5–15). In the presets it reads three as leaning, as the simulations also say, and these are left as they are; 10–12 and 14 are Balanced everywhere:
 
 - **Ghosts at 6 leans Mafia (−6; the Village wins 33%).** It's the Serial Killer's step, as in Classic (−4, 35%), with hidden roles costing two more points. Putting a Bodyguard or the Jester at 6 and the Serial Killer at 7 (both kept monotonic) reads −1 to +1 at 6, but the Village wins 60–62% there and 37–39% at 7, which then reads −4 to −6.
 - **Fewer early deaths at 9 leans Village (+8; 62%).** See the preset above: no order that keeps the Detective in by 10 brings it down. Its 7 and 8 read +5.
+- **Beginner at 13 leans Mafia (−7; 35%):** the step that adds its third Mafia member (four with the Godfather; see above).
 
 Earlier meter changes for the group's setup:
 

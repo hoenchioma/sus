@@ -13,6 +13,7 @@ import {
   presetSetup,
   PRESETS,
   resolveMafiaRules,
+  ROLES,
   RULE_DEFS,
   rulesForNewCount,
   score,
@@ -218,6 +219,23 @@ describe('presets', () => {
     }
     // The Hidden roles preset, past 8 where Classic turns it on.
     expect(effectiveRules(presetSetup('hidden', 12).rules, suggestedRoles(12, 'hidden'), 'hidden').loverDayDeath).toBe(false);
+  });
+
+  it('Beginner deals its own order without the trickier roles, every role in by 11', () => {
+    const complex = (Object.keys(ROLES) as RoleId[]).filter((r) => ROLES[r].complex);
+    expect(complex.sort()).toEqual(['jester', 'roleblocker', 'serialKiller', 'vigilante']);
+    for (let n = 5; n <= 20; n++) {
+      const { counts, rules } = presetSetup('beginner', n);
+      for (const role of complex) expect(counts[role] ?? 0, `${role} at ${n}`).toBe(0);
+      expect(rules.noKillNight1).toBe(n >= 10);
+      expect(rules.votesNeeded).toBe(n >= 8 ? 'half' : 'majority');
+    }
+    expect(suggestedRoles(5, 'beginner')).toEqual({ godfather: 1, detective: 1, doctor: 1, mayor: 1, villager: 1 });
+    expect(suggestedRoles(6, 'beginner')).toEqual({ ...suggestedRoles(5, 'beginner'), mafia: 1 });
+    expect(suggestedRoles(11, 'beginner')).toEqual({ godfather: 1, mafia: 2, detective: 1, doctor: 1, bodyguard: 1, lover: 1, mayor: 1, villager: 3 });
+    expect(suggestedRoles(15, 'beginner')).toEqual({ godfather: 1, mafia: 3, detective: 1, doctor: 1, bodyguard: 1, lover: 1, mayor: 1, villager: 6 });
+    // Unlike Classic, which deals the Vigilante from 5, the Serial Killer from 6 and the Jester from 8.
+    expect(suggestedRoles(8)).toMatchObject({ vigilante: 1, serialKiller: 1, jester: 1 });
   });
 
   it('treats an unknown preset (from a newer version, say) as Classic', () => {
