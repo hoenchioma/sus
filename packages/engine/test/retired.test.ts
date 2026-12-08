@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { apply, isRetiredRoom, join, quest, RELOAD_TV, reopenRetiredRoom, viewFor, type Env, type Member } from '../src';
+import { apply, isRetiredRoom, join, quest, RELOAD_TV, reloadToken, reopenRetiredRoom, viewFor, type Env, type Member } from '../src';
 
 let ids = 0;
 const env = (now = 1000): Env => ({ now, random: () => 0.42, id: () => `new${++ids}` });
@@ -75,8 +75,9 @@ describe('rooms of a retired game (the murder mystery)', () => {
     // Nothing of the story is left on the room.
     for (const key of ['casting', 'deliveries', 'accusations', 'reports', 'dropped', 'act', 'revealStep']) expect(room).not.toHaveProperty(key);
     expect(room.cue).toBeNull();
-    // Every seat carried over, and the TV, is told to reload once.
-    expect(reload).toEqual(['host', 'ana', 'ben', 'cy', 'fay', 'gus', RELOAD_TV]);
+    // Every seat carried over, every seat left behind (by its token: its old screen may still be open), and a few TVs
+    // are told to reload once.
+    expect(reload).toEqual(['host', 'ana', 'ben', 'cy', 'fay', 'gus', reloadToken('t-dee'), reloadToken('t-eve'), RELOAD_TV, RELOAD_TV, RELOAD_TV]);
   });
 
   it('plays on as Mafia: views, bans and a new game work', () => {
@@ -94,7 +95,16 @@ describe('rooms of a retired game (the murder mystery)', () => {
     const { room, reload } = reopenRetiredRoom(stored)!;
     expect(room.test).toBe(true);
     expect(room.hostId).toBe('host');
-    expect(reload).not.toContain(RELOAD_TV);
+    // A TV that wasn't saved as connected may still be showing the old screen.
+    expect(reload.filter((s) => s === RELOAD_TV)).toHaveLength(3);
+  });
+
+  it("doesn't ask a dummy's screen to reload", () => {
+    const stored = storedMystery();
+    (stored.members as Member[]).find((m) => m.id === 'ana')!.bot = true;
+    const { reload } = reopenRetiredRoom(stored)!;
+    expect(reload).not.toContain('ana');
+    expect(reload).toContain('ben');
   });
 
   it('survives a damaged record', () => {
@@ -102,6 +112,6 @@ describe('rooms of a retired game (the murder mystery)', () => {
     expect(room.phase).toBe('lobby');
     expect(room.members).toEqual([]);
     expect(room.hostId).toBeNull();
-    expect(reload).toEqual([]);
+    expect(reload).toEqual([RELOAD_TV, RELOAD_TV, RELOAD_TV]);
   });
 });

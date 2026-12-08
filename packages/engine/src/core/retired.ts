@@ -6,15 +6,19 @@ import { roomWithPeople, type Room, type RoomPeople } from '../mafia/online';
 /** The murder mystery was removed in December 2026; its rooms were saved with `kind: 'mystery'`. */
 const RETIRED_GAMES: readonly string[] = ['mystery'];
 
-/** The TV's entry in `ReopenedRoom.reload`. */
+/** The TV's entry in `ReopenedRoom.reload`: listed a few times, since a room can have more than one TV open. */
 export const RELOAD_TV = 'tv';
+const TV_RELOADS = 3;
+/** A seat that wasn't carried over (left or kicked while away) is listed by its token: its old screen may still be open. */
+export const reloadToken = (token: string) => `token:${token}`;
 
 export interface ReopenedRoom {
   room: Room;
   /**
-   * The screens that may still be showing the retired game: the seats carried over (by member ID), and the TV
-   * (`RELOAD_TV`) if one was connected. A copy of the app from before the game was removed can't show a Mafia room on
-   * that game's screen, so each of these is asked to reload once (see the server).
+   * The screens that may still be showing the retired game: the seats carried over (by member ID, dummies left out),
+   * the seats left behind (by token), and TVs (`RELOAD_TV`, a few times, whether or not one was saved as connected). A
+   * copy of the app from before the game was removed can't show a Mafia room on that game's screen, so each of these
+   * is asked to reload once (see the server); a screen already on the new app just reloads into the lobby.
    */
   reload: string[];
 }
@@ -42,5 +46,11 @@ export function reopenRetiredRoom(stored: object): ReopenedRoom | null {
     banned: Array.isArray(people.banned) ? people.banned : undefined,
     ...(people.test === true ? { test: true } : {}),
   });
-  return { room, reload: [...room.members.map((m) => m.id), ...(room.tvConnected ? [RELOAD_TV] : [])] };
+  const kept = new Set(room.members.map((m) => m.id));
+  const before = Array.isArray(people.members) ? people.members : [];
+  const leftBehind = before.filter((m) => m && !kept.has(m.id) && typeof m.token === 'string').map((m) => reloadToken(m.token));
+  return {
+    room,
+    reload: [...room.members.filter((m) => !m.bot).map((m) => m.id), ...leftBehind, ...Array<string>(TV_RELOADS).fill(RELOAD_TV)],
+  };
 }

@@ -26,6 +26,7 @@ import {
   words,
   grid,
   RELOAD_TV,
+  reloadToken,
   reopenRetiredRoom,
   type BotGame,
   type Command,
@@ -249,7 +250,13 @@ export class RoomObject extends DurableObject<Env> {
   private reloadOnce(screen: string | null): boolean {
     const room = this.room as (AnyRoom & RetiredScreens) | null;
     if (!room?.reloadScreens || !screen || !room.reloadScreens.includes(screen)) return false;
-    room.reloadScreens = room.reloadScreens.filter((s) => s !== screen);
+    // Once the room has moved on to a game, an old screen has had its chance: nobody is bounced mid-game.
+    if (room.phase !== 'lobby') {
+      delete room.reloadScreens;
+      return false;
+    }
+    const i = room.reloadScreens.indexOf(screen);
+    room.reloadScreens = room.reloadScreens.filter((_, j) => j !== i);
     if (room.reloadScreens.length === 0) delete room.reloadScreens;
     return true;
   }
@@ -628,7 +635,8 @@ export class RoomObject extends DurableObject<Env> {
 
     // A copy of the app from before a game was retired may still have that game's screen open, which can't show this
     // room: like a game switch, it reloads and comes back in as the room's game now.
-    if (this.reloadOnce(member ? member.id : att.tv ? RELOAD_TV : null)) {
+    const oldToken = url.searchParams.get('token');
+    if (this.reloadOnce(member ? member.id : att.tv ? RELOAD_TV : oldToken ? reloadToken(oldToken) : null)) {
       server.send(JSON.stringify({ type: 'gameChanged' }));
       server.close(4006, 'game changed');
       await this.save();
