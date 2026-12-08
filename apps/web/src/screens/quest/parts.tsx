@@ -208,6 +208,7 @@ export function QuestSettingsPanel({
   text,
   onChange,
   extra,
+  served,
 }: {
   players: number;
   rules: quest.QuestRuleChoices;
@@ -216,10 +217,13 @@ export function QuestSettingsPanel({
   text: QuestText;
   onChange: (patch: { rules?: quest.QuestRuleChoices; preset?: quest.QuestPresetId; skin?: QuestSkinId }) => void;
   extra?: React.ReactNode;
+  /** A room's lean and table as its server works them out, when it sends them: they win over this phone's own. */
+  served?: { balance?: quest.QuestBalance | null; table?: quest.Table | null };
 }) {
   const n = Math.max(quest.MIN_QUEST_PLAYERS, Math.min(quest.MAX_QUEST_PLAYERS, players));
   const resolved = quest.resolveQuestRules(rules, n);
-  const balance = quest.questBalance(rules, n);
+  const balance = served?.balance ?? quest.questBalance(rules, n);
+  const table = served?.table ?? quest.tableFor(n, rules);
   const { t } = text;
   const powers = ['percival', 'morgana', 'mordred', 'oberon', 'lady'] as const;
   const warningText: Record<string, string> = { experimental: t.experimental, ladySmall: t.ladySmall, oberonStrong: t.oberonStrong };
@@ -241,7 +245,7 @@ export function QuestSettingsPanel({
         <div className="flex items-baseline justify-between">
           <span className="font-black">{text.terms.sides.good} ⇄ {text.terms.sides.evil}</span>
           <span className="text-sm font-bold tabular-nums text-mist">
-            {text.num(quest.tableFor(n).good)} / {text.num(quest.tableFor(n).evil)}
+            {text.num(table.good)} / {text.num(table.evil)}
           </span>
         </div>
         <div className="relative mt-2 h-3 rounded-full bg-gradient-to-r from-mafia via-sun to-village">
@@ -286,7 +290,15 @@ export function QuestSettingsPanel({
                 )}
                 <div className="min-w-0 flex-1">
                   <div className="font-extrabold">{role ? text.terms.roleNames[role] : text.terms.spy}</div>
-                  <div className="text-xs text-mist">{locked ? `🔒 ${text.lang === 'bn' ? t.locked : status.reason}` : role ? text.terms.powers[role] : `${text.terms.spy}: ${t.spyPick}`}</div>
+                  <div className="text-xs text-mist">
+                    {locked
+                      ? `🔒 ${text.lang === 'bn' ? t.locked : status.reason}`
+                      : role
+                        ? text.terms.powers[role]
+                        : rules.lady === quest.SPY_FROM_7 && n < 7
+                          ? t.spyFrom7
+                          : `${text.terms.spy}: ${t.spyPick}`}
+                  </div>
                 </div>
                 <span className={`h-6 w-11 shrink-0 rounded-full p-0.5 transition ${on ? 'bg-sky' : 'bg-night-600'}`}>
                   <span className={`block h-5 w-5 rounded-full bg-ink transition ${on ? 'translate-x-5' : ''}`} />
@@ -352,10 +364,28 @@ export function SeatList({
   );
 }
 
-/** The host can change how many go on each round's team; the table's sizes for this many players are the default. */
-export function TeamSizes({ players, custom, text, onChange }: { players: number; custom: quest.CustomTeams | null; text: QuestText; onChange: (t: quest.CustomTeams | null) => void }) {
-  const standard = quest.tableFor(players).teams;
-  const sizes = quest.teamsFor(players, custom);
+/**
+ * The host can change how many go on each round's team. The default is the table's sizes for this many players and
+ * these characters, so they change as characters are switched on and off; the host's own sizes stay until reset.
+ */
+export function TeamSizes({
+  players,
+  rules,
+  custom,
+  text,
+  onChange,
+  served,
+}: {
+  players: number;
+  rules: quest.QuestRuleChoices;
+  custom: quest.CustomTeams | null;
+  text: QuestText;
+  onChange: (t: quest.CustomTeams | null) => void;
+  /** The standard sizes as the room's server works them out, when it sends them: they win over this phone's own. */
+  served?: number[];
+}) {
+  const standard = served ?? quest.tableFor(players, rules).teams;
+  const sizes = custom && custom.players === players && quest.validTeams(custom) ? custom.sizes : standard;
   const isStandard = sizes.every((s, i) => s === standard[i]);
   const set = (i: number, by: number) => {
     const next = sizes.map((s, j) => (j === i ? Math.min(players, Math.max(1, s + by)) : s));

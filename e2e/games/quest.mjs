@@ -4,7 +4,11 @@ import { holdAndRelease, phone, saveScreens, sleep, tap, visible } from '../lib.
 const NAMES = ['John Doe', 'Jane Alexandra Doe', 'Richard Roe', 'John Q. Public', 'Mary Major-Minor', 'জন ডো', 'Jonathan Doe-Smith', 'Joe Bloggs', 'Jane Smith', 'Max Mustermann'];
 const bengaliToNumber = (s) => Number(s.replace(/[০-৯]/g, (d) => '০১২৩৪৫৬৭৮৯'.indexOf(d)));
 
-export async function playQuest(browser, base, artifacts, { skin, players: count, preset }) {
+/**
+ * `preset`: the preset chip to tap, or none to check that Full is already picked for a new room. `teams`: the team
+ * sizes the host's lobby should show for that preset at this player count.
+ */
+export async function playQuest(browser, base, artifacts, { skin, players: count, preset, teams }) {
   const errors = [];
   const res = await fetch(`${base}/api/rooms`, { method: 'POST', body: JSON.stringify({ game: 'quest', skin }) });
   const { code } = await res.json();
@@ -24,7 +28,15 @@ export async function playQuest(browser, base, artifacts, { skin, players: count
   await tv.goto(`${base}/tv/${code}`);
 
   if (skin === 'avalon') await host.getByRole('button', { name: 'Avalon', exact: true }).click();
-  await host.getByRole('button', { name: preset, exact: true }).click();
+  const chips = host.getByRole('button', { name: /^(Full|Classic|Beginner)$/ });
+  const order = await chips.allInnerTexts();
+  if (order.join() !== 'Full,Classic,Beginner') throw new Error(`preset chips: ${order}`);
+  if (preset) await host.getByRole('button', { name: preset, exact: true }).click();
+  const picked = host.getByRole('button', { name: preset ?? 'Full', exact: true });
+  await host.waitForFunction((el) => el.className.includes('bg-sky'), await picked.elementHandle());
+  // The host's team-size row: the table for these characters at this player count.
+  const sizes = await host.getByText('Team size for each round').locator('xpath=../..').locator('span.tabular-nums').allInnerTexts();
+  if (sizes.join() !== teams.join()) throw new Error(`team sizes ${sizes} in the lobby, expected ${teams}`);
   await host.getByRole('button', { name: /Deal characters/ }).click();
 
   let spiesPicked = 0;
