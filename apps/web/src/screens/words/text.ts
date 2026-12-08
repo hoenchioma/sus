@@ -1,10 +1,7 @@
-import { useMemo } from 'react';
 import { CONNECT_TV_EN, type ConnectTvText } from '../../components/ConnectTv';
 import { gameName } from '../../config/games';
-import { useStored } from '../../lib/storage';
-import { formatNumber, uiText, type Lang } from '../../skins/quest';
 
-/** Interface strings for the word game, in English and Bangla. */
+/** Interface strings for the word game. */
 export interface WordsUi {
   game: string;
   join: string;
@@ -97,7 +94,7 @@ export interface WordsUi {
 }
 
 /** "A, B & C" */
-const listOf = (names: string[], and: string) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} ${and} ${names[names.length - 1]}` : names[0] ?? '');
+const listOf = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} & ${names[names.length - 1]}` : names[0] ?? '');
 
 const en: WordsUi = {
   game: gameName('words', 'en'),
@@ -178,7 +175,7 @@ const en: WordsUi = {
   points: 'Points this round',
   scores: 'Scores',
   finalScores: 'Final scores',
-  winner: (names) => `${listOf(names, '&')} ${names.length > 1 ? 'win' : 'wins'}`,
+  winner: (names) => `${listOf(names)} ${names.length > 1 ? 'win' : 'wins'}`,
   nextRound: 'Next round',
   endGame: 'End game',
   newGame: 'New game with this room',
@@ -205,145 +202,21 @@ const en: WordsUi = {
   },
 };
 
-const bd = (n: number) => formatNumber(n, 'bn');
-const bnQuest = uiText('polashi', 'bn');
-
-const bn: WordsUi = {
-  game: gameName('words', 'bn'),
-  join: bnQuest.join,
-  yourName: bnQuest.yourName,
-  roomMissing: bnQuest.roomMissing,
-  home: bnQuest.home,
-  quotaTitle: bnQuest.quotaTitle,
-  quotaBody: (time) => `আজকের ফ্রি সার্ভারের সীমা শেষ। ${time}-এ ফোনে খেলা আবার চালু হবে।`,
-  quotaBanner: bnQuest.quotaBanner,
-  connectTv: bnQuest.connectTv,
-  gameLabel: bnQuest.gameLabel,
-  playNext: bnQuest.playNext,
-  tvHint: bnQuest.tvHint,
-
-  host: 'হোস্ট',
-  players: 'খেলোয়াড়',
-  waitingForHost: 'হোস্ট শুরু করার অপেক্ষা…',
-  waitingHost: 'হোস্টের অপেক্ষা…',
-  start: 'শুরু',
-  needPlayers: (n) => `কমপক্ষে ${bd(n)} জন খেলোয়াড় দরকার`,
-  wordLanguage: 'শব্দের ভাষা',
-  topics: 'বিষয়',
-  allTopics: 'সব বিষয়',
-  timer: 'আলোচনার সময়',
-  clueRounds: 'সূত্রের পালা',
-  clueRoundsHint: 'ভোটের আগে কতবার ঘুরে সূত্র বলা হবে। ছোট দলে বেশি পালা ভালো।',
-  off: 'বন্ধ',
-  secs: (n) => `${bd(n)} সেকেন্ড`,
-  mins: (n) => `${bd(n)} মিনিট`,
-  howToPlay: 'কীভাবে খেলবেন',
-  rules: [
-    'সবাই একই গোপন শব্দ দেখবেন, শুধু একজন ছদ্মবেশী দেখবেন কেবল বিষয়টা। বিষয়ের সব শব্দ সবার ফোনে একটা ছকে থাকে।',
-    'দেখানো ক্রমে পালা করে প্রত্যেকে জোরে একটা সূত্র-শব্দ বলবেন। শব্দটা যে জানেন তা বোঝান, কিন্তু ফাঁস করবেন না।',
-    'আলোচনার পর গোপনে ছদ্মবেশীকে ভোট দিন। ভোট সমান হলে ছদ্মবেশী পালিয়ে যায়।',
-    'ধরা পড়া ছদ্মবেশী ছক থেকে শব্দটা একবার আন্দাজ করে পালানোর সুযোগ পায়।',
-  ],
-  scoring: ['ছদ্মবেশী পালালে: ছদ্মবেশী +২', 'ধরা পড়েও শব্দ মিলালে: ছদ্মবেশী +১', 'নইলে: বাকি সবাই +১'],
-
-  round: (n) => `রাউন্ড ${bd(n)}`,
-  holdToSee: 'আপনার শব্দ দেখতে চেপে ধরুন',
-  holdGrid: 'নিজের শব্দ দেখতে ছকটা চেপে ধরুন',
-  gotIt: 'বুঝেছি',
-  waitingForOthers: 'সবার জন্য অপেক্ষা…',
-  seen: (n, of) => `${bd(of)} জনের মধ্যে ${bd(n)} জন দেখেছেন`,
-  topic: 'বিষয়',
-  secretWord: 'গোপন শব্দ',
-  wordHint: 'এমন একটা সূত্র-শব্দ বলুন যাতে বোঝা যায় আপনি জানেন, কিন্তু শব্দটা ফাঁস না হয়।',
-  impostorHint: 'আপনিই ছদ্মবেশী, শব্দটা আপনি জানেন না। অন্যদের কথা শুনে মানানসই একটা সূত্র বলুন।',
-  sitOut: 'আপনি রাউন্ডের মাঝে এসেছেন। পরের রাউন্ড থেকে খেলবেন।',
-
-  clues: 'সূত্র',
-  goRound: (times) => (times === 1 ? 'এই ক্রমে পালা করে বলুন' : times === 2 ? 'এই ক্রমে দুবার ঘুরে বলুন' : `এই ক্রমে ${bd(times)} বার ঘুরে বলুন`),
-  cluesDone: (toDiscussion) => `সূত্র শেষ → ${toDiscussion ? 'আলোচনা' : 'ভোট'}`,
-  hostMovesOn: 'একেকজন জোরে একটা করে সূত্র-শব্দ। সবার বলা হলে হোস্ট এগিয়ে নেবেন।',
-  order: 'বলার ক্রম',
-
-  discuss: 'আলোচনা করুন',
-  discussHint: 'কে ভান করছিল? সময় শেষ হলে ভোট শুরু হবে।',
-
-  vote: 'ছদ্মবেশী কে?',
-  voteHint: 'সবাই ভোট না দেওয়া পর্যন্ত ভোট গোপন থাকে। ততক্ষণ ভোট বদলানো যায়।',
-  votesIn: (n, of) => `${bd(of)} জনের মধ্যে ${bd(n)} জন ভোট দিয়েছেন`,
-  voted: 'ভোট নেওয়া হয়েছে',
-
-  caught: 'ছদ্মবেশী ধরা পড়েছে!',
-  guessPrompt: 'আপনি ধরা পড়েছেন। পালাতে ছক থেকে গোপন শব্দটা বেছে নিন।',
-  guessWaiting: 'শব্দটা আন্দাজের একটাই সুযোগ…',
-
-  escaped: 'ছদ্মবেশী পালিয়ে গেছে',
-  guessed: 'ধরা পড়েছে, কিন্তু শব্দ মিলিয়ে ফেলেছে',
-  caughtOut: 'ধরা পড়েছে! বাকি সবাই পয়েন্ট পেলেন',
-  impostorWas: 'ছদ্মবেশী',
-  wordWas: 'শব্দ',
-  theirGuess: 'তার আন্দাজ',
-  votes: 'ভোট',
-  noVotes: 'কোনো ভোট নেই',
-  points: 'এই রাউন্ডের পয়েন্ট',
-  scores: 'স্কোর',
-  finalScores: 'চূড়ান্ত স্কোর',
-  winner: (names) => `${listOf(names, 'ও')} জয়ী`,
-  nextRound: 'পরের রাউন্ড',
-  endGame: 'খেলা শেষ',
-  newGame: 'এই রুমে নতুন খেলা',
-  newGameHint: 'লবিতে ফিরে যাবে; স্কোর আবার শূন্য থেকে।',
-
-  skip: {
-    reveal: 'অপেক্ষা বাদ দিয়ে সূত্র শুরু',
-    clues: 'এখনই সূত্র শেষ',
-    discuss: 'এখনই ভোট শুরু',
-    vote: 'এখনই ভোট বন্ধ',
-    guess: 'আন্দাজ বাদ দিন',
-  },
-  remove: 'বাদ দিন',
-  makeHost: 'হোস্ট করুন',
-  cues: {
-    reveal: 'নিজের শব্দটা দেখে নিন।',
-    clues: 'এবার সূত্র বলার পালা। একেকজন একটা করে শব্দ।',
-    discuss: 'আলোচনা করুন।',
-    vote: 'ভোট দেওয়ার সময়।',
-    guess: 'ছদ্মবেশী ধরা পড়েছে। শেষ সুযোগ।',
-    impostorWins: 'এই রাউন্ডে ছদ্মবেশী জয়ী।',
-    groupWins: 'এই রাউন্ডে বাকিরা জয়ী।',
-    over: 'খেলা শেষ।',
-  },
-};
-
+/**
+ * The word game's interface: always English, on every phone, the TV and in the spoken lines. Only the words (the
+ * secret word, the grid, the impostor's card and the topic names) follow the room's word language.
+ */
 export interface WordsText {
-  lang: Lang;
-  setLang: (l: Lang) => void;
+  /** The interface language, for the room controls every game shares. */
+  lang: 'en';
   t: WordsUi;
   num: (n: number) => string;
   time: (seconds: number) => string;
-  font: string;
 }
 
-function textFor(lang: Lang, setLang: (l: Lang) => void): WordsText {
-  return {
-    lang,
-    setLang,
-    t: lang === 'bn' ? bn : en,
-    num: (n) => formatNumber(n, lang),
-    time: (seconds) => {
-      const str = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-      return lang === 'bn' ? str.replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)]!) : str;
-    },
-    font: lang === 'bn' ? 'font-bangla' : '',
-  };
-}
-
-/** The phone's own interface language, shared with Polashi (`sus.lang`). */
-export function useWordsText(): WordsText {
-  const [lang, setLang] = useStored<Lang>('sus.lang', 'bn');
-  return useMemo(() => textFor(lang, setLang), [lang, setLang]);
-}
-
-/** A fixed language, e.g. the TV following the room's word language. */
-export function wordsTextIn(lang: Lang): WordsText {
-  return textFor(lang, () => {});
-}
+export const WORDS_TEXT: WordsText = {
+  lang: 'en',
+  t: en,
+  num: (n) => String(n),
+  time: (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`,
+};

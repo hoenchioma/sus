@@ -6,26 +6,27 @@ import { inTvApp, unlockAudio, useQuestCues } from '../../lib/audio';
 import { formatClock, useRoom } from '../../lib/room';
 import { useWakeLock } from '../../lib/wakeLock';
 import { FullscreenButton } from '../../components/FullscreenButton';
-import { CardGrid, endingOf, GridArt, KeyLegend, TEAM_STYLE, votesByCard, type GridView } from './parts';
-import { gridTextIn, type GridText } from './text';
+import { BoardWord, CardGrid, endingOf, GridArt, KeyLegend, TEAM_STYLE, votesByCard, type GridView } from './parts';
+import { GRID_TEXT, type GridText } from './text';
 
 type View = GridView;
 
 /**
- * The shared screen, where the game is mostly played. It speaks the room's word language. It is never sent the
- * colour of a hidden card, so it shows only the words, what has been revealed, and (at the end) the whole key.
+ * The shared screen, where the game is mostly played. Like the phones, it is in English and says its lines in English;
+ * only the board's words follow the room's word language. It is never sent the colour of a hidden card, so it shows
+ * only the words, what has been revealed, and (at the end) the whole key.
  */
 export function GridTv({ code }: { code: string }) {
   const { view, status, quotaResetAt, storageFullUntil } = useRoom<View, grid.GridCommand>(code, 'tv');
-  const text = gridTextIn(view?.settings.lang ?? 'bn');
+  const text = GRID_TEXT;
   const [sound, setSound] = useState(() => inTvApp && (void unlockAudio(), true));
   useWakeLock();
   useQuestCues(view?.cue ?? null, { enabled: sound, skin: 'grid', lang: text.lang, lines: text.t.cues });
 
-  if (status === 'missing') return <div className={`grid min-h-dvh place-items-center text-[3vw] font-black ${text.font}`}>{text.t.roomMissing(code)}</div>;
+  if (status === 'missing') return <div className="grid min-h-dvh place-items-center text-[3vw] font-black">{text.t.roomMissing(code)}</div>;
   if (status === 'quota') {
     return (
-      <div className={`grid min-h-dvh place-items-center p-[4vw] text-center text-[2.5vw] font-black ${text.font}`}>
+      <div className="grid min-h-dvh place-items-center p-[4vw] text-center text-[2.5vw] font-black">
         {text.t.quotaBody(formatClock(quotaResetAt ?? Date.now(), text.lang))}
       </div>
     );
@@ -34,7 +35,7 @@ export function GridTv({ code }: { code: string }) {
   const b = view.board;
 
   return (
-    <div className={`flex h-dvh flex-col gap-[1.2vw] overflow-hidden px-[2.5vw] py-[1.6vw] ${text.font}`}>
+    <div className="flex h-dvh flex-col gap-[1.2vw] overflow-hidden px-[2.5vw] py-[1.6vw]">
       <header className="flex items-center justify-between">
         <div className="text-[2vw] font-black">
           {text.t.game} <span className="text-mist">· {view.code}</span>
@@ -140,7 +141,7 @@ function Play({ view, text }: { view: View; text: GridText }) {
               <>
                 <div className="mt-[0.8vw] text-[1.2vw] font-black uppercase tracking-widest text-haze">{t.clue}</div>
                 <div data-clue className="break-words text-[3.4vw] font-black leading-tight">
-                  {b.clue.word} <span className={TEAM_STYLE[b.turn].text}>{text.num(b.clue.count)}</span>
+                  <BoardWord word={b.clue.word} /> <span className={TEAM_STYLE[b.turn].text}>{text.num(b.clue.count)}</span>
                 </div>
                 <div className="text-[1.6vw] font-bold text-mist">{t.guessesLeft(b.guessesLeft ?? 0)}</div>
               </>

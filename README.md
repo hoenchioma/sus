@@ -1,6 +1,6 @@
 # Sus
 
-A helper app for in-person party games: the social deduction games Mafia / Werewolf, Polashi / Avalon and Chameleon, the team word game Word Grid, and the Murder Mystery party.
+A helper app for in-person party games: the social deduction games Mafia / Werewolf, Polashi / Avalon and Chameleon, the team word game Codenames, and the Murder Mystery party.
 
 - **Mode 1 — Host tracker:** one phone; the host runs the game out loud and the app tracks choices, deaths, votes, and lets you step back and forth.
 - **Mode 2 — Everyone on their phone:** the app runs the game, with an optional TV dashboard.
@@ -93,19 +93,19 @@ A hidden-word bluffing game, played on everyone's phone (with an optional TV). F
 | The impostor is caught but picks the right word | Impostor +1 |
 | The impostor is caught and picks the wrong word | Everyone else +1 |
 
-Rounds repeat with a new word and a new impostor, and the scores carry over until the host ends the game. The host picks the topics, how many times round the clues go, the discussion timer and the language of the words (English or Bangla); each phone can show the rest of the screen in either language. Players who arrive during a game are dealt in from the next round (in the middle of one, they watch it); a phone that isn't connected when a round starts sits that round out. A player kicked, banned or leaving sits out the rest of the game, keeping their score, and their vote in the round no longer counts.
+Rounds repeat with a new word and a new impostor, and the scores carry over until the host ends the game. The host picks the topics, how many times round the clues go, the discussion timer and the language of the words (English or Bangla). Only the words follow it (the secret word, the grid, the impostor's card and the topics' names); everything else on the phones and the TV, and the spoken lines, is in English. Players who arrive during a game are dealt in from the next round (in the middle of one, they watch it); a phone that isn't connected when a round starts sits that round out. A player kicked, banned or leaving sits out the rest of the game, keeping their score, and their vote in the round no longer counts.
 
 The topics and their words are in [`packages/engine/src/words/topics.ts`](packages/engine/src/words/topics.ts). Each topic has exactly 12 words, to fill the 3×4 grid. Every word and topic name needs English; Bangla is optional per word, and where a word has none, a game played in Bangla shows the English instead.
 
-### Word Grid
+### Codenames
 
-A team word game for 4+ players, played mainly on the TV (Bangla: শব্দের ছক). 25 words are laid out 5×5. Two teams, Gold (সোনালি) and Purple (বেগুনি), each have a leader. The team that starts (picked at random) has 9 words, the other 8; 7 are bystanders and 1 is the assassin.
+A team word game for 4+ players, played mainly on the TV. 25 words are laid out 5×5. Two teams, Gold and Purple, each have a leader. The team that starts (picked at random) has 9 words, the other 8; 7 are bystanders and 1 is the assassin.
 
 | Role | Team | Power |
 |---|---|---|
-| **Leader** (দলনেতা) | Gold or Purple | Sees which words are whose on their phone (and can hide the colours). On their team's turn, says a one-word clue and a number out loud; typing it shows it on the TV and limits the team to number + 1 guesses. |
+| **Leader** | Gold or Purple | Sees which words are whose on their phone (and can hide the colours). On their team's turn, says a one-word clue and a number out loud; typing it shows it on the TV and limits the team to number + 1 guesses. |
 | **Guesser** | Gold or Purple | Calls out (or votes for) words to reveal. Their own word: keep going. A bystander or the other team's word (which counts for them): the turn ends. |
-| **Assassin** (ঘাতক) | Neither | Not a player: the one word that loses the game at once for the team that reveals it. |
+| **Assassin** | Neither | Not a player: the one word that loses the game at once for the team that reveals it. |
 
 A team wins once all its words are revealed, even on the other team's turn. After at least one guess the team can end its turn; the host can always end it. Untyped clues have no limit.
 
@@ -113,13 +113,13 @@ Two modes, picked by the host in the lobby:
 - **Host picks** (default): the host taps the word the guessing team calls out, with a confirm step, plus End turn. Only the host and the two leaders need a phone; anyone else who joins sees the plain grid.
 - **Everyone votes:** everyone joins a team (on their own, or the host shuffles). Guessers tap words to vote; votes show live on teammates' phones and as markers on the TV. A word is revealed, or the turn ends, when a strict majority of the team's guessers in the board agree. A guesser whose phone is offline still counts, so the vote waits for them (the host can take them out, or reveal directly); a phone dropping never settles a vote. The host can still reveal a word or end the turn directly.
 
-The host also picks the word language (English or Bangla) and each team's leader (and can swap a leader mid-board, e.g. when a phone dies). Teams change between boards. Only current leaders' phones are ever sent the colours of hidden words; the TV shows the whole key once the board is over.
+The host also picks the word language (English or Bangla: only the board's words follow it; the rest of every screen, and the spoken lines, are in English) and each team's leader (and can swap a leader mid-board, e.g. when a phone dies). Teams change between boards. Only current leaders' phones are ever sent the colours of hidden words; the TV shows the whole key once the board is over.
 
 Who is in a board follows the room rules above, with "board" for "game": a player kicked, banned or leaving mid-board, or arriving mid-board, watches it with no key and can't vote, and (unless banned) plays the next board and is in the next lobby. A leader taken out loses the key, and the host gets a prompt to pick the team's new leader (a leader replaced mid-board has seen the key, so sits out voting until the next board). A guesser taken out stops voting and their votes are dropped. The removal never settles a vote by itself: a choice that now has a majority is settled only when someone votes for it (guessers see "most of the team agrees" with a button to confirm), never by a vote for something else. Between boards, newcomers in vote mode pick a team or the host places them. The word lists are in [`packages/engine/src/grid/wordlists.ts`](packages/engine/src/grid/wordlists.ts): separate English and Bangla lists of short concrete nouns, and words from the last few boards are kept off the next one.
 
 ### Murder Mystery
 
-A murder mystery party for an evening (about 90 minutes), played on everyone's phone with an optional TV. Everyone is a guest at the scene of a murder, and one of them did it. The stories are in English. The game's display name (English "Murder Mystery", Bangla "খুনের রহস্য") is set in the names config, [`apps/web/src/config/games.ts`](apps/web/src/config/games.ts).
+A murder mystery party for an evening (about 90 minutes), played on everyone's phone with an optional TV. Everyone is a guest at the scene of a murder, and one of them did it. The stories are in English. The game's display name ("Murder Mystery") is set in the names config, [`apps/web/src/config/games.ts`](apps/web/src/config/games.ts).
 
 1. **Lobby.** The host picks a story. Each story shows its title, tagline, tone (spooky, comic or both) and player range, and whether it fits the people in the room. The host also picks who narrates and a suggested act length.
 2. **Casting.** Players are dealt the story's characters at random; the host can re-roll, or tap two players to swap their parts. A story has *core* characters (always played: the killer and everyone the solution needs) and optional ones that fill seats up to its maximum. Anyone beyond the maximum plays the story's **detective**: no secrets and no goals, they just solve it. Someone who arrives while the story is being played (up to the accusation) joins as a detective too; after that, they watch and are in the next story.
@@ -162,9 +162,9 @@ A murder mystery party for an evening (about 90 minutes), played on everyone's p
 
 A hidden page, **`/test`** (not linked anywhere), makes a **test room** on the same server as everyone else: pick a game and you're taken to its room. Only a room made there is a test room, and nothing played in one is recorded in the game stats. Its host menu has a **🧪 Test tools** panel (in English or Bangla, like the game):
 
-- **Dummies:** in the lobby, add dummy players (up to 15) or remove them. Dummies always count as here, are never the host, and play on their own: every second or two, one of them makes a random legal move (looking at their role; Mafia night picks and votes; Polashi/Avalon teams, votes and cards; the word game's vote and grid guess, its clues being said out loud; Word Grid clues and team votes; murder-mystery accusations and reports).
+- **Dummies:** in the lobby, add dummy players (up to 15) or remove them. Dummies always count as here, are never the host, and play on their own: every second or two, one of them makes a random legal move (looking at their role; Mafia night picks and votes; Polashi/Avalon teams, votes and cards; the word game's vote and grid guess, its clues being said out loud; Codenames clues and team votes; murder-mystery accusations and reports).
 - **Open phone:** opens a dummy's phone in a new tab (`/play/CODE#as=…`), to play its seat yourself; your own seat on your phone stays yours. While that tab is open the dummy waits for you, and when you close it, it plays on.
-- **Skip timer** ends the current countdown; **Finish this step** has every dummy who owes a move make it now (except one whose phone you have open); **Jump to…** plays on (everyone, you too, making random moves, with the host's Next and timers pressed for you) to a point ahead: e.g. Mafia's next nights and days or the end, a Polashi/Avalon chapter, the last guess or the end, a word-game round or its scores, a murder mystery's acts through to the scores, a Word Grid turn or the end of the board. A room takes one Finish this step or Jump every 1.5 seconds.
+- **Skip timer** ends the current countdown; **Finish this step** has every dummy who owes a move make it now (except one whose phone you have open); **Jump to…** plays on (everyone, you too, making random moves, with the host's Next and timers pressed for you) to a point ahead: e.g. Mafia's next nights and days or the end, a Polashi/Avalon chapter, the last guess or the end, a word-game round or its scores, a murder mystery's acts through to the scores, a Codenames turn or the end of the board. A room takes one Finish this step or Jump every 1.5 seconds.
 
 Each game's dummies are its `bot.ts` (the interface is [`core/bots.ts`](packages/engine/src/core/bots.ts)); the server runs them through [`core/dummies.ts`](packages/engine/src/core/dummies.ts), so a new game only registers its bot in `BOTS` in [`apps/server/src/index.ts`](apps/server/src/index.ts).
 
@@ -177,7 +177,7 @@ npm run build        # typecheck + production build
 npm run dev          # web app on http://localhost:5173 (Mode 1 works on its own)
 npm run dev:server   # Mode 2: builds the web app and serves it + rooms on http://localhost:8787
 npm run typecheck    # tsc across engine, web and server
-npm run e2e          # simulated games (Mafia, Polashi, Avalon, the hidden-word game, Word Grid and a murder mystery) plus host hand-over, rejoin-by-name, room (offline, kick, leave, ban), test mode and stats (unfinished games) checks: starts the local Worker and plays full games with bot phones in Chromium
+npm run e2e          # simulated games (Mafia, Polashi, Avalon, the hidden-word game, Codenames and a murder mystery) plus host hand-over, rejoin-by-name, room (offline, kick, leave, ban), test mode and stats (unfinished games) checks: starts the local Worker and plays full games with bot phones in Chromium
 ```
 
 For Mode 2 with hot reload, run `npm run dev:server` and `npm run dev` side by side; Vite proxies `/api` to the local Worker.
@@ -284,8 +284,8 @@ A debug build can point at `wrangler dev`; from the Android emulator that's `SUS
 
 ## Layout
 
-- `packages/engine` — pure TypeScript game logic: `mafia/` (roles, night resolution, votes, win checks, house rules, balance meter), `quest/` (Polashi/Avalon tables, rounds, knowledge, balance), `words/` (the hidden-word game: topics and word lists in English, with optional Bangla, rounds, votes, scores) `grid/` (Word Grid: word lists, boards, turns, votes) and `mystery/` (the murder mystery: the story format, its checker, the stories and the evening). A game is a setup plus a list of steps; state is always derived by replaying the steps, which is what makes back/forward editing safe. `core/people.ts` holds what every phone game shares about who is in a room: taking a player out of a game, bans, and who carries into the next lobby.
-- `apps/web` — React + Vite + Tailwind PWA (Mafia, Werewolf, Polashi and Avalon skins in `src/skins/`, Polashi/Avalon screens in `src/screens/quest/`, hidden-word game screens in `src/screens/words/`, Word Grid screens in `src/screens/grid/`, murder mystery screens in `src/screens/mystery/`, SVG character art; room controls every game shares, from Leave to the host's kick, ban and offline notice, in `src/components/RoomControls.tsx`). The display names of the games (including "Murder Mystery") live in one file, [`apps/web/src/config/games.ts`](apps/web/src/config/games.ts): edit a name there and every screen picks it up. Routes: `/` (home + Mode 1), `/play/CODE` (player phone), `/tv/CODE` (TV dashboard).
+- `packages/engine` — pure TypeScript game logic: `mafia/` (roles, night resolution, votes, win checks, house rules, balance meter), `quest/` (Polashi/Avalon tables, rounds, knowledge, balance), `words/` (the hidden-word game: topics and word lists in English, with optional Bangla, rounds, votes, scores) `grid/` (Codenames: word lists, boards, turns, votes) and `mystery/` (the murder mystery: the story format, its checker, the stories and the evening). A game is a setup plus a list of steps; state is always derived by replaying the steps, which is what makes back/forward editing safe. `core/people.ts` holds what every phone game shares about who is in a room: taking a player out of a game, bans, and who carries into the next lobby.
+- `apps/web` — React + Vite + Tailwind PWA (Mafia, Werewolf, Polashi and Avalon skins in `src/skins/`, Polashi/Avalon screens in `src/screens/quest/`, hidden-word game screens in `src/screens/words/`, Codenames screens in `src/screens/grid/`, murder mystery screens in `src/screens/mystery/`, SVG character art; room controls every game shares, from Leave to the host's kick, ban and offline notice, in `src/components/RoomControls.tsx`). The display names of the games (including "Murder Mystery") live in one file, [`apps/web/src/config/games.ts`](apps/web/src/config/games.ts): edit a name there and every screen picks it up. The game buttons and pickers name every game in English except Polashi, a Bangla game, which keeps its Bangla name (পলাশী · Avalon). Routes: `/` (home + Mode 1), `/play/CODE` (player phone), `/tv/CODE` (TV dashboard).
 - `apps/androidtv` — the Android TV app: a small Android wrapper around `/tv` that adds the TV's voice and keeps the screen on.
 - `apps/server` — Cloudflare Worker + `RoomObject` Durable Object. The room logic itself lives in `packages/engine/src/mafia/online.ts`, `packages/engine/src/quest/online.ts`, `packages/engine/src/words/online.ts`, `packages/engine/src/grid/online.ts` and `packages/engine/src/mystery/online.ts`; the server only holds sockets, persists the room and sends each client its own view.
 - Narration clips go in `apps/web/public/audio/<skin>/<cue>.mp3` (e.g. `wake-mafia.mp3`, `sleep-doctor.mp3`, `night.mp3`, `dawn.mp3`); until they exist the browser's voice reads the lines.

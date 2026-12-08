@@ -3,7 +3,8 @@
 @import '@fontsource-variable/baloo-da-2';
 
 @theme {
-  --font-sans: 'Nunito Variable', ui-rounded, system-ui, sans-serif;
+  /* Nunito has no Bengali letters: Bangla in English text (পলাশী on the game buttons, a name) falls back to the Bangla font. */
+  --font-sans: 'Nunito Variable', 'Baloo Da 2 Variable', ui-rounded, system-ui, sans-serif;
   --font-bangla: 'Baloo Da 2 Variable', 'Nunito Variable', system-ui, sans-serif;
 
   --color-night-950: #070a1c;

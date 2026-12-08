@@ -7,10 +7,11 @@ import { createRoom, formatClock, QuotaError, roomOptions } from '../lib/room';
 
 const CHOICES: { id: string; label: string; options: { game?: GameFamily; skin?: string } }[] = [
   { id: 'mafia', label: familyLabel('mafia'), options: roomOptions('mafia') },
-  { id: 'polashi', label: gameName('polashi'), options: { game: 'quest', skin: 'polashi' } },
+  // Polashi is a Bangla game, so its button has its Bangla name, as on the home screen.
+  { id: 'polashi', label: gameName('polashi', 'bn'), options: { game: 'quest', skin: 'polashi' } },
   { id: 'avalon', label: gameName('avalon'), options: { game: 'quest', skin: 'avalon' } },
-  { id: 'words', label: familyLabel('words', 'en'), options: roomOptions('words') },
-  { id: 'grid', label: familyLabel('grid', 'en'), options: roomOptions('grid') },
+  { id: 'words', label: familyLabel('words'), options: roomOptions('words') },
+  { id: 'grid', label: familyLabel('grid'), options: roomOptions('grid') },
   { id: 'mystery', label: familyLabel('mystery'), options: roomOptions('mystery') },
 ];
 
