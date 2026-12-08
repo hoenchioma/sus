@@ -5,11 +5,13 @@ import { BannedScreen, HostRoomControls, JoinNameHint, ShareRoomLink } from '../
 import { GamePicker } from '../../components/GamePicker';
 import { useRoom } from '../../lib/room';
 import { familyLabel } from '../../config/games';
+import { useWakeLock } from '../../lib/wakeLock';
 
 type View = ReturnType<typeof clocktower.viewClocktower>;
 const OPTIONS: clocktower.ScriptId[] = ['troubleBrewing', 'badMoonRising', 'sectsAndViolets'];
 
 export function ClocktowerPlay({ code }: { code: string }) {
+  useWakeLock();
   const room = useRoom<View, clocktower.ClocktowerCommand>(code, 'player');
   const view = room.view;
   const [name, setName] = useState('');
@@ -34,7 +36,7 @@ export function ClocktowerPlay({ code }: { code: string }) {
   );
   if (!view?.you) return <Screen><p>Connecting.</p></Screen>;
   const you = view.you;
-  const storyteller = you.isHost;
+  const storyteller = you.isStoryteller;
   const send = room.send;
   const script = clocktower.SCRIPTS[view.script];
   const roleDef = script.roles.find((r) => r.id === you.role);
@@ -57,9 +59,12 @@ export function ClocktowerPlay({ code }: { code: string }) {
         <Button tone="ghost" onClick={() => admin({ kind: 'end', winner: 'good' })}>End: good wins</Button>
         <Button tone="ghost" onClick={() => admin({ kind: 'end', winner: 'evil' })}>End: evil wins</Button>
       </>}
-      {!storyteller || view.phase === 'lobby' || view.phase === 'over' ?
+      {you.isHost && !storyteller && view.phase !== 'lobby' && view.phase !== 'over' &&
+        <Button tone="danger" onClick={() => confirm('The Storyteller is away. Abandon this game and return to the lobby?') &&
+          admin({ kind: 'lobby' })}>Abandon stalled game</Button>}
+      {!you.isHost || view.phase === 'lobby' || view.phase === 'over' ?
         <Button tone="ghost" onClick={() => { send({ type: 'leave' }); location.assign('/'); }}>Leave room</Button> :
-        <p className="text-sm text-mist">The Storyteller stays until the game ends.</p>}
+        <p className="text-sm text-mist">The host stays until the game ends.</p>}
     </Card>}
     {room.error && <p role="alert" className="mb-3 rounded-2xl bg-mafia p-3 font-bold">{room.error}</p>}
     {view.phase === 'lobby' && <Card className="space-y-4">

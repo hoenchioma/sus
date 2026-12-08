@@ -31,9 +31,13 @@ describe('Clocktower with a human Storyteller', () => {
       expect(send(host, { type: 'leave' })).toBe('Hand the Storyteller seat over before leaving');
       room.hostLostAt = env.now - 100_000;
       expect(tickClocktower(room, env)).toBe(true);
-      expect(room.phase).toBe('lobby');
+      expect(room.phase).toBe('night');
       expect(room.hostId).not.toBe(host);
-      expect(viewClocktower(room, room.hostId!).grimoire).toEqual({});
+      expect(viewClocktower(room, room.hostId!).grimoire).toBeNull();
+      expect(viewClocktower(room, host).grimoire).toEqual(room.seats);
+      expect(send(room.hostId!, { type: 'admin', action: { kind: 'dawn' } })).toBe('Only the original Storyteller can rule on this game');
+      expect(send(room.hostId!, { type: 'admin', action: { kind: 'lobby' } })).toBeNull();
+      expect(room.phase).toBe('lobby');
     });
   }
 

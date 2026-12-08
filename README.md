@@ -22,7 +22,7 @@ Who is in the game:
 
 ### Blood on the Clocktower (phones)
 
-Five to fifteen players join alongside a separate host Storyteller (seven or more for Bad Moon Rising and Sects & Violets). The host chooses characters from all three base scripts and deals private roles. The Storyteller's Grimoire tracks characters, alignment, life, night choices, notes, private information, nominations and votes. The Storyteller adjudicates character abilities, poisoning, registration, deaths and victory, then enters the results. The TV shows only the public town square.
+Five to fifteen players join alongside a separate host Storyteller (seven or more for Bad Moon Rising and Sects & Violets). The host chooses characters from all three base scripts and deals private roles. The Storyteller's Grimoire tracks characters, alignment, life, night choices, notes, private information, nominations and votes. The Storyteller adjudicates character abilities, poisoning, registration, deaths and victory, then enters the results. The TV shows only the public town square. If the Storyteller drops offline, a stand-in host cannot read the Grimoire; the game stays in place until the Storyteller returns or the stand-in explicitly abandons it.
 
 #### Trouble Brewing
 
