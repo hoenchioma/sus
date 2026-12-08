@@ -155,12 +155,19 @@ describe('presets', () => {
     expect(resolveMafiaRules({ ghostChat: true, ghostVote: true }, {}).values.ghostVote).toBe(true);
   });
 
-  it('Fewer early deaths: no kill on night 1, a Bodyguard, a Godfather who looks innocent (when there is a Detective)', () => {
+  it('Fewer early deaths: no kill on night 1, a Bodyguard, a Godfather who looks innocent (with a Detective and another Mafia member)', () => {
     for (let n = 5; n <= 20; n++) {
       const { counts, rules } = presetSetup('fewerDeaths', n);
       expect(counts.bodyguard).toBe(1);
-      expect(effectiveRules(rules, counts, 'fewerDeaths')).toMatchObject({ noKillNight1: true, godfatherInnocent: !!counts.detective });
+      expect(effectiveRules(rules, counts, 'fewerDeaths')).toMatchObject({ noKillNight1: true, godfatherInnocent: !!counts.detective && !!counts.mafia });
     }
+    // At 7–9 the Godfather is the only Mafia member: looking innocent, the Detective could never find anyone.
+    const r = resolveMafiaRules(presetSetup('fewerDeaths', 9).rules, suggestedRoles(9, 'fewerDeaths'), 'fewerDeaths');
+    expect(suggestedRoles(9, 'fewerDeaths')).toMatchObject({ godfather: 1, detective: 1 });
+    expect(r.values.godfatherInnocent).toBe(false);
+    expect(r.status.godfatherInnocent).toEqual({ kind: 'locked', reason: 'Needs another Mafia member in play' });
+    expect(resolveMafiaRules({ godfatherInnocent: true }, { godfather: 1, detective: 1, roleblocker: 1, villager: 4 }).values.godfatherInnocent).toBe(true);
+    expect(resolveMafiaRules({ godfatherInnocent: true }, { godfather: 1, mafia: 1, villager: 5 }).status.godfatherInnocent).toEqual({ kind: 'locked', reason: 'Needs a Detective in play' });
   });
 
   it("Fewer early deaths deals Classic's cards with the Bodyguard and the Lover trading places", () => {

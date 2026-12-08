@@ -19,7 +19,7 @@ How the balance meter and suggested setups were tuned, and what's still open. Nu
   |---|---|
   | Villager | +2 |
   | Mafia | −9 |
-  | Godfather | −9 (−11 when looking innocent) |
+  | Godfather | −9 (−11 when looking innocent: only with a Detective and another Mafia member in play) |
   | Roleblocker | −10 |
   | Detective | +7 |
   | Doctor | +3 |
@@ -101,15 +101,17 @@ Each row adds one card to the row above. Win shares are Village / Mafia / Serial
 | 14 | 25 / 48 / 22 | 38 / 40 / 19 | 52 / 30 / 16 |
 | 15 | 28 / 46 / 21 | **42** / 37 / 17 | 58 / 26 / 14 |
 
-**Fewer early deaths** keeps its rules everywhere (no kills on night 1, the Godfather looks innocent once there's a Detective) and deals the **Bodyguard from the start, in the Lover's place**; the Lover joins at 9, where Classic adds the Bodyguard, so from 9 on the cards are Classic's. (Of the cards it could trade with, the Lover keeps 5 nearest the band: in the Villager's place 5 would be 68%, the Doctor's 65%, the Vigilante's 67%.)
+**Fewer early deaths** keeps its rules everywhere (no kills on night 1, the Godfather looks innocent) and deals the **Bodyguard from the start, in the Lover's place**; the Lover joins at 9, where Classic adds the Bodyguard, so from 9 on the cards are Classic's. (Of the cards it could trade with, the Lover keeps 5 nearest the band: in the Villager's place 5 would be 68%, the Doctor's 65%, the Vigilante's 67%.) The house rules come in a count earlier than in Classic, at **7** (49% with them, 50% without, but the meter would read +6 without them).
+
+**The Godfather only looks innocent with another Mafia member in play**, in any setup (locked off otherwise, like it is without a Detective): at 7–9 the Godfather is the only Mafia member, so a Godfather who looked innocent left the Detective nobody to find. In this preset that means from 10. Without it 7–9 gain the Village 4–7 points: 7 and 8 stay near the band, and 9 goes from 58% to 62%. No other order fixes 9: every chain to 12 that keeps the Detective in by 10 (all 62 mixes of 12's cards at 7–11 were run at 10,000 games, with the house rules from 7 or 8) has 9 at 61–64%, and putting the Mafia member at 9 instead gives 26–31% there. Orders that leave the Detective out until 11 do only a little better (9 at 60%).
 
 | Players | Lineup | s = 0.25 | s = 0.35 | s = 0.45 |
 |---|---|---|---|---|
 | 5 | Godfather, Doctor, Bodyguard, Vigilante, Villager | 39 / 61 / – | 56 / 44 / – | 69 / 31 / – |
 | 6 | + Serial Killer | 23 / 32 / 33 | 33 / 28 / 28 | 46 / 23 / 24 |
-| 7 | + Detective | 32 / 30 / 28 | **45** / 24 / 24 | 59 / 18 / 18 |
-| 8 | + Jester | 33 / 32 / 30 | **46** / 26 / 25 | 62 / 20 / 17 |
-| 9 | + Lover (Classic's from here) | 45 / 25 / 27 | 58 / 20 / 20 | 71 / 14 / 14 |
+| 7 | + Detective; house rules | 38 / 22 / 37 | **49** / 18 / 32 | 61 / 14 / 24 |
+| 8 | + Jester | 41 / 22 / 35 | 53 / 17 / 27 | 66 / 13 / 20 |
+| 9 | + Lover (Classic's from here) | 49 / 19 / 29 | 62 / 15 / 22 | 74 / 10 / 16 |
 | 10 | + Mafia | 26 / 48 / 22 | 36 / 42 / 18 | 48 / 35 / 14 |
 | 11 | + Mayor | 32 / 43 / 23 | **44** / 36 / 18 | 57 / 28 / 14 |
 | 12 | + Villager | 36 / 42 / 20 | **50** / 32 / 16 | 65 / 23 / 11 |
@@ -117,19 +119,24 @@ Each row adds one card to the row above. Win shares are Village / Mafia / Serial
 | 14 | + Mafia | 26 / 56 / 15 | 40 / 46 / 12 | 54 / 34 / 10 |
 | 15 | + Villager | 31 / 52 / 15 | **46** / 40 / 12 | 62 / 28 / 9 |
 
+**Hidden roles** deals Classic's cards and rules with nothing revealed on death, so the Lover's partner never dies on a vote (Classic's house rules would turn it on from 8). The Village wins 52 / 32 / 44 / 47 / 53 / 35 / 39 / 45 / 49 / 36 / 40% at 5–15 (s = 0.35).
+
 The Serial Killer wins 14–28% in Classic once it's in (more in Ghosts, where its victims' roles stay hidden), and the Mafia 18–46%.
 
 ### Sizes outside the target, and the closest options
 
 - **6 (35%; Ghosts and Fewer early deaths 33%):** the Serial Killer's step. A second killer at 6 reaches at most 41% (Godfather, Mafia, Detective, Doctor, Vigilante, Mayor), but every 5-card start that leads to it has the Village at 59% or more. Putting the step at 7 instead (Mafia, Doctor, Vigilante, 2 Villagers; then a Jester; the Serial Killer at 7) gives 45 / 55 / 36 at 5–7: the same gap, one size later.
 - **10 (37%; Ghosts 39%, Fewer early deaths 36%):** the Mafia member's step, and at most 38–40% with the house rules whatever four cards join the core (the best, a Bodyguard, Vigilante, Mayor and Villager, comes after a 9 at about 58% that the meter calls leaning Village). Without the house rules 10 could reach 43%, but 8 and 9 would then be at about 52% and 61%.
-- **9 (54%; Ghosts 54%, Fewer early deaths 58%):** the size before the Mafia member, which has to be 10 without one killer.
+- **9 (54%; Ghosts 54%, Fewer early deaths 62%):** the size before the Mafia member, which has to be 10 without one killer. Fewer early deaths is higher since its Godfather only looks innocent from 10 (see above).
 - **13 (55%; Ghosts 56%, Fewer early deaths 57%):** 12 plus a Villager, kept as chosen (12 is 48%).
 - **5 (54%; Fewer early deaths 56%)**, **Ghosts 14 (38%)** and **Fewer early deaths 14 (40%)** are a little outside. 14 has the only Mafia step left after 13, and Ghosts and Fewer early deaths can't add no kills on night 1 there (they already have it); a Roleblocker in place of the second Mafia member would be 42% in Classic.
 
 ### Meter
 
-The meter reads every Classic suggestion as Balanced (+1, −4, +3, +2, +4, −5, −2, 0, +2, −3, −1 at 5–15). In the presets it reads Ghosts at 6 as leaning Mafia (−6) and Fewer early deaths at 9 as leaning Village (+6), as the simulations also say; 10–14 are Balanced everywhere.
+The meter reads every Classic suggestion as Balanced (+1, −4, +3, +2, +4, −5, −2, 0, +2, −3, −1 at 5–15). In the presets it reads two as leaning, as the simulations also say, and these are left as they are; 10–14 are Balanced everywhere:
+
+- **Ghosts at 6 leans Mafia (−6; the Village wins 33%).** It's the Serial Killer's step, as in Classic (−4, 35%), with hidden roles costing two more points. Putting a Bodyguard or the Jester at 6 and the Serial Killer at 7 (both kept monotonic) reads −1 to +1 at 6, but the Village wins 60–62% there and 37–39% at 7, which then reads −4 to −6.
+- **Fewer early deaths at 9 leans Village (+8; 62%).** See the preset above: no order that keeps the Detective in by 10 brings it down. Its 7 and 8 read +5.
 
 Earlier meter changes for the group's setup:
 

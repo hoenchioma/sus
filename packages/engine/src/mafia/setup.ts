@@ -44,7 +44,9 @@ function swapped(order: readonly RoleId[], a: RoleId, b: RoleId): RoleId[] {
  * - Ghosts deals the same cards; hidden roles and ghost votes cost the Village a few points, so no kills on night 1
  *   comes in at 10 rather than 14.
  * - Fewer early deaths (no kill on night 1 and a Godfather who looks innocent, the preset's own rules) deals the
- *   Bodyguard from the start, in the Lover's place: the Lover joins at 9, where Classic adds the Bodyguard.
+ *   Bodyguard from the start, in the Lover's place: the Lover joins at 9, where Classic adds the Bodyguard. The
+ *   Godfather only looks innocent with another Mafia member in play (from 10), so at 7–9 the Detective can find him,
+ *   and 9 leans towards the Village (about 62%): every other order that keeps the Detective in by 10 does as well.
  */
 const PRESET_DEAL: Partial<Record<PresetId, readonly RoleId[]>> = { fewerDeaths: swapped(DEAL, 'lover', 'bodyguard') };
 const NO_KILL_NIGHT_1_FROM: Partial<Record<PresetId, number>> & { classic: number } = { classic: 14, ghosts: 10 };
@@ -55,7 +57,8 @@ const NO_KILL_NIGHT_1_FROM: Partial<Record<PresetId, number>> & { classic: numbe
  * Serial Killer games at 8–9 lean towards the Village (about 52% and 61%, against 46% and 54% with them).
  */
 const GROUP_RULES: RuleChoices = { loverDayDeath: true, skProtectable: false, votesNeeded: 'half', tieBreak: 'random' };
-const GROUP_RULES_FROM = 8;
+/** Fewer early deaths turns them on a count earlier: without them its 7 reads as leaning towards the Village. */
+const GROUP_RULES_FROM: Partial<Record<PresetId, number>> & { classic: number } = { classic: 8, fewerDeaths: 7 };
 
 /** Every rule a suggestion sets, at its default: a player count that doesn't change one puts it back. */
 const SUGGESTION_DEFAULTS: RuleChoices = {
@@ -91,7 +94,7 @@ export function suggestedRules(players: number, preset?: PresetId): RuleChoices 
   const n = clampPlayers(players);
   const nk1From = (preset && NO_KILL_NIGHT_1_FROM[preset]) || NO_KILL_NIGHT_1_FROM.classic;
   const rules: RuleChoices = { ...SUGGESTION_DEFAULTS, noKillNight1: n >= nk1From };
-  if (n >= GROUP_RULES_FROM) Object.assign(rules, GROUP_RULES);
+  if (n >= ((preset && GROUP_RULES_FROM[preset]) || GROUP_RULES_FROM.classic)) Object.assign(rules, GROUP_RULES);
   // With roles hidden on death, the Lover's day death is locked off (it would give the Lover and partner away).
   if (preset && hidesRoles(preset)) rules.loverDayDeath = false;
   // A suggested Jester wins without ending the game: when it ends it, the Jester wins about a third of simulated games.

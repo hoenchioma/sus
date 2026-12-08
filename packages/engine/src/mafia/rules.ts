@@ -109,7 +109,9 @@ export const RULE_DEFS: MafiaRuleDef[] = [
     ],
     default: false,
     appliesIf: (c) => has(c, 'godfather'),
-    lockedUnless: (c) => (has(c, 'detective') ? null : 'Needs a Detective in play'),
+    // A lone Godfather who looks innocent would leave the Detective nobody to find.
+    lockedUnless: (c) =>
+      !has(c, 'detective') ? 'Needs a Detective in play' : !has(c, 'mafia', 'roleblocker') ? 'Needs another Mafia member in play' : null,
     roles: ['godfather'],
   },
   {
@@ -278,7 +280,7 @@ export const PRESETS: Record<'classic' | 'beginner' | 'hidden' | 'ghosts' | 'few
   },
   fewerDeaths: {
     label: 'Fewer early deaths',
-    description: 'No kill on night 1 and an extra Bodyguard, so everyone plays longer; the Godfather looks innocent to make up for it.',
+    description: "No kill on night 1 and the Bodyguard dealt early, in the Lover's place, so everyone plays longer; once the Godfather has a partner, he looks innocent to make up for it.",
     rules: { noKillNight1: true, godfatherInnocent: true },
     hideComplexRoles: false,
   },
