@@ -27,7 +27,7 @@ export function DeceptionPlay({ code }: { code: string }) {
   if (room.status === 'quota') return <Screen><p>Phone games are paused for today.</p><Button onClick={() => location.assign('/')}>Home</Button></Screen>;
   if (room.status === 'needJoin') return (
     <Screen className="justify-center">
-      <h1 className="text-center text-3xl font-black">{familyLabel('deception')} · {code}</h1>
+      <h1 className="text-center text-4xl font-black">{familyLabel('deception')} · {code}</h1>
       <form className="mt-8 flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); if (name.trim()) room.join(name.trim()); }}>
         <input className="min-h-14 rounded-2xl bg-night-700 px-5 text-ink" placeholder="Your name" maxLength={20}
           value={name} onChange={(e) => setName(e.target.value)} />
@@ -165,8 +165,8 @@ export function DeceptionPlay({ code }: { code: string }) {
           {view.phase === 'over' && <Card>
             <h2 className="text-2xl font-black">{view.winner === 'investigators' ? 'Investigators win' :
               view.winner === 'murderer' ? 'Murderer wins' : 'Game ended without a winner'}</h2>
-            <p>Crime: {view.solution?.clue} + {view.solution?.means}</p>
-            <p>{view.players.map((p) => `${p.name}: ${view.roles?.[p.id]}`).join('  ·  ')}</p>
+            {view.solution && <p>Crime: {view.solution.clue} + {view.solution.means}</p>}
+            <p>{view.players.filter((p) => view.roles?.[p.id]).map((p) => `${p.name}: ${view.roles?.[p.id]}`).join(', ')}</p>
             {host && <Button onClick={() => send({ type: 'admin', action: { kind: 'lobby' } })}>Play again</Button>}
           </Card>}
         </>}

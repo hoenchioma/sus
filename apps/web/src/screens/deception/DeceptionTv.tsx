@@ -13,10 +13,10 @@ export function DeceptionTv({ code }: { code: string }) {
   if (view.tutorial !== null && view.phase === 'lobby') return <RuleSlides game={familyLabel('deception')}
     slides={DECEPTION_RULES} index={view.tutorial} host={false} />;
   return <Screen className="max-w-none">
-    <h1 className="text-center text-4xl font-black">{familyLabel('deception')} · {code}</h1>
+    <h1 className="text-center text-5xl font-black">{familyLabel('deception')} · {code}</h1>
     <p className="my-5 text-center text-2xl">{view.phase === 'lobby' ? 'Waiting for players'
       : view.phase === 'crime' ? 'Close your eyes' : view.phase === 'over'
-        ? view.winner === 'abandoned' ? 'Game ended' : `${view.winner === 'investigators' ? 'Investigators' : 'Murderer'} win`
+        ? view.winner === 'abandoned' ? 'Game ended' : view.winner === 'investigators' ? 'Investigators win' : 'Murderer wins'
         : `Round ${view.round}  ·  ${view.phase}`}</p>
     <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">
       {view.tiles.map(({ tile, bullet }) => <div key={tile.id} className="rounded-3xl bg-night-800 p-5">
@@ -28,7 +28,7 @@ export function DeceptionTv({ code }: { code: string }) {
     {view.phase === 'presentation' && <p className="mt-8 text-center text-3xl">
       {view.players.find((p) => p.id === view.nextSpeaker)?.name} presents</p>}
     {view.phase === 'over' && <p className="mt-8 text-center text-2xl">
-      {view.players.map((p) => `${p.name}: ${view.roles?.[p.id]}`).join('  ·  ')}</p>}
+      {view.players.filter((p) => view.roles?.[p.id]).map((p) => `${p.name}: ${view.roles?.[p.id]}`).join(', ')}</p>}
   </Screen>;
 }
 
