@@ -2,6 +2,7 @@
 
 - Keep the **Games** section of `README.md` current: when a game, skin, role or notable house rule is added, renamed or changed, update its table (role names per skin, team, a one-line power) in the same change.
 - Commit messages and PR descriptions must not include session links; the repository is public.
+- Name branches by kind: `feature/<topic>` for new features and balance changes, `fix/<topic>` for bug fixes (tests included), `chore/<topic>` for tooling, CI and docs-only changes. Short, lowercase, hyphenated topics (e.g. `feature/codenames-hardness`, `fix/codenames-kick-e2e-race`).
 - Every pull request gets an independent attack, without waiting to be asked. This covers every PR opened in a session, including small ones. These steps are for the session that opened the PR; the `pr-attacker` agent itself only reads and reports, and never posts, commits or opens PRs.
   1. Right after opening the PR, run the `pr-attacker` agent (`.claude/agents/pr-attacker.md`) on it. Give it only the PR number or commit range, not your own reasoning.
   2. Check each finding against the code yourself. A finding counts as confirmed when you can see or reproduce it; it doesn't have to have been run by the agent.
