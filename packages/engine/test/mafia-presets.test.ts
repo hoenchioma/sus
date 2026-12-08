@@ -49,7 +49,7 @@ describe('suggested setups', () => {
   it('keeps the whole core at 10–14 and adds roles rather than taking any away', () => {
     expect(suggestedRoles(10)).toEqual({ ...CORE, ...TOWN, villager: 1 });
     expect(suggestedRoles(11)).toEqual({ ...CORE, ...TOWN, villager: 2 });
-    expect(suggestedRoles(13)).toEqual({ ...CORE, bodyguard: 1, mayor: 1, jester: 1, villager: 4 });
+    expect(suggestedRoles(13)).toEqual({ ...CORE, ...TOWN, jester: 1, villager: 3 });
     expect(suggestedRoles(14)).toEqual({ ...CORE, roleblocker: 1, ...TOWN, jester: 1, villager: 3 });
     for (let n = 10; n <= 14; n++) {
       for (const preset of [undefined, 'ghosts', 'fewerDeaths'] as const) expect(suggestedRoles(n, preset)).toMatchObject(CORE);

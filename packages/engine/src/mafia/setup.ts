@@ -40,10 +40,10 @@ const SUGGESTED: Record<number, Mix> = {
   // Three killers among ten is hard on the town: every town role it can have, and no kills on night 1.
   10: GROUP(1, TOWN),
   11: GROUP(2, TOWN),
-  // A Jester (the game goes on when they win) from 12 takes a little from the town; at 13 the Vigilante sits out, and
-  // at 14 a Roleblocker joins the Mafia, with no kills on night 1 to make up for most of it.
+  // A Jester (the game goes on when they win) from 12 takes a little from the town; 13 is 12 with one more Villager,
+  // and at 14 a Roleblocker joins the Mafia, with no kills on night 1 to make up for most of it.
   12: GROUP(2, { ...TOWN, jester: 1 }),
-  13: GROUP(4, { bodyguard: 1, mayor: 1, jester: 1 }),
+  13: GROUP(3, { ...TOWN, jester: 1 }),
   14: GROUP(3, { roleblocker: 1, ...TOWN, jester: 1 }),
   15: { godfather: 1, mafia: 3, detective: 1, doctor: 1, bodyguard: 1, lover: 1, vigilante: 1, mayor: 1, villager: 5 },
 };

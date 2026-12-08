@@ -67,7 +67,7 @@ A group played 12 with Godfather, 2 Mafia, Serial Killer, Detective, Doctor, Lov
 | 10 | core + Vigilante, 3 Villagers | 39 / 41 / 19 | core + Bodyguard, Vigilante, Mayor, 1 Villager; no kills on night 1 | 33 / 37 / 27 | **45 / 31 / 22** | 56 / 25 / 18 |
 | 11 | core, 5 Villagers | 41 / 38 / 18 | core + Bodyguard, Vigilante, Mayor, 2 Villagers | 33 / 39 / 24 | **45 / 33 / 20** | 54 / 27 / 16 |
 | 12 | core, 6 Villagers | 48 / 33 / 17 | core + Bodyguard, Vigilante, Mayor, Jester, 2 Villagers | 36 / 38 / 23 | **49 / 31 / 18** | 60 / 24 / 15 |
-| 13 | core without the Lover, 8 Villagers | 52 / 30 / 16 | core + Bodyguard, Mayor, Jester, 4 Villagers | 41 / 36 / 22 | **52 / 29 / 17** | 64 / 21 / 13 |
+| 13 | core without the Lover, 8 Villagers | 52 / 30 / 16 | core + Bodyguard, Vigilante, Mayor, Jester, 3 Villagers (12's lineup + 1 Villager; the owner's pick) | 42 / 35 / 21 | **53 / 28 / 17** | 67 / 21 / 12 |
 | 14 | Godfather, Mafia, Serial Killer, Doctor, 10 Villagers | 52 / 36 / 10 | core + Roleblocker, Bodyguard, Vigilante, Mayor, Jester, 3 Villagers; no kills on night 1 | 30 / 53 / 16 | **43 / 42 / 14** | 57 / 31 / 11 |
 
 "core" is Godfather, Mafia, Serial Killer, Detective, Doctor and Lover; the house rules hold at every count, and a Jester wins without ending the game. The best alternatives (Village wins at s = 0.35, and the spread at 0.25 / 0.45):
@@ -127,12 +127,12 @@ No kills on night 1, a Bodyguard, and the Godfather looking innocent to the Dete
 | 10 | Classic's + Bodyguard | 39 | Classic's (core + Bodyguard, Vigilante, Mayor, 1 Villager) | 28 / 45 / 23 | **38 / 39 / 20** | 52 / 31 / 15 |
 | 11 | Classic's + Bodyguard | 43 | core + Bodyguard, Vigilante, Mayor, Jester, 1 Villager | 32 / 44 / 22 | **44 / 36 / 19** | 57 / 28 / 14 |
 | 12 | Classic's + Bodyguard | 50 | Classic's (core + Bodyguard, Vigilante, Mayor, Jester, 2 Villagers) | 35 / 41 / 22 | **51 / 31 / 16** | 66 / 22 / 11 |
-| 13 | Classic's + Bodyguard | 54 | Classic's (core + Bodyguard, Mayor, Jester, 4 Villagers) | 40 / 39 / 19 | **56 / 28 / 14** | 70 / 19 / 10 |
+| 13 | Classic's + Bodyguard | 54 | Classic's (core + Bodyguard, Vigilante, Mayor, Jester, 3 Villagers) | – | **57 / 28 / 14** (4k games) | – |
 | 14 | Classic's, Bodyguard for the Doctor | 57 | core + Roleblocker, Bodyguard, Vigilante, Mayor, 4 Villagers | 26 / 59 / 14 | **42 / 46 / 11** | 55 / 35 / 9 |
 
 Alternatives at s = 0.35 (0.25 / 0.45): 10, with a plain Godfather 45 (33 / 57; then it is Classic's setup), or a plain Godfather and a Jester for the Mayor 42 (31 / 54). 11, no Jester 46 (33 / 60), Jester in place of the Mayor 44 (31 / 57). 12, the Vigilante → Villager 48 (35 / 61), the Mayor → Villager 50 (38 / 65). 13, no Mayor 55 (40 / 70); a second Mafia member takes it to 33–36, so nothing is in range. 14, a second Mafia member in place of the Roleblocker, without the Mayor 41 (27 / 57) or with it 40 (30 / 56).
 
-10 (38%) and 13 (56%) are the two setups outside the target: at 10 the Godfather's cover is the preset's own counterweight, and at 13 there is no step between the town as it is and a Mafia extra (20 points).
+10 (38%) and 13 (57%) are the two setups outside the target: at 10 the Godfather's cover is the preset's own counterweight, and at 13 there is no step between the town as it is and a Mafia extra (20 points).
 
 ### Meter
 
