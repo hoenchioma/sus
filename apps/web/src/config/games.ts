@@ -23,7 +23,7 @@ export const GAME_NAMES = {
   avalon: { en: 'Avalon' },
   words: { en: 'Chameleon' },
   grid: { en: 'Codenames' },
-  deception: { en: 'Deception' },
+  deception: { en: 'Deception: Murder in Hong Kong' },
 } satisfies Record<string, GameName>;
 
 export type GameNameId = keyof typeof GAME_NAMES;

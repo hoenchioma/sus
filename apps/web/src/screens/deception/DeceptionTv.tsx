@@ -1,14 +1,19 @@
 import { deception } from '@sus/engine';
 import { Screen } from '../../components/ui';
 import { useRoom } from '../../lib/room';
+import { RuleSlides } from '../../components/RuleSlides';
+import { DECEPTION_RULES } from './rules';
+import { familyLabel } from '../../config/games';
 
 type View = ReturnType<typeof deception.viewDeception>;
 
 export function DeceptionTv({ code }: { code: string }) {
   const { view } = useRoom<View, deception.DeceptionCommand>(code, 'tv');
   if (!view) return <Screen><p>Connecting to {code}.</p></Screen>;
+  if (view.tutorial !== null && view.phase === 'lobby') return <RuleSlides game={familyLabel('deception')}
+    slides={DECEPTION_RULES} index={view.tutorial} host={false} />;
   return <Screen className="max-w-none">
-    <h1 className="text-center text-5xl font-black">Deception  ·  {code}</h1>
+    <h1 className="text-center text-4xl font-black">{familyLabel('deception')} · {code}</h1>
     <p className="my-5 text-center text-2xl">{view.phase === 'lobby' ? 'Waiting for players'
       : view.phase === 'crime' ? 'Close your eyes' : view.phase === 'over'
         ? view.winner === 'abandoned' ? 'Game ended' : `${view.winner === 'investigators' ? 'Investigators' : 'Murderer'} win`

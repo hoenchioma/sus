@@ -6,6 +6,8 @@ import { GamePicker } from '../../components/GamePicker';
 import { useRoom } from '../../lib/room';
 import { familyLabel } from '../../config/games';
 import { useWakeLock } from '../../lib/wakeLock';
+import { RuleSlides } from '../../components/RuleSlides';
+import { DECEPTION_RULES } from './rules';
 
 type View = ReturnType<typeof deception.viewDeception>;
 
@@ -25,7 +27,7 @@ export function DeceptionPlay({ code }: { code: string }) {
   if (room.status === 'quota') return <Screen><p>Phone games are paused for today.</p><Button onClick={() => location.assign('/')}>Home</Button></Screen>;
   if (room.status === 'needJoin') return (
     <Screen className="justify-center">
-      <h1 className="text-center text-4xl font-black">Deception  ·  {code}</h1>
+      <h1 className="text-center text-3xl font-black">{familyLabel('deception')} · {code}</h1>
       <form className="mt-8 flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); if (name.trim()) room.join(name.trim()); }}>
         <input className="min-h-14 rounded-2xl bg-night-700 px-5 text-ink" placeholder="Your name" maxLength={20}
           value={name} onChange={(e) => setName(e.target.value)} />
@@ -37,6 +39,9 @@ export function DeceptionPlay({ code }: { code: string }) {
   );
   if (!view?.you) return <Screen><p>Connecting.</p></Screen>;
   const you = view.you;
+  if (view.tutorial !== null && view.phase === 'lobby') return <RuleSlides game={familyLabel('deception')}
+    slides={DECEPTION_RULES} index={view.tutorial} host={you.isHost}
+    onNavigate={(index) => room.send({ type: 'tutorial', index })} />;
   const host = you.isHost;
   const role = you.role;
   const yourHand = view.players.find((p) => p.id === you.id)?.hand;
@@ -68,6 +73,7 @@ export function DeceptionPlay({ code }: { code: string }) {
         <p className="text-mist">4-12 players. The host plays the silent Forensic Scientist.</p>
         <p>{view.players.map((p) => p.name).join('  ·  ')}</p>
         {host && <>
+          <Button tone="ghost" onClick={() => send({ type: 'tutorial', index: 0 })}>Show how to play</Button>
           <label className="flex items-center gap-3"><input type="checkbox" checked={view.settings.accomplice}
             onChange={(e) => send({ type: 'configure', settings: { accomplice: e.target.checked } })} />
             Accomplice (6+ players)</label>

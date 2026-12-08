@@ -14,6 +14,20 @@ function setup(count = 6, witness = true) {
 }
 
 describe('Deception on phones', () => {
+  it('lets only the lobby host advance synchronized how-to slides', () => {
+    let n = 0;
+    const env = { now: 100, random: () => 0.3, id: () => `id-${++n}` };
+    const room = createDeceptionRoom('RULE', env.now);
+    for (let i = 0; i < 4; i++) joinDeception(room, `Person ${i}`, env);
+    const host = room.hostId!, other = room.members.find((m) => m.id !== host)!.id;
+    expect(applyDeception(room, other, { type: 'tutorial', index: 0 }, env)).toBe('Only the host can show the rules before the game');
+    expect(applyDeception(room, host, { type: 'tutorial', index: 3 }, env)).toBeNull();
+    expect(viewDeception(room, 'tv').tutorial).toBe(3);
+    expect(viewDeception(room, other).tutorial).toBe(3);
+    expect(applyDeception(room, host, { type: 'tutorial', index: 6 }, env)).toBe('Pick a rules slide');
+    expect(applyDeception(room, host, { type: 'start' }, env)).toBeNull();
+    expect(viewDeception(room, 'tv').tutorial).toBeNull();
+  });
   it('deals public cards but keeps the roles and answer out of other phones and the TV', () => {
     const { room, send } = setup();
     const killer = Object.keys(room.roles).find((id) => room.roles[id] === 'murderer')!;

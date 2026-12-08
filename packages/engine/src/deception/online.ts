@@ -10,6 +10,7 @@ export interface TileInPlay { tile: SceneTile; bullet: number | null; }
 export interface DeceptionRoom extends RoomPeople {
   kind: 'deception';
   phase: 'lobby' | 'crime' | 'evidence' | 'presentation' | 'reversal' | 'over';
+  tutorial: number | null;
   settings: { accomplice: boolean; witness: boolean; cards: 3 | 4 | 5 };
   roles: Record<Id, Role>;
   hands: Record<Id, Hand>;
@@ -27,6 +28,7 @@ export interface DeceptionRoom extends RoomPeople {
 export type DeceptionCommand =
   | { type: 'leave'; successor?: Id }
   | { type: 'configure'; settings: Partial<DeceptionRoom['settings']> }
+  | { type: 'tutorial'; index: number | null }
   | { type: 'start' }
   | { type: 'crime'; clue: number; means: number }
   | { type: 'bullet'; tile: number; option: number }
@@ -59,7 +61,7 @@ function cue(room: DeceptionRoom, id: string) {
 export function createDeceptionRoom(code: string, now: number): DeceptionRoom {
   return {
     kind: 'deception', code, createdAt: now, members: [], hostId: null, hostLostAt: null, tvConnected: false,
-    phase: 'lobby', settings: { accomplice: false, witness: false, cards: 4 }, roles: {}, hands: {},
+    phase: 'lobby', tutorial: null, settings: { accomplice: false, witness: false, cards: 4 }, roles: {}, hands: {},
     solution: null, round: 0, tiles: [], freshTile: null, deck: [], nextSpeaker: 0, badges: [], winner: null, cue: null,
   };
 }
@@ -103,6 +105,7 @@ export const deceptionOffline = (room: DeceptionRoom) =>
 
 function reset(room: DeceptionRoom) {
   room.phase = 'lobby';
+  room.tutorial = null;
   room.roles = {};
   room.hands = {};
   room.solution = null;
@@ -128,6 +131,12 @@ export function applyDeception(room: DeceptionRoom, id: Id, raw: DeceptionComman
   const host = id === room.hostId;
   const isScientist = id === scientist(room);
   switch (raw.type) {
+    case 'tutorial':
+      if (!host || room.phase !== 'lobby') return 'Only the host can show the rules before the game';
+      if (raw.index !== null && (!Number.isInteger(raw.index) || raw.index < 0 || raw.index > 5))
+        return 'Pick a rules slide';
+      room.tutorial = raw.index;
+      return null;
     case 'configure': {
       if (!host || room.phase !== 'lobby') return 'Only the host can change setup';
       const s = raw.settings;
@@ -166,6 +175,7 @@ export function applyDeception(room: DeceptionRoom, id: Id, raw: DeceptionComman
       room.freshTile = null;
       room.nextSpeaker = 0;
       room.phase = 'crime';
+      room.tutorial = null;
       cue(room, 'closeEyes');
       return null;
     }
@@ -333,7 +343,7 @@ export function viewDeception(room: DeceptionRoom, viewer: Id | 'tv') {
     means: room.hands[culprit]?.means[room.solution.means],
   } : null;
   return {
-    kind: 'deception' as const, code: room.code, phase: room.phase, round: room.round,
+    kind: 'deception' as const, code: room.code, phase: room.phase, tutorial: room.tutorial, round: room.round,
     players: room.members.map((m) => ({ id: m.id, name: m.name, connected: m.connected, absent: m.absent, out: m.out,
       isHost: m.id === room.hostId, hand: room.phase === 'lobby' ? null : room.hands[m.id] ?? null,
       badge: room.badges.includes(m.id) })),
