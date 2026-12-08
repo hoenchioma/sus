@@ -34,18 +34,20 @@ describe('balance', () => {
     expect(score({ mafia: 2, detective: 1, doctor: 1, villager: 4 }, { noKillNight1: true }).score).toBe(-1 + 4);
   });
 
-  it('keeps every suggested setup balanced and valid', () => {
+  it('keeps every suggested setup valid, and balanced apart from the group setup at 10–14 (which leans Mafia)', () => {
     for (let n = 5; n <= 15; n++) {
       const roles = suggestedRoles(n);
       expect(Object.values(roles).reduce((a, b) => a + (b ?? 0), 0)).toBe(n);
       expect(setupProblems(roles)).toEqual([]);
-      expect(bandOf(score(roles, suggestedRules(n)).score)).toBe('balanced');
+      const band = bandOf(score(roles, suggestedRules(n)).score);
+      if (n >= 10 && n <= 14) expect(['leans-mafia', 'strongly-mafia']).toContain(band);
+      else expect(band).toBe('balanced');
     }
   });
 
-  it('scores neutral roles separately as a threat level', () => {
+  it('shows the neutral roles as a threat level too, and scores the Serial Killer against the town', () => {
     const small = balance({ mafia: 1, serialKiller: 1, villager: 4 }, {});
-    expect(small.breakdown.some((b) => b.label === 'serialKiller')).toBe(false);
+    expect(small.breakdown.find((b) => b.label === 'serialKiller')?.points).toBe(-5);
     expect(small.neutralThreat).toBe('very-high');
     expect(balance({ mafia: 2, jester: 1, villager: 7 }, {}).neutralThreat).toBe('medium');
   });

@@ -8,9 +8,18 @@ export interface RuleCtx {
   roles: RoleCounts;
 }
 
+/**
+ * A Mafia rule, with where it's set: `roles` are the roles whose power it changes (it's shown under the first of them
+ * in play, in the Roles tab), and `online` rules only exist with everyone on their phones (hidden in one-phone mode).
+ */
+export interface MafiaRuleDef extends RuleDef<RuleCtx> {
+  roles?: RoleId[];
+  online?: boolean;
+}
+
 const has = (ctx: RuleCtx, ...roles: RoleId[]) => roles.some((r) => (ctx.roles[r] ?? 0) > 0);
 
-export const RULE_DEFS: RuleDef<RuleCtx>[] = [
+export const RULE_DEFS: MafiaRuleDef[] = [
   {
     id: 'deathReveal',
     label: 'Role revealed on death',
@@ -31,6 +40,7 @@ export const RULE_DEFS: RuleDef<RuleCtx>[] = [
     ],
     default: true,
     appliesIf: (c) => has(c, 'doctor', 'bodyguard', 'lover'),
+    roles: ['doctor', 'bodyguard', 'lover'],
   },
   {
     id: 'doctorSelf',
@@ -42,6 +52,7 @@ export const RULE_DEFS: RuleDef<RuleCtx>[] = [
     ],
     default: 'always',
     appliesIf: (c) => has(c, 'doctor'),
+    roles: ['doctor'],
   },
   {
     id: 'loverSelf',
@@ -52,6 +63,7 @@ export const RULE_DEFS: RuleDef<RuleCtx>[] = [
     ],
     default: false,
     appliesIf: (c) => has(c, 'lover'),
+    roles: ['lover'],
   },
   {
     id: 'loverDayDeath',
@@ -63,6 +75,7 @@ export const RULE_DEFS: RuleDef<RuleCtx>[] = [
     ],
     default: false,
     appliesIf: (c) => has(c, 'lover'),
+    roles: ['lover'],
   },
   {
     id: 'noKillNight1',
@@ -82,6 +95,7 @@ export const RULE_DEFS: RuleDef<RuleCtx>[] = [
     ],
     default: true,
     appliesIf: (c) => has(c, 'serialKiller'),
+    roles: ['serialKiller'],
   },
   {
     id: 'godfatherInnocent',
@@ -93,6 +107,7 @@ export const RULE_DEFS: RuleDef<RuleCtx>[] = [
     default: false,
     appliesIf: (c) => has(c, 'godfather'),
     lockedUnless: (c) => (has(c, 'detective') ? null : 'Needs a Detective in play'),
+    roles: ['godfather'],
   },
   {
     id: 'votesNeeded',
@@ -149,6 +164,28 @@ export const RULE_DEFS: RuleDef<RuleCtx>[] = [
       c.rules.deathReveal === 'none' ? null : 'Only when nothing is revealed on death',
   },
   {
+    id: 'ghostChat',
+    label: 'Ghost chat',
+    description: "Dead players chat on their phones. Only the dead see it, and it never shows anyone's role.",
+    options: [
+      { value: false, label: 'Off' },
+      { value: true, label: 'On' },
+    ],
+    default: false,
+    online: true,
+  },
+  {
+    id: 'ghostGuess',
+    label: 'Ghost guesses',
+    description: 'Each night, every dead player guesses who dies and who is in the Mafia. Scored at the end.',
+    options: [
+      { value: false, label: 'Off' },
+      { value: true, label: 'On' },
+    ],
+    default: false,
+    online: true,
+  },
+  {
     id: 'ghostVote',
     label: 'Ghost vote (one use each)',
     options: [
@@ -156,7 +193,7 @@ export const RULE_DEFS: RuleDef<RuleCtx>[] = [
       { value: true, label: 'On' },
     ],
     default: false,
-    lockedUnless: (c) => (c.rules.deadCanTalk === true ? null : 'Needs "Dead players can talk"'),
+    lockedUnless: (c) => (c.rules.deadCanTalk === true || c.rules.ghostChat === true ? null : 'Needs "Dead players can talk" or "Ghost chat"'),
   },
 ];
 
@@ -174,30 +211,73 @@ export interface Rules {
   jesterEnds: boolean;
   deadRoleReminder: 'auto' | 'on' | 'off';
   deadCanTalk: boolean;
+  ghostChat: boolean;
+  ghostGuess: boolean;
   ghostVote: boolean;
 }
 
 export type RuleChoices = Partial<Rules>;
 
-export function resolveMafiaRules(chosen: RuleChoices, roles: RoleCounts): ResolvedRules {
-  return resolveRules(RULE_DEFS, chosen as Record<string, RuleValue>, (values) => ({ rules: values, roles }));
+/**
+ * Resolves the chosen rules for the roles in play. A preset's `forced` rules win over the choices and show as locked
+ * (e.g. the Ghosts preset never reveals roles on death).
+ */
+export function resolveMafiaRules(chosen: RuleChoices, roles: RoleCounts, preset?: PresetId): ResolvedRules {
+  const forced = preset ? presetOf(preset).forced ?? {} : {};
+  const resolved = resolveRules(RULE_DEFS, { ...chosen, ...forced } as Record<string, RuleValue>, (values) => ({ rules: values, roles }));
+  for (const id of Object.keys(forced)) {
+    if (resolved.status[id]?.kind === 'normal') resolved.status[id] = { kind: 'locked', reason: `Set by the ${presetOf(preset!).label} preset` };
+  }
+  return resolved;
 }
 
-export function effectiveRules(chosen: RuleChoices, roles: RoleCounts): Rules {
-  return resolveMafiaRules(chosen, roles).values as unknown as Rules;
+export function effectiveRules(chosen: RuleChoices, roles: RoleCounts, preset?: PresetId): Rules {
+  return resolveMafiaRules(chosen, roles, preset).values as unknown as Rules;
 }
 
 export const callDeadRoles = (rules: Rules) =>
   rules.deadRoleReminder === 'auto' ? rules.deathReveal !== 'full' : rules.deadRoleReminder === 'on';
 
-export const PRESETS = {
-  classic: { label: 'Classic', rules: {} as RuleChoices, hideComplexRoles: false },
-  beginner: { label: 'Beginner', rules: {} as RuleChoices, hideComplexRoles: true },
+export interface Preset {
+  label: string;
+  /** One line for the lobby. */
+  description: string;
+  /** Rules set when the preset is chosen (on top of the defaults); the host can change them after. */
+  rules: RuleChoices;
+  /** Rules held while the preset is on: shown locked, and applied whatever was chosen. */
+  forced?: RuleChoices;
+  hideComplexRoles: boolean;
+  /** Only with everyone on their phones (not offered in one-phone mode). */
+  online?: boolean;
+}
+
+export const PRESETS: Record<'classic' | 'beginner' | 'hidden' | 'ghosts' | 'fewerDeaths', Preset> = {
+  classic: { label: 'Classic', description: 'The suggested mix and the standard rules.', rules: {}, hideComplexRoles: false },
+  beginner: { label: 'Beginner', description: 'Classic rules, with the trickier roles tucked away.', rules: {}, hideComplexRoles: true },
   hidden: {
     label: 'Hidden roles',
-    rules: { deathReveal: 'none', deadCanTalk: true, ghostVote: true } as RuleChoices,
+    description: 'Nothing is revealed on death; the dead can talk and have one ghost vote.',
+    rules: { deathReveal: 'none', deadCanTalk: true, ghostVote: true },
     hideComplexRoles: false,
   },
-} as const;
+  ghosts: {
+    label: 'Ghosts',
+    description: 'Roles stay secret on death, and the dead keep playing: a ghost chat, nightly guesses and one ghost vote.',
+    rules: { ghostChat: true, ghostGuess: true, ghostVote: true },
+    // Calling dead roles at night too keeps the narration from telling who has died.
+    forced: { deathReveal: 'none', deadRoleReminder: 'on' },
+    hideComplexRoles: false,
+    online: true,
+  },
+  fewerDeaths: {
+    label: 'Fewer early deaths',
+    description: 'No kill on night 1 and an extra Bodyguard, so everyone plays longer; the Godfather looks innocent to make up for it.',
+    rules: { noKillNight1: true, godfatherInnocent: true },
+    hideComplexRoles: false,
+  },
+};
 
 export type PresetId = keyof typeof PRESETS;
+
+/** A preset by id; an unknown id (a room saved by a newer version, say) is Classic. */
+export const presetOf = (id: string | undefined): Preset => PRESETS[id as PresetId] ?? PRESETS.classic;

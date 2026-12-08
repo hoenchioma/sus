@@ -41,7 +41,27 @@ The two games play by the same rules; only the names, art and narration differ. 
 | **Serial Killer / Lone Wolf** | Neutral | Kills every night. Wins when they're the last one standing, or left one-on-one with a non-Mafia player. While they live, nobody else can win. |
 | **Jester / Fool** | Neutral | Wins by getting voted out. |
 
-House rules cover what a death reveals, whether protectors must switch targets, self-protection, how many votes are needed and how ties are broken, ghost votes for the dead, and more. Presets: Classic, Beginner and Hidden roles. On phones, nights are either *quick tap* (everyone taps at once, so nobody can tell who has a power) or *narrated* (the TV or host phone calls each role in turn). A narrated night starts with everyone tapping **I'm ready**; once they all have (or the host skips waiting), night falls: the night sound and "Everyone, close your eyes", and every living phone shows **Close your eyes** with a 6-second countdown, then goes black. Only then is the first role called. A player kicked, banned or leaving during a game on phones dies, revealed as the death-reveal rule says, and their picks and votes that day or night no longer count; if a kick or ban would end the game, the host confirms it first.
+**Setup.** The suggested mix changes with the player count. At 10–14 players it is a setup a group played and liked at 12: Godfather, 2 Mafia, Serial Killer, Detective, Doctor, Lover and Villagers (3 at 10, up to 7 at 14), with the Lover's partner dying when the Lover is voted out, an unstoppable Serial Killer, "at least half" the votes to eliminate and a random pick if the runoff is still tied. It leans Mafia in simulated games, more so at 10–11 (see [docs/mafia-balance.md](docs/mafia-balance.md)). In the setup's **Roles** tab, each role in play has its own power settings right under it:
+
+| Role | Settings under it |
+|---|---|
+| **Godfather / Alpha Wolf** | Looks innocent to the Detective (needs a Detective in play). |
+| **Doctor / Healer** | Can protect themselves: always, once per game or never. Protectors must alternate (shown under the first protector in play; it covers the Doctor, Bodyguard and Lover). |
+| **Bodyguard / Guardian** | Protectors must alternate, when there's no Doctor. |
+| **Lover** | Can protect themselves. Partner dies when the Lover is voted out. |
+| **Serial Killer / Lone Wolf** | Protection stops them, or not. |
+
+The **Rules** tab has the presets and the game-wide rules: what a death reveals, no kills on night 1, how many votes are needed and how ties are broken, the Jester, calling dead roles at night, and the dead (talking out loud, the ghost chat, ghost guesses, one ghost vote). Choosing a preset sets its suggested roles for the player count as well as its rules:
+
+| Preset | What it does |
+|---|---|
+| **Classic** | The suggested mix and the standard rules. |
+| **Beginner** | Classic, with the trickier roles tucked away. |
+| **Hidden roles** | Nothing is revealed on death; the dead can talk and have one ghost vote. |
+| **Ghosts** (phones only) | Roles are never revealed on death (locked while the preset is on, and dead roles are still called at night), and the dead keep playing: a **ghost chat** that only dead players see on their phones (names only, never a role; never shown to the living or the TV), two **ghost guesses** each night (who dies tonight, and someone in the Mafia; a dead Mafia member gets the same two, but their Mafia guess isn't scored), and one **ghost vote**. The guesses are scored on the end screen and count towards the Oracle. To keep the balance: an extra Bodyguard and Lover at 8, a Doctor at 9, and no kills on night 1 at 10–14. |
+| **Fewer early deaths** | No kills on night 1 and an extra Bodyguard, so people stay in longer; the Godfather looks innocent to the Detective to make up for it, and at 13–14 one Mafia member is a Roleblocker. |
+
+On phones, nights are either *quick tap* (everyone taps at once, so nobody can tell who has a power) or *narrated* (the TV or host phone calls each role in turn). A narrated night starts with everyone tapping **I'm ready**; once they all have (or the host skips waiting), night falls: the night sound and "Everyone, close your eyes", and every living phone shows **Close your eyes** with a 6-second countdown, then goes black. Only then is the first role called. A player kicked, banned or leaving during a game on phones dies, revealed as the death-reveal rule says, and their picks and votes that day or night no longer count; if a kick or ban would end the game, the host confirms it first.
 
 ### Polashi / Avalon
 
@@ -177,7 +197,7 @@ npm run build        # typecheck + production build
 npm run dev          # web app on http://localhost:5173 (Mode 1 works on its own)
 npm run dev:server   # Mode 2: builds the web app and serves it + rooms on http://localhost:8787
 npm run typecheck    # tsc across engine, web and server
-npm run e2e          # simulated games (Mafia, Polashi, Avalon, the hidden-word game, Word Grid and a murder mystery) plus host hand-over, rejoin-by-name, room (offline, kick, leave, ban) and test mode checks: starts the local Worker and plays full games with bot phones in Chromium
+npm run e2e          # simulated games (Mafia and its Ghosts preset, Polashi, Avalon, the hidden-word game, Word Grid and a murder mystery) plus host hand-over, rejoin-by-name, room (offline, kick, leave, ban) and test mode checks: starts the local Worker and plays full games with bot phones in Chromium
 ```
 
 For Mode 2 with hot reload, run `npm run dev:server` and `npm run dev` side by side; Vite proxies `/api` to the local Worker.

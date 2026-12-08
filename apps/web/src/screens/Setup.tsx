@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import {
   PRESETS,
   ROLE_IDS,
+  presetOf,
+  presetSetup,
   ROLES,
   RULE_DEFS,
   balance,
@@ -14,7 +16,9 @@ import {
   suggestedRules,
   teamOf,
   type Band,
+  type MafiaRuleDef,
   type PresetId,
+  type ResolvedRules,
   type RoleCounts,
   type RoleId,
   type Setup,
@@ -62,12 +66,12 @@ export function SetupScreen({
       draft.deal === 'app'
         ? dealRoles(players, draft.counts)
         : Object.fromEntries(players.map((p, i) => [p.id, draft.assigned[i]!]));
-    onStart({ players, roles, rules: draft.rules }, draft.deal === 'manual');
+    onStart({ players, roles, rules: { ...draft.rules, ...presetOf(draft.preset).forced } }, draft.deal === 'manual');
   };
 
   const next = () => {
     if (step === 0 && total !== draft.names.length) {
-      patch({ counts: suggestedRoles(draft.names.length), rules: { ...draft.rules, ...suggestedRules(draft.names.length) }, assigned: {} });
+      patch({ counts: suggestedRoles(draft.names.length, draft.preset), rules: { ...draft.rules, ...suggestedRules(draft.names.length, draft.preset) }, assigned: {} });
     }
     if (step < STEPS.length - 1) setStep(step + 1);
     else start();
@@ -213,8 +217,10 @@ const BAND_TEXT: Record<Band, { label: (teams: Skin['teams']) => string; color: 
 
 const THREAT_TEXT: Record<ThreatLevel, string> = { none: '', medium: 'Medium', high: 'High', 'very-high': 'Very high' };
 
-export function Roles({ draft, patch }: { draft: Draft; patch: Patch }) {
+/** `online`: everyone on their phones (the lobby); off for one-phone mode, which hides the phone-only rules. */
+export function Roles({ draft, patch, online = false }: { draft: Draft; patch: Patch; online?: boolean }) {
   const skin = SKINS[draft.skin];
+  const resolved = useMemo(() => resolveMafiaRules(draft.rules, draft.counts, draft.preset), [draft.rules, draft.counts, draft.preset]);
   const [showBreakdown, setShowBreakdown] = useState(false);
   const [undo, setUndo] = useState<RoleCounts | null>(null);
   const counts = draft.counts;
@@ -223,7 +229,7 @@ export function Roles({ draft, patch }: { draft: Draft; patch: Patch }) {
   const total = rolesList(counts).length;
   const players = draft.names.length;
   const problems = setupProblems(counts);
-  const hideComplex = PRESETS[draft.preset].hideComplexRoles;
+  const hideComplex = presetOf(draft.preset).hideComplexRoles;
   const visible = ROLE_IDS.filter((r) => !(hideComplex && ROLES[r].complex) || (counts[r] ?? 0) > 0);
   const band = BAND_TEXT[b.band];
   const meterPos = Math.max(4, Math.min(96, 50 + b.score * 4));
@@ -325,17 +331,16 @@ export function Roles({ draft, patch }: { draft: Draft; patch: Patch }) {
         </p>
       ))}
 
-      <button className="self-start text-sm font-bold text-sky" onClick={() => patch({ counts: suggestedRoles(players), rules: { ...draft.rules, ...suggestedRules(players) }, assigned: {} })}>
-        Use suggested mix for {players}
-        {suggestedRules(players).noKillNight1 && ' (turns on "No kills on night 1")'}
-      </button>
+      <SuggestedMix draft={draft} patch={patch} players={players} resolved={resolved} />
 
       <ul className="flex flex-col gap-2">
         {visible.map((role) => {
           const n = counts[role] ?? 0;
           const max = ROLES[role].unique ? 1 : players;
+          const powers = n ? powersOf(role, counts, resolved, online) : [];
           return (
-            <li key={role} className={`flex items-center gap-3 rounded-2xl p-2 pr-3 ring-1 transition ${n ? 'bg-night-700/80 ring-white/10' : 'bg-night-800/50 ring-white/[0.03]'}`}>
+            <li key={role} className={`rounded-2xl p-2 pr-3 ring-1 transition ${n ? 'bg-night-700/80 ring-white/10' : 'bg-night-800/50 ring-white/[0.03]'}`}>
+              <div className="flex items-center gap-3">
               <RoleArt role={role} skin={draft.skin} className="h-14 w-14 shrink-0" />
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline gap-2">
@@ -353,6 +358,14 @@ export function Roles({ draft, patch }: { draft: Draft; patch: Patch }) {
                   +
                 </button>
               </div>
+              </div>
+              {powers.length > 0 && (
+                <div className="ml-[4.25rem] mt-2 flex flex-col gap-2.5 border-t border-white/5 pb-1 pt-2.5" aria-label={`${roleName(role)} powers`}>
+                  {powers.map((def) => (
+                    <RuleRow key={def.id} def={def} resolved={resolved} draft={draft} patch={patch} compact />
+                  ))}
+                </div>
+              )}
             </li>
           );
         })}
@@ -361,48 +374,105 @@ export function Roles({ draft, patch }: { draft: Draft; patch: Patch }) {
   );
 }
 
-export function RulesStep({ draft, patch }: { draft: Draft; patch: Patch }) {
-  const resolved = useMemo(() => resolveMafiaRules(draft.rules, draft.counts), [draft.rules, draft.counts]);
+/** The rules that change one role's power, shown under the first of its roles in play (in the Roles tab). */
+function powersOf(role: RoleId, counts: RoleCounts, resolved: ResolvedRules, online: boolean): MafiaRuleDef[] {
+  return RULE_DEFS.filter(
+    (def) =>
+      def.roles?.find((r) => (counts[r] ?? 0) > 0) === role &&
+      resolved.status[def.id]?.kind !== 'hidden' &&
+      (online || !def.online),
+  );
+}
+
+/** "Use suggested mix", saying which house rules it also changes. */
+function SuggestedMix({ draft, patch, players, resolved }: { draft: Draft; patch: Patch; players: number; resolved: ResolvedRules }) {
+  const rules = suggestedRules(players, draft.preset);
+  const counts = suggestedRoles(players, draft.preset);
+  const after = resolveMafiaRules({ ...draft.rules, ...rules }, counts, draft.preset);
+  const changes = RULE_DEFS.filter((d) => d.id in rules && after.status[d.id]?.kind !== 'hidden' && after.values[d.id] !== resolved.values[d.id]);
+  return (
+    <button className="self-start text-left text-sm font-bold text-sky" onClick={() => patch({ counts, rules: { ...draft.rules, ...rules }, assigned: {} })}>
+      Use suggested mix for {players}
+      {draft.preset !== 'classic' && ` (${presetOf(draft.preset).label})`}
+      {changes.length > 0 && (
+        <span className="block text-xs font-semibold text-mist">
+          Also sets {changes.map((d) => `${d.label}: ${d.options.find((o) => o.value === after.values[d.id])?.label}`).join(' · ')}
+        </span>
+      )}
+    </button>
+  );
+}
+
+/** One rule with its options: a card in the Rules tab, or a smaller line under a role (`compact`). */
+function RuleRow({ def, resolved, draft, patch, compact }: { def: MafiaRuleDef; resolved: ResolvedRules; draft: Draft; patch: Patch; compact?: boolean }) {
+  const status = resolved.status[def.id]!;
+  const locked = status.kind === 'locked';
+  return (
+    <div className={`${compact ? '' : 'rounded-2xl bg-night-700/60 p-4 ring-1 ring-white/5'} ${locked ? 'opacity-55' : ''}`}>
+      <div className={compact ? 'text-sm font-extrabold leading-snug' : 'font-extrabold'}>{def.label}</div>
+      {def.description && <p className="mt-0.5 text-xs text-mist">{def.description}</p>}
+      {locked && <p className="mt-0.5 text-xs font-bold text-sun">🔒 {status.reason}</p>}
+      <div className={`${compact ? 'mt-1.5' : 'mt-3'} flex flex-wrap gap-2`}>
+        {def.options.map((o) => (
+          <Chip
+            key={String(o.value)}
+            disabled={locked}
+            active={resolved.values[def.id] === o.value}
+            onClick={() => patch({ rules: { ...draft.rules, [def.id]: o.value } })}
+          >
+            {o.label}
+          </Chip>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The presets and the game-wide house rules. Rules that change one role's power are under that role, in Roles.
+ * `online`: everyone on their phones (the lobby); one-phone mode hides the phone-only preset and rules.
+ */
+export function RulesStep({ draft, patch, online = false }: { draft: Draft; patch: Patch; online?: boolean }) {
+  const resolved = useMemo(() => resolveMafiaRules(draft.rules, draft.counts, draft.preset), [draft.rules, draft.counts, draft.preset]);
+  const players = draft.names.length;
+  const presets = (Object.keys(PRESETS) as PresetId[]).filter((id) => online || !PRESETS[id].online);
+  const choose = (id: PresetId) =>
+    patch({ preset: id, ...(players >= 5 ? presetSetup(id, players) : { rules: { ...PRESETS[id].rules, ...PRESETS[id].forced } }), assigned: {} });
 
   return (
     <div className="flex flex-col gap-4">
       <div>
         <h1 className="text-3xl font-black">House rules</h1>
-        <p className="text-mist">Start from a preset, then tweak.</p>
+        <p className="text-mist">Start from a preset, then tweak. Each role's own settings are under it in Roles.</p>
       </div>
-      <div className="flex flex-wrap gap-2">
-        {(Object.keys(PRESETS) as PresetId[]).map((id) => (
-          <Chip key={id} active={draft.preset === id} onClick={() => patch({ preset: id, rules: { ...PRESETS[id].rules } })}>
-            {PRESETS[id].label}
-          </Chip>
-        ))}
-      </div>
-
-      <ul className="flex flex-col gap-2">
-        {RULE_DEFS.map((def) => {
-          const status = resolved.status[def.id]!;
-          if (status.kind === 'hidden') return null;
-          const locked = status.kind === 'locked';
+      <ul className="flex flex-col gap-2" aria-label="Presets">
+        {presets.map((id) => {
+          const active = draft.preset === id;
           return (
-            <li key={def.id} className={`rounded-2xl bg-night-700/60 p-4 ring-1 ring-white/5 ${locked ? 'opacity-55' : ''}`}>
-              <div className="font-extrabold">{def.label}</div>
-              {def.description && <p className="mt-0.5 text-xs text-mist">{def.description}</p>}
-              {locked && <p className="mt-0.5 text-xs font-bold text-sun">🔒 {status.reason}</p>}
-              <div className="mt-3 flex flex-wrap gap-2">
-                {def.options.map((o) => (
-                  <Chip
-                    key={String(o.value)}
-                    disabled={locked}
-                    active={resolved.values[def.id] === o.value}
-                    onClick={() => patch({ rules: { ...draft.rules, [def.id]: o.value } })}
-                  >
-                    {o.label}
-                  </Chip>
-                ))}
-              </div>
+            <li key={id}>
+              <button
+                type="button"
+                aria-pressed={active}
+                onClick={() => choose(id)}
+                className={`w-full rounded-2xl px-4 py-3 text-left ring-2 transition active:scale-[0.99] ${active ? 'bg-night-600 ring-sky' : 'bg-night-800 ring-transparent'}`}
+              >
+                <div className="font-extrabold">{PRESETS[id].label}</div>
+                <div className="text-xs leading-snug text-mist">{PRESETS[id].description}</div>
+              </button>
             </li>
           );
         })}
+      </ul>
+      {players >= 5 && <p className="-mt-2 text-xs text-haze">Choosing a preset also sets its suggested roles for {players} players.</p>}
+
+      <ul className="flex flex-col gap-2">
+        {RULE_DEFS.map((def) =>
+          def.roles || (def.online && !online) || resolved.status[def.id]!.kind === 'hidden' ? null : (
+            <li key={def.id}>
+              <RuleRow def={def} resolved={resolved} draft={draft} patch={patch} />
+            </li>
+          ),
+        )}
       </ul>
     </div>
   );

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { TestControls } from '../components/TestControls';
 import { BannedScreen, HostRoomControls, JoinNameHint, LeaveButton, OutOfGame, PeopleControls, ShareRoomLink, usePeopleActions, type Moment, type Person, type Stage } from '../components/RoomControls';
 import QRCode from 'qrcode';
-import { effectiveRules, teamOf, type CardView, type Command, type RoleId, type RoomView } from '@sus/engine';
+import { effectiveRules, presetOf, teamOf, type CardView, type Command, type RoleId, type RoomView } from '@sus/engine';
 import { emptyDraft, type Draft } from '../App';
 import { CardBack, RoleArt } from '../art/RoleArt';
 import { Button, Card, Chip, HoldButton, Screen, Sheet, TEAM_TEXT } from '../components/ui';
@@ -24,7 +24,7 @@ import { cardHint, QUICK_NIGHT_HINT, roleGuide, voteHint } from '../lib/guide';
 
 type Send = (cmd: Command) => void;
 
-const rulesIn = (view: RoomView) => effectiveRules(view.settings.rules, view.settings.counts);
+const rulesIn = (view: RoomView) => effectiveRules(view.settings.rules, view.settings.counts, view.settings.preset);
 
 const inPlayOf = (view: RoomView) => new Set((Object.keys(view.settings.counts) as RoleId[]).filter((r) => (view.settings.counts[r] ?? 0) > 0));
 
@@ -346,8 +346,8 @@ function Lobby({ view, send, switchGame }: { view: RoomView; send: Send; switchG
               </button>
             ))}
           </div>
-          {tab === 'roles' && <Roles draft={draft} patch={patch} />}
-          {tab === 'rules' && <RulesStep draft={draft} patch={patch} />}
+          {tab === 'roles' && <Roles draft={draft} patch={patch} online />}
+          {tab === 'rules' && <RulesStep draft={draft} patch={patch} online />}
           {tab === 'game' && <GameSettings view={view} send={send} />}
           <div className="sticky bottom-0 bg-gradient-to-t from-night-900 via-night-900/95 to-transparent pt-4">
             <Button className="h-14 w-full text-lg" disabled={!!startProblem} onClick={() => send({ type: 'start' })}>
@@ -358,6 +358,11 @@ function Lobby({ view, send, switchGame }: { view: RoomView; send: Send; switchG
       ) : (
         <Card className="text-center">
           <p className="font-bold">Waiting for {view.hostName} to start…</p>
+          {view.settings.preset !== 'classic' && (
+            <p className="mt-2 text-sm text-mist">
+              <span className="font-extrabold text-ink">{presetOf(view.settings.preset).label}:</span> {presetOf(view.settings.preset).description}
+            </p>
+          )}
           <div className="mt-3 flex flex-wrap justify-center gap-1.5">
             {Object.entries(view.settings.counts)
               .filter(([, n]) => n)
@@ -483,6 +488,7 @@ const checkText = (result: 'mafia' | 'innocent' | 'blocked', skin: Skin) =>
 function cardTitle(card: CardView, skin: Skin) {
   if (card.kind === 'predictDeath') return 'Who do you think dies tonight?';
   if (card.kind === 'predictRole') return `Who do you think is the ${skin.roles[card.role!].name}?`;
+  if (card.kind === 'predictMafia') return `Who do you think is with the ${skin.teams.mafia}?`;
   const titles: Record<string, string> = {
     mafia: 'Who should be eliminated?',
     roleblocker: 'Whose ability do you block tonight?',
@@ -558,7 +564,13 @@ function Night({ view, skin, send, clockOffset }: { view: RoomView; skin: Skin; 
   const you = view.you!;
   const night = view.night!;
 
-  if (!you.alive) return <Ghost skin={skin} text="You're out. Keep your eyes closed at night." />;
+  if (!you.alive) {
+    return view.ghost ? (
+      <GhostScreen view={view} skin={skin} send={send} night />
+    ) : (
+      <Ghost skin={skin} text="You're out. Keep your eyes closed at night." />
+    );
+  }
 
   if (night.style === 'quick') {
     const next = night.cards.find((c) => c.target === undefined);
@@ -834,7 +846,96 @@ function Day({ view, skin, send, clockOffset }: { view: RoomView; skin: Skin; se
           Night falls 🌙 {left !== null && <span className="opacity-60">({left})</span>}
         </Button>
       )}
+
+      {view.ghost?.chat && <GhostChat chat={view.ghost.chat} send={send} />}
     </div>
+  );
+}
+
+/**
+ * A dead player's night with the ghost rules on: tonight's guesses and the ghost chat. The living have their eyes
+ * closed, so the ghost is asked to keep theirs on the phone.
+ */
+function GhostScreen({ view, skin, send, night }: { view: RoomView; skin: Skin; send: Send; night?: boolean }) {
+  const ghost = view.ghost!;
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center gap-3 rounded-card bg-night-800/70 px-4 py-3">
+        <RoleArt role="villager" skin={skin.id} dead className="h-14 w-14 shrink-0" />
+        <div>
+          <div className="text-lg font-black">You're a ghost 👻</div>
+          <p className="text-sm text-mist">{night ? 'Keep your eyes on your phone, not on the table.' : 'Only the dead see this.'}</p>
+        </div>
+      </div>
+      {ghost.cards.map((card) => (
+        <GhostGuess key={card.index} card={card} skin={skin} send={send} />
+      ))}
+      {ghost.chat && <GhostChat chat={ghost.chat} send={send} />}
+    </div>
+  );
+}
+
+/** One of a ghost's guesses for the night, scored at the end. Locked once made. */
+function GhostGuess({ card, skin, send }: { card: CardView; skin: Skin; send: Send }) {
+  const chosen = card.options.find((o) => o.id === card.target);
+  return (
+    <Card className="!p-4">
+      <div className="font-black leading-tight">{cardTitle(card, skin)}</div>
+      {card.target === undefined ? (
+        <>
+          <p className="mt-0.5 text-xs text-mist">A ghost guess: scored at the end of the game.</p>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            {card.options.map((o) => (
+              <button
+                key={o.id}
+                onClick={() => send({ type: 'pick', card: card.index, target: o.id })}
+                className="min-h-12 rounded-2xl bg-night-800 px-3 text-left text-sm font-extrabold ring-1 ring-white/5 transition active:scale-95"
+              >
+                {o.name}
+              </button>
+            ))}
+          </div>
+        </>
+      ) : (
+        <p className="mt-1 text-sm font-bold text-mist">{chosen ? `You guessed ${chosen.name} 🔒` : 'Skipped'}</p>
+      )}
+    </Card>
+  );
+}
+
+/** The ghost chat: only dead players in the game see it (never the living or the TV), and it shows names, not roles. */
+function GhostChat({ chat, send }: { chat: NonNullable<NonNullable<RoomView['ghost']>['chat']>; send: Send }) {
+  const [text, setText] = useState('');
+  return (
+    <Card className="!p-4">
+      <div className="text-xs font-black uppercase tracking-widest text-neutral">👻 Ghost chat · only the dead see this</div>
+      <div className="mt-2 max-h-48 space-y-1 overflow-y-auto text-sm">
+        {chat.length === 0 && <p className="text-haze">Nothing yet. Say hello to the other ghosts.</p>}
+        {chat.map((c, i) => (
+          <div key={i} className="break-words">
+            <span className={`font-bold ${c.you ? 'text-sky' : 'text-neutral'}`}>{c.from}:</span> {c.text}
+          </div>
+        ))}
+      </div>
+      <form
+        className="mt-2 flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (text.trim()) send({ type: 'ghostChat', text: text.trim() });
+          setText('');
+        }}
+      >
+        <input
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          maxLength={140}
+          placeholder="Message the ghosts"
+          aria-label="Message the ghosts"
+          className="min-h-10 min-w-0 flex-1 rounded-xl bg-night-800 px-3 text-sm outline-none"
+        />
+        <Button className="min-h-10 text-sm">Send</Button>
+      </form>
+    </Card>
   );
 }
 
@@ -859,6 +960,24 @@ function Over({ view, skin, send, switchGame }: { view: RoomView; skin: Skin; se
           <Award icon="🔮" label="Oracle" name={view.stats.oracle} />
           <Award icon="🎭" label="Poker face" name={view.stats.pokerFace} />
           <Award icon="👀" label="Most suspected" name={view.stats.mostSuspected} />
+        </Card>
+      )}
+      {view.stats?.ghosts && view.stats.ghosts.length > 0 && (
+        <Card>
+          <div className="mb-2 text-xs font-black uppercase tracking-widest text-haze">👻 Ghost guesses</div>
+          <ol className="space-y-1">
+            {view.stats.ghosts.map((g, i) => (
+              <li key={g.name} className="flex items-baseline justify-between gap-3 font-bold">
+                <span className="min-w-0 break-words">
+                  {i === 0 && g.right > 0 ? '🏆 ' : ''}
+                  {g.name}
+                </span>
+                <span className="shrink-0 tabular-nums text-mist">
+                  {g.right} / {g.guesses} right
+                </span>
+              </li>
+            ))}
+          </ol>
         </Card>
       )}
       <Card>

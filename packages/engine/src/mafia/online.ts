@@ -2,7 +2,7 @@ import { balance, setupProblems } from './balance';
 import { phaseOf, replay, rulesOf, voteInfo, winnerOf } from './game';
 import { detectiveResult, holdersOf, nightPrompts, resolveNight, targetProblem } from './night';
 import { ROLES, teamOf, type PromptKey, type RoleId, type Team } from './roles';
-import { callDeadRoles, type PresetId, type RoleCounts, type RuleChoices } from './rules';
+import { callDeadRoles, presetOf, PRESETS, type PresetId, type RoleCounts, type RuleChoices } from './rules';
 import { dealRoles, suggestedRoles, suggestedRules } from './setup';
 import type { Adjustments, DayStep, NightActions, NightStep, PlayerId, Setup, State, Step, Winner } from './types';
 import { banMember, isBanned, BANNED_MESSAGE, leaveGame, nextGameMembers, offlinePlayers, takeOut, unban, type Ban, type OutReason } from '../core/people';
@@ -50,7 +50,8 @@ export interface Member {
   bot?: boolean;
 }
 
-export type CardKind = 'action' | 'predictDeath' | 'predictRole';
+/** `predictMafia`: a ghost's guess at someone in the Mafia (any of its roles). */
+export type CardKind = 'action' | 'predictDeath' | 'predictRole' | 'predictMafia';
 
 export interface NightCard {
   kind: CardKind;
@@ -58,6 +59,8 @@ export interface NightCard {
   role?: RoleId;
   /** `undefined` = not answered yet, `null` = no action. */
   target?: PlayerId | null;
+  /** A dead player's guess (the "Ghost guesses" rule): answered any time in the night, and the night never waits for it. */
+  ghost?: boolean;
 }
 
 export interface NightProgress {
@@ -110,9 +113,17 @@ export interface Announcement {
 export interface Prediction {
   night: number;
   by: PlayerId;
-  kind: 'predictDeath' | 'predictRole';
+  kind: 'predictDeath' | 'predictRole' | 'predictMafia';
   role?: RoleId;
   target: PlayerId;
+  /** Made by a dead player (the "Ghost guesses" rule). */
+  ghost?: boolean;
+}
+
+/** A message in the ghost chat: only the dead in this game see it. */
+export interface GhostMessage {
+  from: PlayerId;
+  text: string;
 }
 
 /** One vote in a day's vote or runoff, kept for stats. */
@@ -152,6 +163,8 @@ export interface Room {
   predictions: Prediction[];
   /** What each night's Detective check showed, after blocks. Only the Detective sees these. */
   checks?: DetectiveCheck[];
+  /** The "Ghost chat" rule's messages, for this game. Only dead players in the game see them. */
+  ghostChat?: GhostMessage[];
   winner: Winner | null;
   endedByHost: boolean;
   deadline: number | null;
@@ -186,6 +199,7 @@ export type Command =
   | { type: 'pick'; card: number; target: PlayerId | null }
   | { type: 'done' }
   | { type: 'chat'; text: string }
+  | { type: 'ghostChat'; text: string }
   | { type: 'vote'; target: PlayerId | 'skip' }
   | { type: 'revealMayor' }
   | { type: 'admin'; action: AdminAction };
@@ -294,6 +308,8 @@ export function tickHost(room: RoomPeople, now: number): Member | null {
 }
 
 const RESULT_MS = 10_000;
+/** How many ghost chat messages a game keeps (the oldest go first). */
+const GHOST_CHAT_KEEP = 100;
 /** How long a narrated night's "close your eyes" lasts before the first role is called. */
 export const DUSK_MS = 6_000;
 
@@ -464,8 +480,8 @@ function syncCounts(room: Room) {
   if (room.phase !== 'lobby') return;
   const total = Object.values(room.settings.counts).reduce((a, b) => a + (b ?? 0), 0);
   if (total !== room.members.length && room.members.length >= 5) {
-    room.settings.counts = suggestedRoles(room.members.length);
-    room.settings.rules = { ...room.settings.rules, ...suggestedRules(room.members.length) };
+    room.settings.counts = suggestedRoles(room.members.length, room.settings.preset);
+    room.settings.rules = { ...room.settings.rules, ...suggestedRules(room.members.length, room.settings.preset) };
   }
 }
 
@@ -516,6 +532,13 @@ function startNight(room: Room, env: Env) {
     room.night.queue = nightPrompts(setup, state, number, rules)
       .filter((p) => p.alive || call)
       .map((p) => ({ key: p.key, fake: !p.alive || !!p.disabled }));
+  }
+  // Each dead player gets the same two guesses (who dies tonight, and someone in the Mafia), answered whenever they
+  // like: a dead Mafia member's phone looks like anyone else's (their Mafia guesses just aren't scored; see `stats`).
+  if (rulesOf(setup).ghostGuess) {
+    for (const m of room.members) {
+      if (inGame(room, m) && !state.alive[m.id]) room.night.cards[m.id] = [{ kind: 'predictDeath', ghost: true }, { kind: 'predictMafia', ghost: true }];
+    }
   }
   // A quick night starts at once. A narrated one first waits for everyone to say they're ready; night falls after.
   cue(room, room.settings.nightStyle === 'narrated' ? 'nightReady' : 'night');
@@ -617,8 +640,8 @@ function finishNight(room: Room, env: Env) {
   room.pendingAdjust = {};
   for (const [by, cards] of Object.entries(night.cards)) {
     for (const card of cards) {
-      if ((card.kind === 'predictDeath' || card.kind === 'predictRole') && card.target) {
-        room.predictions.push({ night: night.number, by, kind: card.kind, role: card.role, target: card.target });
+      if (card.kind !== 'action' && card.target) {
+        room.predictions.push({ night: night.number, by, kind: card.kind, role: card.role, target: card.target, ...(card.ghost ? { ghost: true } : {}) });
       }
     }
   }
@@ -851,6 +874,9 @@ export function apply(room: Room, playerId: PlayerId, cmd: Command, env: Env): s
       if (!isHost) return 'Only the host can change settings';
       if (room.phase !== 'lobby') return 'The game has started';
       room.settings = { ...room.settings, ...cmd.settings };
+      if (!(room.settings.preset in PRESETS)) room.settings.preset = 'classic';
+      // A preset's forced rules (the Ghosts preset never reveals roles) hold whatever else is sent.
+      room.settings.rules = { ...room.settings.rules, ...presetOf(room.settings.preset).forced };
       room.settings.sleepSeconds = Math.max(3, Math.min(10, room.settings.sleepSeconds));
       room.settings.discussionSeconds = Math.max(30, Math.min(900, room.settings.discussionSeconds));
       return null;
@@ -864,11 +890,13 @@ export function apply(room: Room, playerId: PlayerId, cmd: Command, env: Env): s
       const problems = setupProblems(room.settings.counts);
       if (problems.length) return problems[0]!;
       const players = room.members.map((m) => ({ id: m.id, name: m.name }));
-      room.setup = { players, roles: dealRoles(players, room.settings.counts, env.random), rules: room.settings.rules };
+      const rules = { ...room.settings.rules, ...presetOf(room.settings.preset).forced };
+      room.setup = { players, roles: dealRoles(players, room.settings.counts, env.random), rules };
       room.steps = [];
       room.revealed = [];
       room.predictions = [];
       room.checks = [];
+      room.ghostChat = [];
       room.ballots = [];
       room.killVotes = [];
       room.gameId = env.id();
@@ -898,6 +926,15 @@ export function apply(room: Room, playerId: PlayerId, cmd: Command, env: Env): s
     case 'pick': {
       const night = room.night;
       const card = night?.cards[playerId]?.[cmd.card];
+      if (card?.ghost && room.phase === 'night' && night) {
+        // A ghost's guess: any time in the night, at a living player, once. The night doesn't wait for it, so it
+        // moves nothing on either.
+        if (state!.alive[playerId]) return 'Not now';
+        if (!cmd.target || !state!.alive[cmd.target]) return 'Pick a living player';
+        if (card.target !== undefined) return 'Already chosen';
+        card.target = cmd.target;
+        return null;
+      }
       if (room.phase !== 'night' || !night || !card || night.stage === 'pause' || night.stage === 'sleep' || night.stage === 'dusk') return 'Not now';
       if (!state!.alive[playerId]) return "You're out";
       if (cmd.target && !state!.alive[cmd.target]) return 'Pick a living player';
@@ -928,6 +965,16 @@ export function apply(room: Room, playerId: PlayerId, cmd: Command, env: Env): s
       const entry = night.queue[night.current];
       if (night.stage !== 'awake' || entry?.key !== 'mafia') return 'Not now';
       night.chat.push({ from: playerId, text: cmd.text.slice(0, 140) });
+      return null;
+    }
+
+    case 'ghostChat': {
+      const setup = room.setup;
+      if (!setup || (room.phase !== 'night' && room.phase !== 'day') || !rulesOf(setup).ghostChat) return 'The ghost chat is closed';
+      if (!inGame(room, member) || state!.alive[playerId]) return 'Only the dead can use the ghost chat';
+      const text = String(cmd.text ?? '').trim().slice(0, 140);
+      if (!text) return null;
+      room.ghostChat = [...(room.ghostChat ?? []), { from: playerId, text }].slice(-GHOST_CHAT_KEEP);
       return null;
     }
 
@@ -1005,16 +1052,16 @@ function removeFromGame(room: Room, target: Member, reason: 'kicked' | 'banned' 
     const entry = night.queue[night.current];
     const askedNow = (id: PlayerId) => quick || (night.stage === 'awake' && !!entry && holdersOf(room.setup!, entry.key).includes(id));
     for (const [id, cards] of Object.entries(night.cards)) {
-      if (!askedNow(id)) continue;
       for (const card of cards) {
-        if (card.target !== target.id) continue;
+        // A ghost's guess is open all night, so one aimed at them is always asked again.
+        if (card.target !== target.id || !(askedNow(id) || card.ghost)) continue;
         card.target = undefined;
-        night.done = night.done.filter((d) => d !== id);
+        if (!card.ghost) night.done = night.done.filter((d) => d !== id);
       }
     }
     for (const [voter, choice] of Object.entries(night.mafiaVotes)) if (choice === target.id && askedNow(voter)) delete night.mafiaVotes[voter];
     // Everyone had answered and the night was about to end: it waits for the new answers instead.
-    if (quick && night.stage === 'pause' && Object.values(night.cards).some((cs) => cs.some((c) => c.target === undefined))) {
+    if (quick && night.stage === 'pause' && Object.values(night.cards).some((cs) => cs.some((c) => c.target === undefined && !c.ghost))) {
       night.stage = 'awake';
       room.deadline = null;
     }
@@ -1313,7 +1360,23 @@ export interface RoomView {
   cue: Room['cue'];
   winner: Winner | null;
   endedByHost: boolean;
-  stats: { oracle: string | null; mostSuspected: string | null; pokerFace: string | null } | null;
+  stats: {
+    oracle: string | null;
+    mostSuspected: string | null;
+    pokerFace: string | null;
+    /** The "Ghost guesses" scores: each dead player who guessed, best first. */
+    ghosts?: { name: string; right: number; guesses: number }[];
+  } | null;
+  /**
+   * The dead's own screen in this game (the "Ghost chat" and "Ghost guesses" rules): only a dead player in the game
+   * gets it, never the living, a watcher or the TV. Names only: nothing here says anyone's role.
+   */
+  ghost: {
+    /** Null when the ghost chat is off. */
+    chat: { from: string; text: string; you: boolean }[] | null;
+    /** Tonight's guesses (empty by day, or with guesses off). */
+    cards: CardView[];
+  } | null;
   host: {
     confirmRemove: { name: string; player: PlayerId; winner: Winner; ban?: boolean } | null;
   } | null;
@@ -1445,6 +1508,17 @@ export function viewFor(room: Room, viewer: PlayerId | 'tv'): RoomView {
     };
   }
 
+  let ghost: RoomView['ghost'] = null;
+  if (me && setup && state && rules && !state.alive[me.id] && (room.phase === 'night' || room.phase === 'day') && (rules.ghostChat || rules.ghostGuess)) {
+    const living = room.members.filter((m) => dealt(m) && state.alive[m.id]);
+    ghost = {
+      chat: rules.ghostChat ? (room.ghostChat ?? []).map((c) => ({ from: memberName(room, c.from), text: c.text, you: c.from === me.id })) : null,
+      cards: (room.night?.cards[me.id] ?? [])
+        .map((card, index) => ({ ...card, index, options: living.map((m) => ({ id: m.id, name: m.name })) }))
+        .filter((card) => card.ghost),
+    };
+  }
+
   const host = found && room.hostId === found.id
     ? {
         confirmRemove: room.confirmRemove
@@ -1472,6 +1546,7 @@ export function viewFor(room: Room, viewer: PlayerId | 'tv'): RoomView {
     winner: room.winner,
     endedByHost: room.endedByHost,
     stats: over ? stats(room) : null,
+    ghost,
     host,
     tvConnected: room.tvConnected,
   };
@@ -1507,18 +1582,22 @@ function stats(room: Room): RoomView['stats'] {
   if (!setup) return null;
   const correct = new Map<PlayerId, number>();
   const suspected = new Map<PlayerId, number>();
+  const ghosts = new Map<PlayerId, { right: number; guesses: number }>();
   const final = gameState(room)!;
   for (const p of room.predictions) {
-    const role = setup.roles[p.target]!;
-    let right = false;
-    if (p.kind === 'predictRole') {
-      right = role === p.role;
-      if (p.role && teamOf(p.role) === 'mafia') suspected.set(p.target, (suspected.get(p.target) ?? 0) + 1);
-    } else {
-      const death = final.deaths.find((d) => d.player === p.target);
-      right = !!death && room.steps[death.step]?.kind === 'night' && phaseOf(death.step).number === p.night;
+    // Someone from the Mafia knows who's in it: their guesses at it count for nothing.
+    if (p.kind === 'predictMafia' && teamOf(setup.roles[p.by] ?? 'villager') === 'mafia') continue;
+    const right = predictionRight(room, final, p);
+    if (p.kind === 'predictMafia' || (p.kind === 'predictRole' && p.role && teamOf(p.role) === 'mafia')) {
+      suspected.set(p.target, (suspected.get(p.target) ?? 0) + 1);
     }
     if (right) correct.set(p.by, (correct.get(p.by) ?? 0) + 1);
+    if (p.ghost) {
+      const g = ghosts.get(p.by) ?? { right: 0, guesses: 0 };
+      g.guesses += 1;
+      if (right) g.right += 1;
+      ghosts.set(p.by, g);
+    }
   }
   const best = (m: Map<PlayerId, number>) => {
     const top = [...m].sort((a, b) => b[1] - a[1])[0];
@@ -1526,5 +1605,22 @@ function stats(room: Room): RoomView['stats'] {
   };
   const mafia = room.members.filter((m) => setup.roles[m.id] && teamOf(setup.roles[m.id]!) === 'mafia');
   const poker = mafia.sort((a, b) => (suspected.get(a.id) ?? 0) - (suspected.get(b.id) ?? 0))[0];
-  return { oracle: best(correct), mostSuspected: best(suspected), pokerFace: poker?.name ?? null };
+  return {
+    oracle: best(correct),
+    mostSuspected: best(suspected),
+    pokerFace: poker?.name ?? null,
+    ...(ghosts.size
+      ? { ghosts: [...ghosts].map(([id, g]) => ({ name: memberName(room, id), ...g })).sort((a, b) => b.right - a.right || a.guesses - b.guesses) }
+      : {}),
+  };
+}
+
+/** Whether a guess came true: the player died that very night, has that role, or is in the Mafia. */
+function predictionRight(room: Room, final: State, p: Prediction): boolean {
+  const role = room.setup!.roles[p.target];
+  if (!role) return false;
+  if (p.kind === 'predictRole') return role === p.role;
+  if (p.kind === 'predictMafia') return teamOf(role) === 'mafia';
+  const death = final.deaths.find((d) => d.player === p.target);
+  return !!death && room.steps[death.step]?.kind === 'night' && phaseOf(death.step).number === p.night;
 }
