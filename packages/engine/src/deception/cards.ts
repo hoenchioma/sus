@@ -17,6 +17,8 @@ export const MEANS = [
   'chainsaw', 'frying pan', 'stone', 'pesticide', 'frozen object', 'syringe', 'power drill',
   'wooden plank', 'boiling water', 'metal chain', 'car exhaust', 'sharp fence', 'fallen shelf',
   'animal trap', 'window', 'razor', 'weight', 'nail gun', 'chemical cleaner', 'cable',
+  'loose railing', 'falling sign', 'broken ladder', 'heavy lamp', 'open manhole', 'heater',
+  'loose tile', 'forklift', 'crumbling wall', 'faulty appliance', 'collapsing scaffold', 'hot oil',
 ] as const;
 
 export interface SceneTile { id: string; title: string; options: readonly string[]; }

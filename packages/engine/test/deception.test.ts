@@ -80,5 +80,35 @@ describe('Deception on phones', () => {
     expect(room.winner).toBe('murderer');
     expect(viewDeception(room, 'tv').roles).toEqual(room.roles);
   });
+
+  it('deals five of each card at full capacity and resolves a departing murderer', () => {
+    let n = 0;
+    const env = { now: 100, random: () => 0.35, id: () => `id-${++n}` };
+    const room = createDeceptionRoom('FIVE', env.now);
+    for (let i = 0; i < 12; i++) joinDeception(room, `Person ${i}`, env);
+    const host = room.hostId!;
+    expect(applyDeception(room, host, { type: 'configure', settings: { cards: 5 } }, env)).toBeNull();
+    expect(applyDeception(room, host, { type: 'start' }, env)).toBeNull();
+    expect(Object.values(room.hands)).toHaveLength(11);
+    for (const hand of Object.values(room.hands)) {
+      expect(hand.clues).toHaveLength(5);
+      expect(hand.means).toHaveLength(5);
+    }
+    const killer = Object.keys(room.roles).find((id) => room.roles[id] === 'murderer')!;
+    expect(applyDeception(room, killer, { type: 'leave' }, env)).toBeNull();
+    expect(room.winner).toBe('investigators');
+  });
+
+  it('locks previous evidence markers after a tile replacement', () => {
+    const { room, send, host } = setup(4, false);
+    const killer = Object.keys(room.roles).find((id) => room.roles[id] === 'murderer')!;
+    expect(send(killer, { type: 'crime', clue: 0, means: 0 })).toBeNull();
+    for (let tile = 0; tile < 6; tile++) expect(send(host, { type: 'bullet', tile, option: 0 })).toBeNull();
+    expect(send(host, { type: 'next' })).toBeNull();
+    for (let i = 0; i < 3; i++) expect(send(host, { type: 'next', discard: 2 })).toBeNull();
+    expect(room.round).toBe(2);
+    expect(send(host, { type: 'bullet', tile: 0, option: 1 })).toBe('Only the new scene tile can be marked');
+    expect(send(host, { type: 'bullet', tile: 2, option: 1 })).toBeNull();
+  });
 });
 

@@ -40,6 +40,8 @@ const scientist = (room: DeceptionRoom) => Object.keys(room.roles).find((id) => 
 const witness = (room: DeceptionRoom) => Object.keys(room.roles).find((id) => room.roles[id] === 'witness');
 const accomplice = (room: DeceptionRoom) => Object.keys(room.roles).find((id) => room.roles[id] === 'accomplice');
 const active = (room: DeceptionRoom, id: Id) => !!room.roles[id] && !!player(room, id) && !player(room, id)!.absent;
+const canStillSolve = (room: DeceptionRoom) => room.badges.some((id) =>
+  active(room, id) && !['murderer', 'accomplice'].includes(room.roles[id]!));
 
 function shuffle<T>(items: readonly T[], random: () => number): T[] {
   const result = [...items];
@@ -180,6 +182,7 @@ export function applyDeception(room: DeceptionRoom, id: Id, raw: DeceptionComman
       const tile = room.tiles[raw.tile];
       if (!Number.isInteger(raw.tile) || !tile || !Number.isInteger(raw.option) ||
           raw.option < 0 || raw.option >= tile.tile.options.length) return 'Pick an option on a scene tile';
+      if (room.round > 1 && tile.bullet !== null) return 'Only the new scene tile can be marked';
       tile.bullet = raw.option;
       return null;
     }
@@ -235,7 +238,7 @@ export function applyDeception(room: DeceptionRoom, id: Id, raw: DeceptionComman
       if (yes) {
         if (witness(room)) room.phase = 'reversal';
         else finish(room, 'investigators');
-      } else if (!room.badges.some((v) => active(room, v))) finish(room, 'murderer');
+      } else if (!canStillSolve(room)) finish(room, 'murderer');
       cue(room, yes ? 'solved' : 'wrong');
       return null;
     }
@@ -253,6 +256,7 @@ export function applyDeception(room: DeceptionRoom, id: Id, raw: DeceptionComman
       if (host && next?.id === id) return 'Pick another host';
       if (room.phase === 'lobby' || room.phase === 'over') room.members = room.members.filter((m) => m.id !== id);
       else leaveGame(me, env);
+      if (id === murderer(room) && room.phase !== 'lobby' && room.phase !== 'over') finish(room, 'investigators');
       if (host) handOverHost(room, next, env.now);
       forgetOwner(room, id);
       return null;
@@ -284,8 +288,12 @@ export function applyDeception(room: DeceptionRoom, id: Id, raw: DeceptionComman
       if (a.kind === 'ban') banMember(room, target, env);
       else if (room.phase === 'lobby' || room.phase === 'over') room.members = room.members.filter((m) => m.id !== target.id);
       else takeOut(target, 'kicked');
+      if (target.id === murderer(room) && room.phase !== 'lobby' && room.phase !== 'over') {
+        finish(room, 'investigators');
+        return null;
+      }
       // An absent scientist cannot keep presenting; the new host can finish the game or return to lobby.
-      if (room.phase !== 'lobby' && room.phase !== 'over' && !room.badges.some((v) => active(room, v)))
+      if (room.phase !== 'lobby' && room.phase !== 'over' && !canStillSolve(room))
         finish(room, 'murderer');
       return null;
     }

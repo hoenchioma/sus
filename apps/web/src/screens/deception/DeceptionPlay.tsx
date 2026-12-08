@@ -105,7 +105,8 @@ export function DeceptionPlay({ code }: { code: string }) {
               <div key={tile.id} className="rounded-2xl bg-night-700 p-3">
                 <h3 className="font-black">{tile.title}</h3>
                 <div className="mt-2 flex flex-wrap gap-2">{tile.options.map((option, j) =>
-                  <button key={option} disabled={role !== 'scientist' || view.phase !== 'evidence'}
+                  <button key={option} disabled={role !== 'scientist' || view.phase !== 'evidence' ||
+                    (view.round > 1 && bullet !== null)}
                     onClick={() => send({ type: 'bullet', tile: i, option: j })}
                     className={`min-h-10 rounded-full px-3 py-2 text-sm ${bullet === j ? 'bg-sky text-night-950' : 'bg-night-800 text-mist'}`}>
                     {option}</button>)}</div>
