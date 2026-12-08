@@ -280,6 +280,8 @@ export function applyDeception(room: DeceptionRoom, id: Id, raw: DeceptionComman
       else leaveGame(me, env);
       if (id === murderer(room) && room.phase !== 'lobby' && room.phase !== 'over') finish(room, 'investigators');
       if (id === witness(room) && room.phase === 'reversal') finish(room, 'investigators');
+      if ((room.phase === 'evidence' || room.phase === 'presentation') && !canStillSolve(room))
+        finish(room, 'murderer');
       if (host) handOverHost(room, next, env.now);
       forgetOwner(room, id);
       return null;

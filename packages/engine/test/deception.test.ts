@@ -203,5 +203,14 @@ describe('Deception on phones', () => {
     expect(viewDeception(room, first).you?.isHost).toBe(false);
     expect(applyDeception(room, first, { type: 'admin', action: { kind: 'end' } }, env)).toBe('Only the host can do that');
   });
+
+  it('ends when the last investigator with a solve badge leaves', () => {
+    const { room, send } = setup(4, false);
+    const killer = Object.keys(room.roles).find((id) => room.roles[id] === 'murderer')!;
+    expect(send(killer, { type: 'crime', clue: 0, means: 0 })).toBeNull();
+    const investigators = Object.keys(room.roles).filter((id) => room.roles[id] === 'investigator');
+    for (const id of investigators) expect(send(id, { type: 'leave' })).toBeNull();
+    expect(room.winner).toBe('murderer');
+  });
 });
 
