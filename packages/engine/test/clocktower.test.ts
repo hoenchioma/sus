@@ -154,6 +154,21 @@ describe('Clocktower with a human Storyteller', () => {
     expect(room.choices[id]).toEqual([target]);
   });
 
+  it('also accepts a dead Drunk shown the Ravenkeeper, without exposing the real role', () => {
+    const { room, host, send } = setup();
+    const [id, target] = Object.keys(room.seats) as [string, string];
+    expect(send(host, { type: 'admin', action: { kind: 'role', player: id, role: 'drunk', shown: 'ravenkeeper' } })).toBeNull();
+    expect(send(host, { type: 'admin', action: { kind: 'dawn' } })).toBeNull();
+    expect(send(host, { type: 'admin', action: { kind: 'nextNight' } })).toBeNull();
+    expect(send(host, { type: 'admin', action: { kind: 'life', player: id, alive: false } })).toBeNull();
+    while (room.queue[room.wake] !== 'ravenkeeper' && room.wake < room.queue.length)
+      expect(send(host, { type: 'admin', action: { kind: 'nextWake' } })).toBeNull();
+    expect(viewClocktower(room, id).current).toBe('ravenkeeper');
+    expect(send(id, { type: 'choose', targets: [target] })).toBeNull();
+    expect(room.choices[id]).toEqual([target]);
+    expect(viewClocktower(room, id).you?.role).toBe('ravenkeeper');
+  });
+
   it('never reveals the Lunatic through a wake or missing Demon introduction', () => {
     let next = 0;
     const env = { now: 100, id: () => `id-${++next}`, random: () => 0.3 };
