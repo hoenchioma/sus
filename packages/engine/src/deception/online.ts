@@ -274,6 +274,7 @@ export function applyDeception(room: DeceptionRoom, id: Id, raw: DeceptionComman
       if (room.phase === 'lobby' || room.phase === 'over') room.members = room.members.filter((m) => m.id !== id);
       else leaveGame(me, env);
       if (id === murderer(room) && room.phase !== 'lobby' && room.phase !== 'over') finish(room, 'investigators');
+      if (id === witness(room) && room.phase === 'reversal') finish(room, 'investigators');
       if (host) handOverHost(room, next, env.now);
       forgetOwner(room, id);
       return null;
@@ -309,8 +310,12 @@ export function applyDeception(room: DeceptionRoom, id: Id, raw: DeceptionComman
         finish(room, 'investigators');
         return null;
       }
+      if (target.id === witness(room) && room.phase === 'reversal') {
+        finish(room, 'investigators');
+        return null;
+      }
       // Finish when no investigator still in the game can solve.
-      if (room.phase !== 'lobby' && room.phase !== 'over' && !canStillSolve(room))
+      if (room.phase !== 'lobby' && room.phase !== 'over' && room.phase !== 'reversal' && !canStillSolve(room))
         finish(room, 'murderer');
       return null;
     }

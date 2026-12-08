@@ -32,7 +32,7 @@ export function RuleSlides({ game, slides, index, host, onNavigate }: {
           <div className="rule-icon mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-sky/15 text-4xl" aria-hidden="true">{step.icon}</div>
           <h2 className="text-lg font-black">{step.label}</h2>
           <p className="mt-2 text-sm text-mist sm:text-base">{step.detail}</p>
-          {i < slide.steps.length - 1 && <span className="rule-arrow absolute -right-4 top-1/2 z-10 hidden text-3xl text-sky md:block" aria-hidden="true">></span>}
+          {i < slide.steps.length - 1 && <span className="rule-arrow absolute -right-4 top-1/2 z-10 hidden text-3xl text-sky md:block" aria-hidden="true">&rsaquo;</span>}
         </div>)}
       </div>
       <p className="mt-7 rounded-2xl bg-sky/10 p-4 font-semibold text-sky">{slide.takeaway}</p>

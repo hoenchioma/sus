@@ -161,5 +161,19 @@ describe('Deception on phones', () => {
     expect(send(host, { type: 'next' })).toBeNull();
     expect(room.members[room.nextSpeaker]?.absent).toBeFalsy();
   });
+
+  it('does not award the murderer a win when someone is kicked during Witness reversal', () => {
+    const { room, host, send } = setup();
+    const killer = Object.keys(room.roles).find((id) => room.roles[id] === 'murderer')!;
+    const witness = Object.keys(room.roles).find((id) => room.roles[id] === 'witness')!;
+    const investigator = Object.keys(room.roles).find((id) => room.roles[id] === 'investigator')!;
+    expect(send(killer, { type: 'crime', clue: 0, means: 0 })).toBeNull();
+    expect(send(investigator, { type: 'solve', player: killer, clue: 0, means: 0 })).toBeNull();
+    expect(room.phase).toBe('reversal');
+    expect(send(host, { type: 'admin', action: { kind: 'kick', player: investigator } })).toBeNull();
+    expect(room.phase).toBe('reversal');
+    expect(send(host, { type: 'admin', action: { kind: 'kick', player: witness } })).toBeNull();
+    expect(room.winner).toBe('investigators');
+  });
 });
 
