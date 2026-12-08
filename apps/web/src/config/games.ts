@@ -21,9 +21,9 @@ export const GAME_NAMES = {
   werewolf: { en: 'Werewolf', bn: 'ওয়্যারউলফ' },
   polashi: { en: 'Polashi', bn: 'পলাশী' },
   avalon: { en: 'Avalon' },
-  words: { en: 'Chameleon', bn: 'গিরগিটি' },
-  grid: { en: 'Word Grid', bn: 'শব্দের ছক' },
-  mystery: { en: 'Murder Mystery', bn: 'খুনের রহস্য' },
+  words: { en: 'Chameleon' },
+  grid: { en: 'Codenames' },
+  mystery: { en: 'Murder Mystery' },
 } satisfies Record<string, GameName>;
 
 export type GameNameId = keyof typeof GAME_NAMES;
