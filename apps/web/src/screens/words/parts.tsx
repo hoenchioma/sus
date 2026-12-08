@@ -47,7 +47,7 @@ export function WordsArt({ className = '', big = false }: { className?: string; 
   const card = big ? 'h-[11vw] w-[8vw] text-[1.6vw] rounded-[1.2vw]' : 'h-28 w-20 text-sm rounded-2xl';
   return (
     <div aria-hidden className={`relative flex items-end justify-center -space-x-3 ${className}`}>
-      <div className={`${card} grid -rotate-12 translate-y-2 place-items-center bg-gradient-to-b from-night-600 to-night-800 font-bangla font-black ring-1 ring-white/10 animate-float [animation-delay:-2s]`}>
+      <div data-word className={`${card} grid -rotate-12 translate-y-2 place-items-center bg-gradient-to-b from-night-600 to-night-800 font-bangla font-black ring-1 ring-white/10 animate-float [animation-delay:-2s]`}>
         আম
       </div>
       <div className={`${card} relative z-10 grid place-items-center bg-gradient-to-b from-sun/90 to-[#e09a2c] font-black text-night-950 shadow-[0_12px_30px_-10px_rgba(255,200,87,0.7)] animate-float`}>

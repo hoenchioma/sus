@@ -114,12 +114,12 @@ function Stage({ view, text, clockOffset }: { view: View; text: WordsText; clock
   const left = useSecondsLeft(view.deadline, clockOffset);
   // The grid takes the room from the clues to the guess; the topic gets smaller to make space for it.
   const showGrid = r.stage !== 'reveal';
-  const topic = topicName(r, view.settings.lang);
+  const topic = topicName(r, wordLangOf(view));
   return (
     <>
       <div>
         <div className="text-[1.6vw] font-black uppercase tracking-widest text-haze">{t.topic}</div>
-        <div className={`font-black leading-none ${showGrid ? 'text-[4.2vw]' : 'text-[6vw]'} ${scriptClass(topic)}`}>{topic}</div>
+        <div data-word className={`font-black leading-none ${showGrid ? 'text-[4.2vw]' : 'text-[6vw]'} ${scriptClass(topic)}`}>{topic}</div>
       </div>
       {r.stage === 'reveal' && (
         <>
@@ -182,11 +182,11 @@ function Result({ view, text }: { view: View; text: WordsText }) {
           </div>
           <div>
             <div className="text-[1.6vw] font-black uppercase tracking-widest text-haze">{t.wordWas}</div>
-            <div className={`text-[4vw] font-black leading-tight text-sun ${scriptClass(wordText(res.word, lang))}`}>{wordText(res.word, lang)}</div>
+            <div data-word className={`text-[4vw] font-black leading-tight text-sun ${scriptClass(wordText(res.word, lang))}`}>{wordText(res.word, lang)}</div>
           </div>
           {res.guess !== null && (
             <p className="text-[2vw] font-bold text-mist">
-              {t.theirGuess}: <span className={scriptClass(wordText(res.guess, lang))}>{wordText(res.guess, lang)}</span> {res.guessedRight ? '✓' : '✗'}
+              {t.theirGuess}: <span data-word className={scriptClass(wordText(res.guess, lang))}>{wordText(res.guess, lang)}</span> {res.guessedRight ? '✓' : '✗'}
             </p>
           )}
         </div>

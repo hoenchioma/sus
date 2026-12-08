@@ -293,7 +293,7 @@ function Lobby({ view, text, send, switchGame }: { view: View; text: WordsText; 
         <>
           <Setting label={t.wordLanguage}>
             <Chip active={view.settings.lang === 'bn'} onClick={() => configure({ lang: 'bn' })}>
-              <span className="font-bangla">বাংলা</span>
+              <span data-word className="font-bangla">বাংলা</span>
             </Chip>
             <Chip active={view.settings.lang === 'en'} onClick={() => configure({ lang: 'en' })}>
               English
@@ -308,7 +308,7 @@ function Lobby({ view, text, send, switchGame }: { view: View; text: WordsText; 
               const name = wordText(topic.name, view.settings.lang);
               return (
                 <Chip key={topic.id} active={chosen.includes(topic.id)} onClick={() => toggleTopic(topic.id)}>
-                  <span className={scriptClass(name)}>{name}</span>
+                  <span data-word className={scriptClass(name)}>{name}</span>
                 </Chip>
               );
             })}
@@ -355,8 +355,8 @@ const cardWord = (view: View) => {
 
 /** The round's topic, in the room's word language (like the words, it is part of the game's content). */
 function Topic({ view }: { view: View }) {
-  const name = topicName(view.round!, view.settings.lang);
-  return <span className={scriptClass(name)}>{name}</span>;
+  const name = topicName(view.round!, wordLangOf(view));
+  return <span data-word className={scriptClass(name)}>{name}</span>;
 }
 
 /**
@@ -370,7 +370,7 @@ function WordFace({ view, text }: { view: View; text: WordsText }) {
       <div className="text-xs font-black uppercase tracking-widest text-mist">
         {text.t.topic}: <Topic view={view} />
       </div>
-      <div className={`break-words text-4xl font-black leading-tight text-ink ${scriptClass(cardWord(view))}`}>{cardWord(view)}</div>
+      <div data-word className={`break-words text-4xl font-black leading-tight text-ink ${scriptClass(cardWord(view))}`}>{cardWord(view)}</div>
       <p className="text-sm font-bold text-mist">{you.impostor ? text.t.impostorHint : text.t.wordHint}</p>
     </div>
   );
@@ -439,7 +439,7 @@ function GridHold({ view, text }: { view: View; text: WordsText }) {
       <WordGrid grid={r.grid} lang={wordLangOf(view)} secret={held ? view.you!.wordCell : null} subtle />
       {/* Small and muted either way: readable in your hand, not from the next seat. */}
       <div className="mt-2 truncate px-1 text-center text-xs font-semibold text-mist">
-        {held ? <span className={scriptClass(cardWord(view))}>{cardWord(view)}</span> : text.t.holdGrid}
+        {held ? <span data-word className={scriptClass(cardWord(view))}>{cardWord(view)}</span> : text.t.holdGrid}
       </div>
     </HoldButton>
   );
@@ -624,11 +624,11 @@ function Result({ view, text, send }: { view: View; text: WordsText; send: Send 
         </div>
         <div>
           <div className="text-xs font-black uppercase tracking-widest text-haze">{t.wordWas}</div>
-          <div className={`mt-1 break-words text-2xl font-black text-sun ${scriptClass(wordText(res.word, lang))}`}>{wordText(res.word, lang)}</div>
+          <div data-word className={`mt-1 break-words text-2xl font-black text-sun ${scriptClass(wordText(res.word, lang))}`}>{wordText(res.word, lang)}</div>
         </div>
         {res.guess !== null && (
           <div className="col-span-2 text-sm font-bold text-mist">
-            {t.theirGuess}: <span className={scriptClass(wordText(res.guess, lang))}>{wordText(res.guess, lang)}</span> {res.guessedRight ? '✓' : '✗'}
+            {t.theirGuess}: <span data-word className={scriptClass(wordText(res.guess, lang))}>{wordText(res.guess, lang)}</span> {res.guessedRight ? '✓' : '✗'}
           </div>
         )}
       </Card>

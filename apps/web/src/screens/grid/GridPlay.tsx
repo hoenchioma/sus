@@ -297,7 +297,7 @@ function Lobby({ view, text, send, switchGame }: { view: View; text: GridText; s
           </Setting>
           <Setting label={t.wordLanguage}>
             <Chip active={view.settings.lang === 'bn'} onClick={() => configure({ lang: 'bn' })}>
-              <span className="font-bangla">বাংলা</span>
+              <span data-word className="font-bangla">বাংলা</span>
             </Chip>
             <Chip active={view.settings.lang === 'en'} onClick={() => configure({ lang: 'en' })}>
               English

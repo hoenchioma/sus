@@ -6,8 +6,8 @@
 // polashi, avalon, words, grid, mystery) as they are: the code and saved rooms use them.
 //
 // Every game is named in English on the buttons and in the pickers, except Polashi: it is a Bangla game, so its name
-// there is always the Bangla one (see `familyLabel`). The other Bangla names show only on screens shown in Bangla
-// (Polashi's own screens, in Bangla).
+// there is always the Bangla one (see `familyLabel`). The other Bangla names show only where a screen asks for them:
+// Polashi's "Play … next" buttons when its screen is in Bangla.
 
 export type NameLang = 'en' | 'bn';
 
@@ -40,7 +40,7 @@ export type GameFamily = 'mafia' | 'quest' | 'words' | 'grid' | 'mystery';
 /**
  * The label for a family on the game buttons and pickers (the home screen, the lobby's game picker, "Play … next").
  * In English, except Polashi's name, which is always Bangla: the quest button reads "পলাশী · Avalon". A screen shown
- * in Bangla (Polashi's, in Bangla) passes `lang: 'bn'` for the Bangla names throughout.
+ * in Bangla can pass `lang: 'bn'` for the Bangla names; today only Polashi's "Play … next" buttons do.
  */
 export function familyLabel(family: GameFamily, lang: NameLang = 'en'): string {
   if (family === 'mafia') return `${gameName('mafia', lang)} · ${gameName('werewolf', lang)}`;

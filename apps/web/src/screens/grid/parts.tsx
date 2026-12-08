@@ -17,7 +17,7 @@ export const TEAM_STYLE: Record<Team, { text: string; bg: string; soft: string; 
  * in English; only the words follow the room's word language.
  */
 export function BoardWord({ word }: { word: string }) {
-  return <span className={scriptClass(word)}>{word}</span>;
+  return <span data-word className={scriptClass(word)}>{word}</span>;
 }
 
 /** A cell's colours. `key` shows an unrevealed card's colour (a leader's phone, or the end of the board). */

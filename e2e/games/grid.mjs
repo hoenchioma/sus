@@ -94,8 +94,14 @@ async function checkScreens(s, pages) {
   for (const [who, page] of pages) {
     const v = s.views.get(who);
     if (v?.phase !== 'play' || v.you?.leader) continue;
-    const marked = await page.locator('li[data-card][data-kind]:not([data-revealed])').count();
-    if (marked) s.problems.push(`${who}'s screen marks ${marked} hidden cards`);
+    const marked = () => page.locator('li[data-card][data-kind]:not([data-revealed])').count();
+    if (!(await marked())) continue;
+    // The newest view can arrive a moment before the screen redraws (e.g. a leader just replaced): look again once it
+    // has, and only then count it, if the view still says this phone doesn't lead.
+    await sleep(800);
+    const now = s.views.get(who);
+    const still = await marked();
+    if (still && now?.phase === 'play' && !now.you?.leader) s.problems.push(`${who}'s screen marks ${still} hidden cards`);
   }
 }
 
