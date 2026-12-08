@@ -82,6 +82,9 @@ function Lobby({ view, text }: { view: View; text: GridText }) {
           <div>
             <div className="text-[1.4vw] font-black uppercase tracking-widest text-haze">{t.mode}</div>
             <div className="text-[2.6vw] font-black leading-tight">{t.modes[view.settings.mode].name}</div>
+            <div className="text-[1.6vw] font-bold text-mist">
+              {t.hardness}: <span className="text-ink">{t.hardnesses[view.settings.hardness].name}</span>
+            </div>
           </div>
         </div>
         <div className="grid grid-cols-2 gap-[1.2vw]">
