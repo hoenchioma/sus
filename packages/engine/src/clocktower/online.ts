@@ -84,6 +84,35 @@ function suggested(room: ClocktowerRoom) {
   return (['demon', 'minion', 'outsider', 'townsfolk'] as RoleType[])
     .flatMap((kind) => SCRIPTS[room.script].roles.filter((r) => r.type === kind).slice(0, counts[kind]).map((r) => r.id));
 }
+function reconcileSelection(room: ClocktowerRoom) {
+  const n = Math.max(5, Math.min(15, town(room).length));
+  const base = distribution(n);
+  const wanted = { ...base, townsfolk: base.townsfolk - room.outsiderAdjustment,
+    outsider: base.outsider + room.outsiderAdjustment };
+  const selected = [...room.selected];
+  for (const type of ['demon', 'minion', 'outsider', 'townsfolk'] as RoleType[]) {
+    while (selected.filter((id) => roleDef(room, id)?.type === type).length > wanted[type]) {
+      const index = selected.findLastIndex((id) => roleDef(room, id)?.type === type);
+      if (index < 0) break;
+      selected.splice(index, 1);
+    }
+    for (const role of SCRIPTS[room.script].roles.filter((r) => r.type === type)) {
+      if (selected.filter((id) => roleDef(room, id)?.type === type).length >= wanted[type]) break;
+      if (!selected.includes(role.id)) selected.push(role.id);
+    }
+  }
+  room.selected = selected;
+}
+function fakeLunaticInfo(room: ClocktowerRoom, id: Id, random: () => number) {
+  const minions = Object.values(room.seats).filter((s) => roleDef(room, s.role)?.type === 'minion').length;
+  return {
+    evilTeam: shuffle(room.members.filter((m) => m.id !== id && room.seats[m.id]?.team === 'good')
+      .map((m) => m.id), random).slice(0, minions),
+    bluffs: shuffle(SCRIPTS[room.script].roles.filter((r) =>
+      (r.type === 'townsfolk' || r.type === 'outsider') && !room.selected.includes(r.id))
+      .map((r) => r.id), random).slice(0, 3),
+  };
+}
 
 export function createClocktowerRoom(code: string, now: number): ClocktowerRoom {
   return {
@@ -108,7 +137,7 @@ export function joinClocktower(room: ClocktowerRoom, name: string, env: Env): Me
     absent: room.phase !== 'lobby', ...(room.phase !== 'lobby' ? { out: 'watching' as const } : {}) };
   room.members.push(m);
   if (!room.hostId) chooseHost(room, m, env.now);
-  if (room.phase === 'lobby') room.selected = suggested(room);
+  if (room.phase === 'lobby') reconcileSelection(room);
   return m;
 }
 export function setClocktowerConnected(room: ClocktowerRoom, id: Id, on: boolean, now: number) {
@@ -127,10 +156,17 @@ export const clocktowerOffline = (room: ClocktowerRoom) =>
   room.phase === 'lobby' || room.phase === 'over' ? [] : offlinePlayers(room, (m) => !!room.seats[m.id]);
 // A player may not inherit the Grimoire during a game just because the Storyteller's phone goes quiet.
 export const clocktowerNextAlarm = (room: ClocktowerRoom) =>
-  (room.phase === 'lobby' || room.phase === 'over') && room.hostLostAt !== null && canStandIn(room)
+  room.hostLostAt !== null && canStandIn(room)
     ? room.hostLostAt + HOST_GRACE_MS : null;
-export const tickClocktower = (room: ClocktowerRoom, env: Env) =>
-  room.phase === 'lobby' || room.phase === 'over' ? tickHost(room, env.now) !== null : false;
+export const tickClocktower = (room: ClocktowerRoom, env: Env) => {
+  if (room.phase !== 'lobby' && room.phase !== 'over' && room.hostLostAt !== null &&
+      canStandIn(room) && env.now >= room.hostLostAt + HOST_GRACE_MS) {
+    reset(room);
+    tickHost(room, env.now);
+    return true;
+  }
+  return room.phase === 'lobby' || room.phase === 'over' ? tickHost(room, env.now) !== null : false;
+};
 
 function startNight(room: ClocktowerRoom) {
   room.night++;
@@ -144,8 +180,8 @@ function startNight(room: ClocktowerRoom) {
 function nominate(room: ClocktowerRoom, by: Id, target: Id): string | null {
   if (room.phase !== 'day' || room.nomination) return 'Not during a vote';
   if (!playing(room, by) || !room.seats[by]?.alive || room.nominators.includes(by)) return 'Nominator must be alive and unused today';
-  if (!playing(room, target) || !room.seats[target]?.alive || room.nominated.includes(target))
-    return 'Nominee must be alive and unused today';
+  if (!playing(room, target) || room.nominated.includes(target))
+    return 'Nominee must be unused today';
   room.nominators.push(by);
   room.nominated.push(target);
   room.nomination = { by, target, yes: [] };
@@ -178,6 +214,7 @@ export function applyClocktower(room: ClocktowerRoom, id: Id, raw: ClocktowerCom
         if (!Number.isInteger(raw.outsiderAdjustment) || Math.abs(raw.outsiderAdjustment) > 2)
           return 'Outsider adjustment must be between -2 and 2';
         room.outsiderAdjustment = raw.outsiderAdjustment;
+        if (raw.selected === undefined) reconcileSelection(room);
       }
       if (raw.selected !== undefined) {
         if (!Array.isArray(raw.selected) || new Set(raw.selected).size !== raw.selected.length ||
@@ -198,28 +235,23 @@ export function applyClocktower(room: ClocktowerRoom, id: Id, raw: ClocktowerCom
           roleCount(room.selected, room, 'minion') !== base.minion ||
           roleCount(room.selected, room, 'demon') !== 1) return 'Role counts do not match the player count';
       const roles = shuffle(room.selected, env.random);
+      room.bluffs = shuffle(SCRIPTS[room.script].roles.filter((r) =>
+        (r.type === 'townsfolk' || r.type === 'outsider') && !room.selected.includes(r.id)).map((r) => r.id),
+      env.random).slice(0, 3);
       room.seats = Object.fromEntries(members.map((m, i) => {
         const role = roles[i]!;
         const kind = roleDef(room, role)!.type;
         let shown = role;
-        if (role === 'drunk') shown = SCRIPTS[room.script].roles.find((r) =>
-          r.type === 'townsfolk' && !room.selected.includes(r.id))?.id ?? 'washerwoman';
-        if (role === 'lunatic') shown = SCRIPTS[room.script].roles.find((r) => r.type === 'demon' &&
-          !room.selected.includes(r.id))?.id ?? room.selected.find((r) => roleDef(room, r)?.type === 'demon')!;
+        if (role === 'drunk') shown = shuffle(SCRIPTS[room.script].roles.filter((r) =>
+          r.type === 'townsfolk' && !room.selected.includes(r.id) && !room.bluffs.includes(r.id)),
+        env.random)[0]?.id ?? 'washerwoman';
+        if (role === 'lunatic') shown = shuffle(SCRIPTS[room.script].roles.filter((r) => r.type === 'demon' &&
+          !room.selected.includes(r.id)), env.random)[0]?.id ?? room.selected.find((r) => roleDef(room, r)?.type === 'demon')!;
         return [m.id, { role, shown, team: kind === 'minion' || kind === 'demon' ? 'evil' : 'good',
           alive: true, deadVote: true, note: '' } satisfies Seat];
       }));
-      room.bluffs = shuffle(SCRIPTS[room.script].roles.filter((r) =>
-        (r.type === 'townsfolk' || r.type === 'outsider') && !room.selected.includes(r.id)).map((r) => r.id),
-      env.random).slice(0, 3);
       room.lunaticInfo = Object.fromEntries(Object.entries(room.seats).filter(([, seat]) => seat.role === 'lunatic')
-        .map(([id]) => [id, {
-          evilTeam: shuffle(members.filter((m) => m.id !== id && room.seats[m.id]?.team === 'good')
-            .map((m) => m.id), env.random).slice(0, base.minion),
-          bluffs: shuffle(SCRIPTS[room.script].roles.filter((r) =>
-            (r.type === 'townsfolk' || r.type === 'outsider') && !room.selected.includes(r.id))
-            .map((r) => r.id), env.random).slice(0, 3),
-        }]));
+        .map(([id]) => [id, fakeLunaticInfo(room, id, env.random)]));
       room.day = 0; room.night = 0; room.nominated = []; room.nominators = [];
       room.ballots = []; room.marked = null; room.high = 0; room.winner = null;
       startNight(room);
@@ -252,6 +284,7 @@ export function applyClocktower(room: ClocktowerRoom, id: Id, raw: ClocktowerCom
       if (host && (room.phase !== 'lobby' && room.phase !== 'over')) return 'Hand the Storyteller seat over before leaving';
       if (room.phase === 'lobby' || room.phase === 'over') room.members = room.members.filter((m) => m.id !== id);
       else leaveGame(me, env);
+      if (room.phase === 'lobby') reconcileSelection(room);
       if (host) handOverHost(room, next, env.now);
       forgetOwner(room, id);
       return null;
@@ -322,8 +355,17 @@ export function applyClocktower(room: ClocktowerRoom, id: Id, raw: ClocktowerCom
             return 'Pick a player and character from this script';
           if (a.shown !== undefined && !roleDef(room, a.shown)) return 'Shown character must be on this script';
           room.seats[a.player]!.role = a.role;
-          room.seats[a.player]!.shown = a.shown ?? a.role;
+          const shown = a.shown ?? (a.role === 'lunatic'
+            ? shuffle(SCRIPTS[room.script].roles.filter((r) => r.type === 'demon' &&
+              !room.selected.includes(r.id)), env.random)[0]?.id ?? 'zombuul'
+            : a.role === 'drunk'
+              ? shuffle(SCRIPTS[room.script].roles.filter((r) => r.type === 'townsfolk' &&
+                !room.selected.includes(r.id) && !room.bluffs.includes(r.id)), env.random)[0]?.id ?? 'washerwoman'
+              : a.role);
+          room.seats[a.player]!.shown = shown;
           room.seats[a.player]!.team = a.team ?? (def.type === 'minion' || def.type === 'demon' ? 'evil' : 'good');
+          if (a.role === 'lunatic') room.lunaticInfo[a.player] = fakeLunaticInfo(room, a.player, env.random);
+          else delete room.lunaticInfo[a.player];
           return null;
         }
         case 'end':
@@ -350,6 +392,7 @@ export function applyClocktower(room: ClocktowerRoom, id: Id, raw: ClocktowerCom
           else if (room.phase === 'lobby' || room.phase === 'over')
             room.members = room.members.filter((m) => m.id !== target.id);
           else takeOut(target, 'kicked');
+          if (room.phase === 'lobby') reconcileSelection(room);
           return null;
         }
       }

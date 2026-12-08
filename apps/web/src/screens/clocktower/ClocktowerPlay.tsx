@@ -147,7 +147,7 @@ export function ClocktowerPlay({ code }: { code: string }) {
           {view.marked && <p className="text-sky">Marked for execution: {byId(view.marked)} ({view.high} votes)</p>}
           {!view.marked && view.high > 0 && <p>Top vote is tied; nobody is marked.</p>}
           {!storyteller && you.role && <div><p>Nominate an alive player (once today):</p>
-            <div className="flex flex-wrap gap-2">{view.players.filter((p) => p.alive && p.id !== you.id &&
+            <div className="flex flex-wrap gap-2">{view.players.filter((p) => p.id !== you.id &&
               !view.nominated.includes(p.id)).map((p) =>
               <Button key={p.id} tone="ghost" onClick={() => send({ type: 'nominate', player: p.id })}>{p.name}</Button>)}</div>
           </div>}

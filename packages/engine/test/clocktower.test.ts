@@ -30,8 +30,10 @@ describe('Clocktower with a human Storyteller', () => {
       expect(send(id, { type: 'admin', action: { kind: 'end', winner: 'good' } })).toBe('Only the Storyteller can do that');
       expect(send(host, { type: 'leave' })).toBe('Hand the Storyteller seat over before leaving');
       room.hostLostAt = env.now - 100_000;
-      expect(tickClocktower(room, env)).toBe(false);
-      expect(room.hostId).toBe(host);
+      expect(tickClocktower(room, env)).toBe(true);
+      expect(room.phase).toBe('lobby');
+      expect(room.hostId).not.toBe(host);
+      expect(viewClocktower(room, room.hostId!).grimoire).toEqual({});
     });
   }
 
@@ -53,6 +55,7 @@ describe('Clocktower with a human Storyteller', () => {
     expect(send(host, { type: 'admin', action: { kind: 'closeVote' } })).toBeNull();
     expect(room.marked).toBeNull();
     expect(room.high).toBe(3);
+    expect(send(b, { type: 'nominate', player: c })).toBeNull();
   });
 
   it('wakes the Drunk as the character they were shown', () => {
@@ -95,6 +98,21 @@ describe('Clocktower with a human Storyteller', () => {
       expect(theirView.grimoire).toBeNull();
       expect(theirView.you?.role).toBe(room.seats[other]?.shown);
     }
+  });
+
+  it('keeps hand-picked characters when another player joins the lobby', () => {
+    let next = 0;
+    const env = { now: 100, id: () => `id-${++next}`, random: () => 0.4 };
+    const room = createClocktowerRoom('PICK', env.now);
+    for (let i = 0; i < 8; i++) joinClocktower(room, `Person ${i}`, env);
+    const host = room.hostId!;
+    const selected = ['mayor', 'soldier', 'virgin', 'slayer', 'undertaker', 'poisoner', 'imp'];
+    expect(applyClocktower(room, host, { type: 'configure', selected }, env)).toBeNull();
+    joinClocktower(room, 'Late arrival', env);
+    expect(room.selected).toContain('mayor');
+    expect(room.selected).toContain('soldier');
+    expect(room.selected).toContain('virgin');
+    expect(room.selected).toContain('slayer');
   });
 });
 
