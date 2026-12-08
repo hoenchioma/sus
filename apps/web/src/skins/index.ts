@@ -42,7 +42,7 @@ const mafia: Skin = {
     vigilante: 'Vigilante, do you take a shot?',
     bodyguard: 'Bodyguard, who do you guard?',
     doctor: 'Doctor, who do you protect?',
-    lover: 'Lover, who do you spend the night with?',
+    lover: 'Lover, who do you protect tonight?',
     detective: 'Detective, who do you check?',
   },
   wins: {
@@ -79,7 +79,7 @@ const werewolf: Skin = {
     vigilante: 'Hunter, do you fire your arrow?',
     bodyguard: 'Guardian, who do you guard?',
     doctor: 'Healer, who do you protect?',
-    lover: 'Lover, who do you spend the night with?',
+    lover: 'Lover, who do you protect tonight?',
     detective: 'Seer, who do you gaze at?',
   },
   wins: {
