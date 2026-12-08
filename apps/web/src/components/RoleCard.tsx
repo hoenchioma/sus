@@ -4,7 +4,7 @@ import type { RoleGuide } from '../lib/guide';
 import type { Skin } from '../skins';
 import { TEAM_TEXT } from './ui';
 
-/** The face of a role card: who you are, what you can do, how you win, and your team if you have one. */
+/** The face of a role card: who you are (with a bit of lore), what you can do, how you win, and your team if you have one. */
 export function RoleFace({ role, skin, guide, teammates, checks }: { role: RoleId; skin: Skin; guide: RoleGuide; teammates?: string[]; checks?: string[] }) {
   const team = teamOf(role);
   return (
@@ -12,7 +12,9 @@ export function RoleFace({ role, skin, guide, teammates, checks }: { role: RoleI
       <RoleArt role={role} skin={skin.id} className="h-24 w-24" />
       <div className={`mt-1 text-xs font-black uppercase tracking-widest ${TEAM_TEXT[team]}`}>{skin.teams[team]}</div>
       <div className="text-2xl font-black leading-tight">{skin.roles[role].name}</div>
-      <p className="mt-1 text-sm font-bold text-ink/90">{skin.roles[role].blurb}</p>
+      {/* The story hints at the power; the power itself follows, in its own colour, so nobody has to read it out of the lore. */}
+      <p className="mt-2 text-sm italic leading-snug text-mist">{skin.roles[role].lore}</p>
+      <p className="mt-2 w-full rounded-2xl bg-sun/10 px-3 py-2 text-sm font-bold text-sun ring-1 ring-sun/30">⚡ {skin.roles[role].blurb}</p>
       {teammates && teammates.length > 0 && <p className="mt-2 text-sm font-bold text-mafia">Your team: {teammates.join(', ')}</p>}
       {checks && checks.length > 0 && (
         <ul className="mt-2 w-full rounded-2xl bg-night-900/60 p-2 text-left text-sm font-bold">
