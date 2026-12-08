@@ -16,6 +16,11 @@ const PORT = 8787;
 const base = process.env.BASE_URL ?? `http://127.0.0.1:${PORT}`;
 const artifacts = process.env.E2E_ARTIFACTS ?? 'e2e-artifacts';
 const retries = Number(process.env.E2E_RETRIES ?? 0);
+// A typo here would skip every game and pass: refuse anything but a whole number from 0.
+if (!Number.isInteger(retries) || retries < 0) {
+  console.error(`E2E_RETRIES must be a whole number from 0, not ${JSON.stringify(process.env.E2E_RETRIES)}`);
+  process.exit(2);
+}
 mkdirSync(artifacts, { recursive: true });
 
 async function waitForServer(url, ms = 90_000) {
