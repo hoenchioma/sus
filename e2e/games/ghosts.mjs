@@ -160,17 +160,30 @@ export async function play(browser, base, artifacts) {
     await dismiss(ghost);
     await ghost.screenshot({ path: `${artifacts}/ghost-screen.png`, fullPage: true });
 
-    // A living phone and the TV show neither the chat nor the guesses.
-    const alivePage = await tester.ctx.newPage();
-    pages.push(alivePage);
-    alivePage.on('pageerror', (e) => errors.push(`living: ${e.message}`));
-    await alivePage.goto(`${base}/play/${code}#as=${encodeURIComponent(living.token)}`);
-    await alivePage.getByText(`${living.name} · `).first().waitFor();
-    await sleep(1000);
-    for (const [who, p] of [['a living phone', alivePage], ['the TV', tv]]) {
-      const text = await p.locator('body').innerText();
-      if (/Boo from the other side|Ghost chat|You're a ghost/.test(text)) throw new Error(`${who} shows the ghost screen`);
+    // A living phone and the TV show neither the chat nor the guesses. The other dummies keep playing meanwhile, so the
+    // night can kill the dummy picked earlier: take one that's alive now, and only count the check if it still is.
+    let alivePage = null;
+    for (let tries = 0; tries < 4 && !alivePage; tries++) {
+      living = dummies().find((d) => alive(d.id) === true && d.id !== dead.id);
+      if (!living) break;
+      const page = await tester.ctx.newPage();
+      pages.push(page);
+      page.on('pageerror', (e) => errors.push(`living: ${e.message}`));
+      await page.goto(`${base}/play/${code}#as=${encodeURIComponent(living.token)}`);
+      await page.getByText(`${living.name} · `).or(page.getByText(/^eyes closed$|Close your eyes/)).first().waitFor();
+      await sleep(1000);
+      const text = await page.locator('body').innerText();
+      if (alive(living.id) !== true) {
+        await page.close();
+        pages.splice(pages.indexOf(page), 1);
+        continue;
+      }
+      if (/Boo from the other side|Ghost chat|You're a ghost/.test(text)) throw new Error('a living phone shows the ghost screen');
+      alivePage = page;
     }
+    if (!alivePage) throw new Error('no dummy stayed alive long enough to check a living phone');
+    const tvText = await tv.locator('body').innerText();
+    if (/Boo from the other side|Ghost chat|You're a ghost/.test(tvText)) throw new Error('the TV shows the ghost screen');
     notes.push(`ghost screen on ${dead.name}'s phone, not on ${living.name}'s or the TV`);
     await alivePage.close();
     await ghost.close();
