@@ -43,7 +43,7 @@ export function unlockAudio(): Promise<boolean> {
 }
 
 /** Whether the browser lets this page make sound now. */
-export function audioReady() {
+function audioReady() {
   return ctx?.state === 'running';
 }
 
@@ -278,48 +278,6 @@ export function useQuestCues(
     if (onBlocked.current && !audioReady()) return onBlocked.current(play);
     play();
   }, [cue, opts.enabled, opts.skin, opts.lang, opts.lines]);
-}
-
-/** One of the sound effects, e.g. as a passage begins. */
-export function playSound(name: 'night' | 'morning' | 'death' | 'vote' | 'win') {
-  SOUNDS[name]?.();
-}
-
-/**
- * Splits a passage into pieces of a few sentences each: some browsers stop speaking a long utterance part-way
- * through, so a passage is queued as several short ones.
- */
-export function passageChunks(text: string, max = 220): string[] {
-  const sentences = text.replace(/\s+/g, ' ').match(/[^.!?…]+(?:[.!?…]+["'”’)\]]*|$)\s*/g) ?? [text];
-  const chunks: string[] = [];
-  for (const s of sentences) {
-    // Not chunks.at(-1): TV browsers can be older than Chrome 92, and the build doesn't polyfill it.
-    const last = chunks[chunks.length - 1];
-    if (last !== undefined && last.length + s.length <= max) chunks[chunks.length - 1] = last + s;
-    else chunks.push(s);
-  }
-  return chunks.map((c) => c.trim()).filter(Boolean);
-}
-
-/** Reads a story's passage aloud in English: the TV app's voice, or else the browser's, a few sentences at a time. */
-export function speakPassage(text: string) {
-  if (window.SusTv) return window.SusTv.speak(text, 'en');
-  if (!('speechSynthesis' in window)) return;
-  speechSynthesis.cancel();
-  const voice = speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().startsWith('en'));
-  for (const chunk of passageChunks(text)) {
-    const u = new SpeechSynthesisUtterance(chunk);
-    if (voice) u.voice = voice;
-    u.lang = 'en-GB';
-    u.rate = 0.95;
-    u.pitch = 0.95;
-    speechSynthesis.speak(u);
-  }
-}
-
-/** Stops whatever the browser is reading aloud. */
-export function stopSpeaking() {
-  if ('speechSynthesis' in window) speechSynthesis.cancel();
 }
 
 /** Reads one line aloud (Mode 1 ritual), preferring a shipped clip. */

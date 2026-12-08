@@ -12,7 +12,6 @@ const CHOICES: { id: string; label: string; options: { game?: GameFamily; skin?:
   { id: 'avalon', label: gameName('avalon'), options: { game: 'quest', skin: 'avalon' } },
   { id: 'words', label: familyLabel('words'), options: roomOptions('words') },
   { id: 'grid', label: familyLabel('grid'), options: roomOptions('grid') },
-  { id: 'mystery', label: familyLabel('mystery'), options: roomOptions('mystery') },
 ];
 
 export function TestPage() {

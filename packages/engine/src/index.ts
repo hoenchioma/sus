@@ -12,7 +12,7 @@ export * as quest from './quest';
 export * from './stats';
 export * as words from './words';
 export * as grid from './grid';
-export * as mystery from './mystery';
 export * from './core/people';
 export * from './core/bots';
 export * from './core/dummies';
+export * from './core/retired';

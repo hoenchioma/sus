@@ -20,8 +20,6 @@ import { WordsPlay } from './screens/words/WordsPlay';
 import { WordsTv } from './screens/words/WordsTv';
 import { GridPlay } from './screens/grid/GridPlay';
 import { GridTv } from './screens/grid/GridTv';
-import { MysteryPlay } from './screens/mystery/MysteryPlay';
-import { MysteryTv } from './screens/mystery/MysteryTv';
 import type { GameFamily } from './config/games';
 import { formatClock, QuotaError, roomGame } from './lib/room';
 import { QuotaNotice } from './components/Quota';
@@ -139,13 +137,12 @@ function RoomGate({ code, tv }: { code: string; tv: boolean }) {
     if (game === 'quest') return <QuestTv code={code} />;
     if (game === 'words') return <WordsTv code={code} />;
     if (game === 'grid') return <GridTv code={code} />;
-    if (game === 'mystery') return <MysteryTv code={code} />;
     if (game === 'mafia' || game === null) return <Tv code={code} />;
     // A game this version of the app doesn't know yet (it was added since this copy was loaded): ask for a reload.
     return <UpdateNotice />;
   }
   const screen =
-    game === 'quest' ? <QuestPlay code={code} /> : game === 'words' ? <WordsPlay code={code} /> : game === 'grid' ? <GridPlay code={code} /> : game === 'mystery' ? <MysteryPlay code={code} /> : game === 'mafia' || game === null ? <Play code={code} /> : null;
+    game === 'quest' ? <QuestPlay code={code} /> : game === 'words' ? <WordsPlay code={code} /> : game === 'grid' ? <GridPlay code={code} /> : game === 'mafia' || game === null ? <Play code={code} /> : null;
   // A game this version of the app doesn't know yet (it was added since this copy was loaded): ask for a reload.
   if (!screen) return <UpdateNotice />;
   return (

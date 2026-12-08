@@ -1,5 +1,5 @@
 // Test mode: a test room made through the API, dummies that play on their own, the host's Finish this step and Jump to…
-// (Mafia, then Polashi and a murder mystery), a dummy's phone opened with its #as= link (its dummy waits while the tab is open, and plays
+// (Mafia, then Polashi and Codenames), a dummy's phone opened with its #as= link (its dummy waits while the tab is open, and plays
 // on once it closes), test commands refused in a normal room, and nothing from a test room recorded in the stats.
 // The stats check reads the local database of the server started from this checkout (see e2e/run.mjs), so it only runs
 // against a local server; against the live site it is skipped.
@@ -153,25 +153,28 @@ export async function play(browser, base, artifacts) {
     polashi.close();
   }
 
-  // A murder mystery in a test room (its bot comes from the Word Grid and mystery branch): jump from the briefing to the scores.
-  const story = await wsRoom(base, { game: 'mystery', test: true });
+  // Codenames in a test room: dummies lead both teams and give the clues, and the jump plays the board to its end.
+  const board = await wsRoom(base, { game: 'grid', test: true });
   try {
-    const host = (await story.open({ name: 'Tester' })).p;
-    const card = host.view.stories.find((s) => s.minPlayers <= 7 && s.maxPlayers >= 7) ?? host.view.stories[0];
-    if (await story.attempt(host, { type: 'configure', settings: { story: card.id } })) throw new Error('no story picked');
-    await test(host, { kind: 'addDummies', count: Math.max(6, card.minPlayers - 1) });
-    await until(() => host.options.test?.dummies?.length >= 6, 'mystery dummies');
-    const started = await story.attempt(host, { type: 'start' });
-    if (started) throw new Error(`the mystery did not start: ${started}`);
-    await until(() => host.options.test.targets.length > 0, 'mystery jump points');
-    const scores = host.options.test.targets.find((t) => t.label === 'Scores');
-    if (!scores) throw new Error(`mystery jump points: ${host.options.test.targets.map((t) => t.label)}`);
-    const end = await test(host, { kind: 'jump', target: scores.id }, { want: ['testResult', 'error'] });
-    if (!end.reached) throw new Error(`mystery jump: ${JSON.stringify(end)}`);
-    await until(() => host.view.phase === 'scores', 'the mystery scores');
-    notes.push(`mystery "${card.title}" to the scores in ${end.steps} steps`);
+    const host = (await board.open({ name: 'Tester' })).p;
+    await test(host, { kind: 'addDummies', count: 4 });
+    await until(() => host.view.players.length === 5, 'Codenames dummies');
+    const [a, b] = host.view.players.filter((p) => p.id !== host.view.you.id);
+    for (const [team, leader] of [['a', a], ['b', b]]) {
+      const problem = await board.attempt(host, { type: 'admin', action: { kind: 'leader', team, player: leader.id } });
+      if (problem) throw new Error(`Codenames leader: ${problem}`);
+    }
+    const started = await board.attempt(host, { type: 'start' });
+    if (started) throw new Error(`Codenames did not start: ${started}`);
+    await until(() => host.view.phase === 'play' && host.options.test.targets.length > 0, 'Codenames jump points');
+    const last = host.options.test.targets.find((t) => t.label === 'End of the board');
+    if (!last) throw new Error(`Codenames jump points: ${host.options.test.targets.map((t) => t.label)}`);
+    const end = await test(host, { kind: 'jump', target: last.id }, { want: ['testResult', 'error'] });
+    if (!end.reached) throw new Error(`Codenames jump: ${JSON.stringify(end)}`);
+    await until(() => host.view.phase === 'over', 'the end of the Codenames board');
+    notes.push(`Codenames board won by team ${host.view.board.winner} in ${end.steps} steps`);
   } finally {
-    story.close();
+    board.close();
   }
 
   // The /test page, the test tools in the host menu, and a dummy's phone opened from them.

@@ -3,7 +3,7 @@
 // Every screen that names a game or skin (home, game pickers, "Play … next" buttons, phone and TV headers, the
 // app description) reads it from this file, so a rename here is a rename everywhere. `en` is the English name and
 // `bn` the Bangla one; leave `bn` out to use the English name in both. Keep the ids on the left (mafia, werewolf,
-// polashi, avalon, words, grid, mystery) as they are: the code and saved rooms use them.
+// polashi, avalon, words, grid) as they are: the code and saved rooms use them.
 //
 // Every game is named in English on the buttons and in the pickers, except Polashi: it is a Bangla game, so its name
 // there is always the Bangla one (see `familyLabel`). The other Bangla names show only where a screen asks for them:
@@ -23,7 +23,6 @@ export const GAME_NAMES = {
   avalon: { en: 'Avalon' },
   words: { en: 'Chameleon' },
   grid: { en: 'Codenames' },
-  mystery: { en: 'Murder Mystery' },
 } satisfies Record<string, GameName>;
 
 export type GameNameId = keyof typeof GAME_NAMES;
@@ -35,7 +34,7 @@ export function gameName(id: GameNameId, lang: NameLang = 'en'): string {
 }
 
 /** The families the host can pick between; each room plays one of them at a time. */
-export type GameFamily = 'mafia' | 'quest' | 'words' | 'grid' | 'mystery';
+export type GameFamily = 'mafia' | 'quest' | 'words' | 'grid';
 
 /**
  * The label for a family on the game buttons and pickers (the home screen, the lobby's game picker, "Play … next").
