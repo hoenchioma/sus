@@ -106,7 +106,12 @@ export async function play(browser, base, artifacts) {
       players[4].page = await players[4].ctx.newPage();
       players[4].page.on('pageerror', (e) => errors.push(e.message));
       await players[4].page.goto(`${base}/play/${code}`);
-      await players[4].page.getByText(`${NAMES[4]} · `).first().waitFor({ timeout: 10_000 });
+      // Back in its seat: its header, or, during a narrated night, the dark screen that hides it (eyes closed, or night
+      // falling) — never the join form.
+      const page = players[4].page;
+      const back = page.getByText(`${NAMES[4]} · `).or(page.getByText(/^eyes closed$|Close your eyes/)).first();
+      await back.waitFor({ timeout: 15_000 });
+      if (await visible(page.getByPlaceholder('Your name'))) throw new Error(`${NAMES[4]}'s phone lost its seat on reload`);
     }
 
     const winner = tv.getByText(/wins|Nobody survived/).first();
