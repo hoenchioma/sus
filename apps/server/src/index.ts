@@ -281,8 +281,9 @@ export class RoomObject extends DurableObject<Env> {
    * later replaces it, under the same id), and only once it has played a round (see `RoomRecordOptions`).
    */
   private unfinishedGame(room: AnyRoom, endedAt: number): GameRecord | null {
-    // Already recorded: saved unfinished before, or it ended once and went on after the host undid the ending.
-    if (!recordedInProgress(room) || room.recorded?.startsWith(`${room.gameId}:`) || !statsReady(this.env)) return null;
+    // Already saved unfinished. A game in progress whose ending was recorded before had that ending undone by the host,
+    // so this record replaces it (same id).
+    if (!recordedInProgress(room) || room.recorded === `${room.gameId}:unfinished` || !statsReady(this.env)) return null;
     try {
       const meta = { endedAt };
       const record = isQuest(room) ? questRoomRecord(room, meta, { unfinished: true }) : mafiaRoomRecord(room, meta, { unfinished: true });
@@ -376,8 +377,12 @@ export class RoomObject extends DurableObject<Env> {
     return changed;
   }
 
+  /**
+   * Nobody's phone is connected. Only open sockets count: while the last phone's close is handled, its socket is still
+   * listed (closing), and counting it meant the room's expiry alarm was never set.
+   */
   private everyoneGone() {
-    return this.sockets().length === 0;
+    return !this.sockets().some(({ ws }) => ws.readyState === WebSocket.OPEN);
   }
 
   /**
@@ -832,11 +837,12 @@ export class RoomObject extends DurableObject<Env> {
     const lastSeen = Math.max(room.createdAt, ...room.members.map((m) => m.lastSeen));
     if (this.everyoneGone() && lastSeen + ROOM_TTL_MS <= Date.now()) {
       // Everyone has long gone: a game still in progress is over in all but name. It's kept, unfinished, as of the
-      // last time anyone was seen, before the room is deleted.
-      const record = this.unfinishedGame(room, lastSeen);
-      if (record) await saveRecord(this.env, record).catch((error) => console.error('stats not saved', error));
+      // last time anyone was seen (never before it started), once the room is deleted: deleting first, so a phone
+      // opening the link meanwhile can't land in a room that is about to go.
+      const record = this.unfinishedGame(room, Math.max(lastSeen, (room as { startedAt?: number | null }).startedAt ?? 0));
       await this.ctx.storage.deleteAll();
       this.room = null;
+      if (record) this.ctx.waitUntil(saveRecord(this.env, record).catch((error) => console.error('stats not saved', error)));
       return;
     }
     this.dropSilent(room);

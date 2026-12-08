@@ -119,9 +119,10 @@ function mafiaRecord(meta: Meta, input: MafiaInput): GameRecord {
   const teamOfSeat = (id: PlayerId) => teamOf(setup.roles[id]!);
 
   const won = (id: PlayerId) => {
-    if (input.endedByHost || !input.winner) return false;
     const role = setup.roles[id]!;
+    // A Jester voted out has won, whatever happens to the game after (it can go on, be ended or be given up).
     if (role === 'jester') return final.jesterWon;
+    if (input.endedByHost || !input.winner) return false;
     if (role === 'serialKiller') return input.winner === 'serialKiller';
     return input.winner === teamOfSeat(id);
   };

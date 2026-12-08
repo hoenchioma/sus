@@ -141,6 +141,20 @@ describe('unfinished games', () => {
     expect(record.seats[6]).toMatchObject({ survived: true, diedRound: null });
   });
 
+  it('keeps a Jester who was voted out as a winner when the game is later given up', () => {
+    const { room, id, round } = phoneGame();
+    // Ed is the Jester, and voting them out doesn't end the game.
+    room.setup!.roles[id('Ed')] = 'jester';
+    room.setup!.rules = { ...room.setup!.rules, jesterEnds: false };
+    round('Ed', 0);
+    expect(room.phase).not.toBe('over');
+    const record = mafiaRoomRecord(room, { endedAt: 300_000 }, { unfinished: true })!;
+    expect(record.endReason).toBe('unfinished');
+    const seat = room.members.findIndex((m) => m.id === id('Ed'));
+    expect(record.seats[seat]).toMatchObject({ role: 'jester', won: true });
+    expect(record.seats.filter((s) => s.won)).toHaveLength(1);
+  });
+
   it('records a Mafia game stopped mid-vote, without the votes of the open vote', () => {
     const { room, members, id, run, round } = phoneGame();
     round('Ed', 0);
