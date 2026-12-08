@@ -52,7 +52,7 @@ const NO_KILL_NIGHT_1_FROM: Partial<Record<PresetId, number>> & { classic: numbe
 /**
  * The house rules the group played with (the Lover's partner dying when the Lover is voted out, an unstoppable Serial
  * Killer, "at least half" the votes and a random pick on a tied runoff), suggested from 8 players: without them the
- * Serial Killer games at 8–9 lean towards the Village (about 55% and 63% at 8 and 9).
+ * Serial Killer games at 8–9 lean towards the Village (about 52% and 61%, against 46% and 54% with them).
  */
 const GROUP_RULES: RuleChoices = { loverDayDeath: true, skProtectable: false, votesNeeded: 'half', tieBreak: 'random' };
 const GROUP_RULES_FROM = 8;
