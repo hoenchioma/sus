@@ -238,6 +238,8 @@ export interface UiText {
   howToWin: string;
   tip: string;
   spyPick: string;
+  /** Full's Spy, below 7 players. */
+  spyFrom7: string;
   spyWaiting: (spy: string) => string;
   spyResult: (target: string, side: string) => string;
   spyDone: (target: string) => string;
@@ -358,6 +360,7 @@ const en: UiText = {
   howToWin: 'How to win',
   tip: 'Tip',
   spyPick: 'Choose someone to inspect',
+  spyFrom7: 'Joins at 7 players, as the rulebook advises',
   spyWaiting: (s) => `${s} is inspecting someone…`,
   spyResult: (t, side) => `${t} is on the ${side} side.`,
   spyDone: (t) => `You inspected ${t}.`,
@@ -404,7 +407,7 @@ const en: UiText = {
   pausedByHost: '⏸ The host has paused the game',
   endGame: 'End game',
   powers: 'Characters and powers',
-  preset: { first: 'First game', classic: 'Classic', full: 'Full' },
+  preset: { first: 'Beginner', classic: 'Classic', full: 'Full' },
   rule: { percival: 'Percival', morgana: 'Morgana', mordred: 'Mordred', oberon: 'Oberon', lady: 'Spy', firstCommander: 'First Commander', anonymousVotes: 'Anonymous votes' },
   experimental: 'Unofficial: more than 10 players is a house rule.',
   ladySmall: 'The rulebook recommends the Spy at 7+ players.',
@@ -506,6 +509,7 @@ const bn: UiText = {
   howToWin: 'কীভাবে জিতবেন',
   tip: 'পরামর্শ',
   spyPick: 'কাকে পরীক্ষা করবেন বেছে নিন',
+  spyFrom7: 'নিয়ম বই মেনে ৭ জন খেলোয়াড় হলে যোগ দেবে',
   spyWaiting: (s) => `${s} একজনকে পরীক্ষা করছেন…`,
   spyResult: (t, side) => `${t} ${side} পক্ষের।`,
   spyDone: (t) => `আপনি ${t}-কে পরীক্ষা করলেন।`,
@@ -552,7 +556,7 @@ const bn: UiText = {
   pausedByHost: '⏸ হোস্ট খেলা থামিয়েছেন',
   endGame: 'খেলা শেষ',
   powers: 'চরিত্র ও ক্ষমতা',
-  preset: { first: 'প্রথম খেলা', classic: 'ক্লাসিক', full: 'সম্পূর্ণ' },
+  preset: { first: 'শিক্ষানবিশ', classic: 'ক্লাসিক', full: 'সম্পূর্ণ' },
   rule: { percival: 'মোহন লাল', morgana: 'ঘষেটি বেগম', mordred: 'রায় দুর্লভ', oberon: 'উমিচাঁদ', lady: 'গুপ্তচর', firstCommander: 'প্রথম সেনাপতি', anonymousVotes: 'গোপন ভোট' },
   experimental: 'অনানুষ্ঠানিক: ১০ জনের বেশি খেলোয়াড় একটি ঘরোয়া নিয়ম।',
   ladySmall: 'নিয়ম বই ৭+ খেলোয়াড়ে গুপ্তচর রাখতে বলে।',

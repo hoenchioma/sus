@@ -41,11 +41,31 @@ The two games play by the same rules; only the names, art and narration differ. 
 | **Serial Killer / Lone Wolf** | Neutral | Kills every night. Wins when they're the last one standing, or left one-on-one with a non-Mafia player. While they live, nobody else can win. |
 | **Jester / Fool** | Neutral | Wins by getting voted out. |
 
-House rules cover what a death reveals, whether protectors must switch targets, self-protection, how many votes are needed and how ties are broken, ghost votes for the dead, and more. Presets: Classic, Beginner and Hidden roles. On phones, nights are either *quick tap* (everyone taps at once, so nobody can tell who has a power) or *narrated* (the TV or host phone calls each role in turn). A narrated night starts with everyone tapping **I'm ready**; once they all have (or the host skips waiting), night falls: the night sound and "Everyone, close your eyes", and every living phone shows **Close your eyes** with a 6-second countdown, then goes black. Only then is the first role called. A player kicked, banned or leaving during a game on phones dies, revealed as the death-reveal rule says, and their picks and votes that day or night no longer count; if a kick or ban would end the game, the host confirms it first.
+**Setup.** The suggested mix grows with the player count, one card per player: each count's mix is the one below it plus one role or Villager, so no role ever leaves as more people join. It is built around a setup a group played and liked at 12, with one Mafia member where they had two (with two it leaned Mafia in simulated games): Godfather, Mafia, Serial Killer, Detective, Doctor, Lover, Bodyguard, Vigilante, Mayor, Jester and 2 Villagers. The cards come in this order: Godfather, Doctor, Lover, Vigilante and a Villager at 5, then the Serial Killer (6), Detective (7), Jester (8), Bodyguard (9), Mafia (10), Mayor (11), a Villager (12 and 13), a second Mafia member (14) and a Villager (15); above 15 each player adds a Villager. Each rule the suggestions set switches once: from 8 the group's house rules (the Lover's partner dies when the Lover is voted out, unless roles are hidden on death, an unstoppable Serial Killer, "at least half" the votes to eliminate, a random pick if the runoff is still tied) and "Jester wins, game goes on"; from 14 no kills on night 1. The order was chosen by simulation to keep the Village winning about 42–52% of games; the counts that add a killer (6 and 10) lean Mafia and the ones just before (5 and 9) a little towards the Village (see [docs/mafia-balance.md](docs/mafia-balance.md)). In the setup's **Roles** tab, each role in play has its own power settings right under it:
+
+| Role | Settings under it |
+|---|---|
+| **Godfather / Alpha Wolf** | Looks innocent to the Detective (needs a Detective and another Mafia member in play: alone, the Detective could never find anyone). |
+| **Doctor / Healer** | Can protect themselves: always, once per game or never. Protectors must alternate (shown under the first protector in play; it covers the Doctor, Bodyguard and Lover). |
+| **Bodyguard / Guardian** | Protectors must alternate, when there's no Doctor. |
+| **Lover** | Can protect themselves. Partner dies when the Lover is voted out (locked off unless roles are fully revealed on death: it would give them both away). |
+| **Serial Killer / Lone Wolf** | Protection stops them, or not. |
+
+The **Rules** tab has the presets and the game-wide rules: what a death reveals, no kills on night 1, how many votes are needed and how ties are broken, the Jester, calling dead roles at night (always on unless roles are fully revealed on death, so the calls never tell who has died), and the dead (talking out loud, the ghost chat, ghost guesses, one ghost vote). Choosing a preset sets its suggested roles for the player count as well as its rules:
+
+| Preset | What it does |
+|---|---|
+| **Classic** | The suggested mix and the standard rules. |
+| **Beginner** | Classic's rules with only the simpler roles, and the trickier ones (Serial Killer, Vigilante, Jester, Roleblocker) tucked away. It has its own order: Godfather, Detective, Doctor, Mayor and a Villager at 5, then Mafia (6), Bodyguard (7), Villagers (8, 9), Mafia (10), Lover (11), a Villager (12), Mafia (13) and Villagers (14, 15); no kills on night 1 from 10. |
+| **Hidden roles** | Nothing is revealed on death; the dead can talk and have one ghost vote. |
+| **Ghosts** (phones only) | Roles are never revealed on death (locked while the preset is on, and dead roles are still called at night), and the dead keep playing: a **ghost chat** that only dead players see on their phones (names only, never a role; never shown to the living or the TV), two **ghost guesses** each night (who dies tonight, and someone in the Mafia; a dead Mafia member gets the same two, but their Mafia guess isn't scored), and one **ghost vote**. The guesses are scored on the end screen and count towards the Oracle. As in any game where roles aren't fully revealed on death, the Lover's partner doesn't die when the Lover is voted out (locked off: it would give them both away). It uses the suggested roles, with no kills on night 1 from 10 players instead of 14, to make up for the hidden roles. |
+| **Fewer early deaths** | No kills on night 1 and the Bodyguard dealt early, so people stay in longer; the Godfather looks innocent to the Detective to make up for it, once there's another Mafia member (from 10). It uses the suggested roles, with the Bodyguard dealt from 5 players in the Lover's place; the Lover joins at 9, where the suggestion adds the Bodyguard. The house rules come in at 7. |
+
+On phones, nights are either *quick tap* (everyone taps at once, so nobody can tell who has a power) or *narrated* (the TV or host phone calls each role in turn). A narrated night starts with everyone tapping **I'm ready**; once they all have (or the host skips waiting), night falls: the night sound and "Everyone, close your eyes", and every living phone shows **Close your eyes** with a 6-second countdown, then goes black. Only then is the first role called. A player kicked, banned or leaving during a game on phones dies, revealed as the death-reveal rule says, and their picks and votes that day or night no longer count; if a kick or ban would end the game, the host confirms it first. Unless roles are fully revealed on death, a death is announced without its cause, so nobody learns from "died of heartbreak" who the Lover was. Only living Mafia members see their team's night votes and chat, and the Mafia and ghost chats take one message a second from each player (and so many a night or day).
 
 ### Polashi / Avalon
 
-The game runs over up to five rounds: *chapters* in Polashi, *quests* in Avalon. Each round a commander (Avalon's leader) proposes a team and everyone votes on it. If the team is approved, its members secretly play Success or Betrayal (Avalon: Fail). One Betrayal sinks the round, or two in round 4 with 7+ players. Three successful rounds win it for the good side, unless Mir Jafar / the Assassin then names Mir Madan / Merlin. Three failed rounds, or five rejected teams in a row, win it for evil. For 5–15 players. 11–15 use a house table, tuned from simulated games to put more of a big group on each team while staying as balanced as the official 10-player game: 11: 4/4/5/5/6, 12: 4/4/4/5/6, 13: 4/4/5/5/6, 14–15: 4/5/5/6/6 (see [docs/quest-balance.md](docs/quest-balance.md)).
+The game runs over up to five rounds: *chapters* in Polashi, *quests* in Avalon. Each round a commander (Avalon's leader) proposes a team and everyone votes on it. If the team is approved, its members secretly play Success or Betrayal (Avalon: Fail). One Betrayal sinks the round, or two in round 4 with 7+ players. Three successful rounds win it for the good side, unless Mir Jafar / the Assassin then names Mir Madan / Merlin. Three failed rounds, or five rejected teams in a row, win it for evil. For 5–15 players (11–15 is a house rule).
 
 **Polashi** retells the 1757 Battle of Plassey: the Nawab's loyalists against the East India Company (EIC) and its conspirators, in English or Bangla. **Avalon** is the classic Arthurian version. Each role is listed below as **Polashi name / Avalon name**.
 
@@ -68,7 +88,7 @@ Optional rules:
 - **Spy / Lady of the Lake:** after rounds 2–4, the holder secretly learns one player's side.
 - **Anonymous votes:** hides who voted for or against each team.
 - **Choosing the first commander:** host's pick or random.
-- **Team sizes:** each round's team size follows the table for the player count; the host can change any of them before dealing (from 1 to the number of players), in the phone lobby or on the one-phone setup screen, or go back to the standard sizes.
+- **Team sizes:** each round's team size follows the table for the player count and the characters in play (below); the host can change any of them before dealing (from 1 to the number of players), in the phone lobby or on the one-phone setup screen, or go back to the standard sizes. The phone lobby shows the split and sizes the server will deal with. A dealt game keeps its sizes.
 - **Past votes:** tap a round number on the track, or **Past votes**, to see each team proposed in that round, who voted which way, and how the round went (with secret votes, only the counts until the game ends). On phones and in one-phone mode.
 - **Seating:** in the lobby (and the one-phone setup), drag a player by the ⠿ handle to a new seat, or use the ↑↓ arrows.
 
@@ -76,7 +96,29 @@ On phones, while that last guess is being made, every phone and the TV say at th
 
 On phones, a player kicked, banned or leaving during a game keeps their seat: it approves every team and plays Success. The host's **Skip waiting** proposes a random team for a stuck commander, picks at random for a stuck Spy, and makes a random final guess if nobody on the evil side is there to make it.
 
-Presets: First game, Classic and Full.
+**Presets:** **Full** (the default for a new room and a new one-phone game: every character that fits at the player count, and the Spy from 7 players), **Classic** (Mohon Lal / Percival and Ghoseti Begum / Morgana) and **Beginner** (no extra characters; it used to be called First game). Rooms and one-phone setups saved before keep their settings.
+
+Each preset has its own table, tuned from simulated games so the good side wins about half the time at every player count (good / evil, then the team size for rounds 1–5; see [docs/quest-balance.md](docs/quest-balance.md)). From 7 players up the tables only grow: adding a player never makes a round's team, the total places on teams, or the good or evil count smaller.
+
+| Players | Beginner | Classic | Full |
+|---|---|---|---|
+| 5 | 3/2: 2/3/2/3/3 | same | same |
+| 6 | 4/2: 2/3/4/3/4 | same | same |
+| 7 | 4/3: 3/3/4/4/4 | 4/3: 3/4/4/4/4 | 4/3: 3/4/4/4/4 |
+| 8 | 5/3: 3/4/4/5/5 | 5/3: 3/4/5/5/5 | 5/3: 4/4/4/4/5 |
+| 9 | 6/3: 3/4/4/5/5 | 6/3: 4/5/5/5/5 | 5/4: 4/4/4/4/5 |
+| 10 | 6/4: 3/4/4/5/5 | 6/4: 4/5/5/5/5 | 6/4: 4/4/4/4/5 |
+| 11 | 7/4: 4/4/5/5/5 | 7/4: 4/5/5/5/6 | 7/4: 4/4/4/4/5 |
+| 12 | 7/5: 4/4/5/5/6 | 7/5: 4/5/5/5/6 | 8/4: 4/4/4/5/5 |
+| 13 | 8/5: 4/5/5/5/6 | 8/5: 4/5/5/6/6 | 9/4: 4/4/4/5/5 |
+| 14 | 9/5: 4/5/5/6/7 | 9/5: 4/5/5/6/7 | 10/4: 4/4/4/5/5 |
+| 15 | 10/5: 5/5/5/6/7 | 10/5: 5/5/5/6/7 | 10/5: 4/4/4/5/5 |
+
+- The 5–10 Beginner sizes are the official ones, except 7.
+- Full leaves the Spy out below 7 players, as the rulebook advises, and brings it in when the room reaches 7; a Spy the host turns on or off stays that way. Even so, Full leans good at 5–6 (about 58–59%) whatever the sizes; the balance meter says so.
+- Full leans good at 8 (about 61%, as on the official table): its characters want big teams at 8 and small ones from 10 up, and teams that only grow can't have both. The balance meter says so.
+- Full at 15 keeps 10 good / 5 evil, with smaller teams, so every Polashi card has a named character.
+- The table follows the characters that are on, not the preset's name. A preset's own characters get its table. Any other mix gets whichever table the balance meter rates closest to even: Oberon alone at 10+ plays with Full's table, for example, and Full without Oberon at 11+ with Beginner's or Classic's.
 
 ### Chameleon
 
@@ -136,7 +178,7 @@ npm run build        # typecheck + production build
 npm run dev          # web app on http://localhost:5173 (Mode 1 works on its own)
 npm run dev:server   # Mode 2: builds the web app and serves it + rooms on http://localhost:8787
 npm run typecheck    # tsc across engine, web and server
-npm run e2e          # simulated games (Mafia, Polashi, Avalon, the hidden-word game and Codenames) plus host hand-over, rejoin-by-name, room (offline, kick, leave, ban), test mode and stats (unfinished games) checks: starts the local Worker and plays full games with bot phones in Chromium
+npm run e2e          # simulated games (Mafia and its Ghosts preset, Polashi, Avalon, the hidden-word game and Codenames) plus host hand-over, rejoin-by-name, room (offline, kick, leave, ban), test mode and stats (unfinished games) checks: starts the local Worker and plays full games with bot phones in Chromium
 ```
 
 For Mode 2 with hot reload, run `npm run dev:server` and `npm run dev` side by side; Vite proxies `/api` to the local Worker.

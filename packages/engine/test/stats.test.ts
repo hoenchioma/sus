@@ -9,6 +9,7 @@ import {
   newGame,
   quest,
   questRoomRecord,
+  RECORD_VERSION,
   setStep,
   tick,
   trackerRecord,
@@ -226,7 +227,10 @@ describe('unfinished Polashi / Avalon games', () => {
     expect(g.state().phase).toBe('propose');
     const record = g.record()!;
     expectAnonymous(record, g.members);
-    expect(record).toMatchObject({ family: 'quest', winner: 'none', endReason: 'unfinished', rounds: 0, players: 5 });
+    expect(record).toMatchObject({ family: 'quest', winner: 'none', endReason: 'unfinished', rounds: 0, players: 5, version: RECORD_VERSION });
+    // The team sizes the game was dealt with: the tables differ by preset, and change between versions.
+    expect(record.settings).toMatchObject({ teams: g.room.setup!.teams!.sizes });
+    expect(RECORD_VERSION).toBe(3);
     expect(record.seats.some((s) => s.won)).toBe(false);
     expect(record.seats[0]!.stats).toMatchObject({ approves: 1 });
     expect((record.timeline as { stoppedAt: unknown }).stoppedAt).toMatchObject({ phase: 'propose', chapter: 1, rejections: 1, team: null });
