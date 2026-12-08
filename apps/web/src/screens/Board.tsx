@@ -336,7 +336,7 @@ function DayPanel({ game, step, skin, setStep }: { game: Game; step: DayStep; sk
         )}
         {info.blockedPartner && (
           <p className="mt-3 rounded-2xl bg-rose/15 px-4 py-2 text-sm font-bold text-rose">
-            💗 {nameOf(setup, info.blockedPartner)} was watched over by the {skin.roles.lover.name} last night and can't vote today.
+            💗 Protected by the {skin.roles.lover.name} last night, {nameOf(setup, info.blockedPartner)} is feeling sick and can't vote today.
           </p>
         )}
       </Card>

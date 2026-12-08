@@ -24,7 +24,7 @@ export function AnnouncementCard({
             {e.role && <RoleArt role={e.role} skin={skinId} dead={a.kind !== 'mayor'} className={big ? 'h-24 w-24' : 'h-12 w-12'} />}
             <div className="text-left">
               {e.note === 'partner' ? (
-                <span className="font-bold text-rose">💗 {e.name} was watched over by the {skin.roles.lover.name} last night and can't vote today</span>
+                <span className="font-bold text-rose">💗 Protected by the {skin.roles.lover.name} last night, {e.name} is feeling sick and can't vote today</span>
               ) : e.note === 'code' ? (
                 <span className="text-4xl font-black tracking-widest">{e.text}</span>
               ) : (
