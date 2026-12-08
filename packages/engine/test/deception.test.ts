@@ -1,0 +1,84 @@
+import { describe, expect, it } from 'vitest';
+import { applyDeception, createDeceptionRoom, joinDeception, viewDeception, type DeceptionCommand } from '../src/deception';
+
+function setup(count = 6, witness = true) {
+  let n = 0;
+  const env = { now: 100, random: () => 0.35, id: () => `id-${++n}` };
+  const room = createDeceptionRoom('ABCD', env.now);
+  for (let i = 0; i < count; i++) expect(typeof joinDeception(room, `Player ${i}`, env)).toBe('object');
+  const host = room.hostId!;
+  const send = (id: string, command: DeceptionCommand) => applyDeception(room, id, command, env);
+  if (witness) expect(send(host, { type: 'configure', settings: { accomplice: true, witness: true } })).toBeNull();
+  expect(send(host, { type: 'start' })).toBeNull();
+  return { room, env, host, send };
+}
+
+describe('Deception on phones', () => {
+  it('deals public cards but keeps the roles and answer out of other phones and the TV', () => {
+    const { room, send } = setup();
+    const killer = Object.keys(room.roles).find((id) => room.roles[id] === 'murderer')!;
+    const witness = Object.keys(room.roles).find((id) => room.roles[id] === 'witness')!;
+    const other = Object.keys(room.roles).find((id) => room.roles[id] === 'investigator')!;
+    expect(send(killer, { type: 'crime', clue: 1, means: 2 })).toBeNull();
+    const publicView = viewDeception(room, other);
+    expect(publicView.players.find((p) => p.id === killer)?.hand?.clues).toHaveLength(4);
+    expect(publicView.solution).toBeNull();
+    expect(publicView.suspects).toEqual([]);
+    expect(publicView.roles).toBeUndefined();
+    const tv = viewDeception(room, 'tv');
+    expect(tv.solution).toBeNull();
+    expect(tv.suspects).toEqual([]);
+    expect(tv.roles).toBeUndefined();
+    expect(viewDeception(room, witness).suspects).toEqual(
+      [killer, Object.keys(room.roles).find((id) => room.roles[id] === 'accomplice')!].sort());
+    expect(viewDeception(room, witness).solution).toBeNull();
+    expect(viewDeception(room, killer).solution?.clue).toBe(room.hands[killer]?.clues[1]);
+  });
+
+  it('requires six markers, swaps only an orange tile, then finishes after three presentation rounds', () => {
+    const { room, send, host } = setup(4, false);
+    const killer = Object.keys(room.roles).find((id) => room.roles[id] === 'murderer')!;
+    expect(send(killer, { type: 'crime', clue: 0, means: 0 })).toBeNull();
+    expect(send(host, { type: 'next' })).toBe('Place all six markers first');
+    for (let round = 1; round <= 3; round++) {
+      for (let tile = 0; tile < 6; tile++) {
+        if (room.tiles[tile]?.bullet === null) expect(send(host, { type: 'bullet', tile, option: 0 })).toBeNull();
+      }
+      expect(send(host, { type: 'next' })).toBeNull();
+      expect(room.phase).toBe('presentation');
+      for (let speaker = 0; speaker < 2; speaker++) {
+        expect(send(host, { type: 'next', discard: 2 })).toBeNull();
+      }
+      if (round < 3) {
+        expect(send(host, { type: 'next', discard: 1 })).toBe('Choose an orange tile to replace');
+        expect(room.phase).toBe('presentation');
+        expect(send(host, { type: 'next', discard: 2 })).toBeNull();
+        expect(room.tiles[0]?.tile.id).toBe('cause');
+        expect(room.tiles[1]?.tile.id.startsWith('location')).toBe(true);
+        expect(room.tiles[2]?.bullet).toBeNull();
+      } else {
+        expect(send(host, { type: 'next' })).toBeNull();
+        expect(room.phase).toBe('over');
+        expect(room.winner).toBe('murderer');
+      }
+    }
+  });
+
+  it('spends one badge per wrong solve and makes the Witness reversal decide a correct solve', () => {
+    const { room, send } = setup();
+    const killer = Object.keys(room.roles).find((id) => room.roles[id] === 'murderer')!;
+    const witness = Object.keys(room.roles).find((id) => room.roles[id] === 'witness')!;
+    const other = Object.keys(room.roles).find((id) => room.roles[id] === 'investigator')!;
+    expect(send(killer, { type: 'crime', clue: 1, means: 2 })).toBeNull();
+    expect(send(other, { type: 'solve', player: other, clue: 1, means: 2 })).toBe('Choose another player');
+    expect(send(other, { type: 'solve', player: killer, clue: 0, means: 2 })).toBeNull();
+    expect(send(other, { type: 'solve', player: killer, clue: 1, means: 2 })).toBe('You have no solve attempt left');
+    const another = Object.keys(room.roles).find((id) => room.roles[id] === 'investigator' && id !== other)!;
+    expect(send(another, { type: 'solve', player: killer, clue: 1, means: 2 })).toBeNull();
+    expect(room.phase).toBe('reversal');
+    expect(send(killer, { type: 'reversal', player: witness })).toBeNull();
+    expect(room.winner).toBe('murderer');
+    expect(viewDeception(room, 'tv').roles).toEqual(room.roles);
+  });
+});
+
