@@ -38,7 +38,7 @@ export const otherTeam = (team: GridTeam): GridTeam => (team === 'a' ? 'b' : 'a'
 
 export interface GridSettings {
   mode: GridMode;
-  /** The language the board is dealt in. Each phone can still show its own interface language. */
+  /** The language the board is dealt in. The interface around it is always English. */
   lang: WordLang;
 }
 
