@@ -471,11 +471,12 @@ async function roomRules(base) {
     // 1. A guesser's phone goes offline: still in the board, still counted, the host is told; their vote is waited for.
     g2.socket.close();
     await wsUntil(() => host.options?.offline?.some((o) => o.name === g2.name), "the host's offline notice");
-    if (g1.options?.offline) throw new Error('a player who is not the host sees the offline notice');
     const x = own()[0];
     command(g1, { type: 'vote', card: x });
     await wsUntil(() => host.view.board.votes.length === 1, 'the first vote');
     await sleep(300);
+    // Checked only now: g1's phone has had the updates after its own vote, so it can't be behind the host's notice.
+    if (g1.options?.offline) throw new Error('a player who is not the host sees the offline notice');
     if (host.view.board.cards[x].revealed) throw new Error('a vote settled without the offline guesser');
     if (host.view.board.needed !== 2 || host.view.board.voters !== 2) throw new Error(`an offline guesser changed the majority: ${host.view.board.needed}/${host.view.board.voters}`);
     if (host.view.players.find((p) => p.name === g2.name).absent) throw new Error('an offline guesser was taken out');
@@ -501,7 +502,9 @@ async function roomRules(base) {
     await wsUntil(() => g2.view.you?.out === 'kicked', "the kicked guesser's phone to show they're out");
     if (g2.socket.readyState !== WebSocket.OPEN) throw new Error("a kicked guesser's phone was closed");
     // The host's update comes over its own socket and can land after the kicked phone's (on the live site it does).
-    await wsUntil(() => !host.view.board.votes.length && host.view.board.needed === 1, "the kicked guesser's vote to be dropped on the host's phone");
+    await wsUntil(() => !host.view.board.votes.length && host.view.board.needed === 1, "the kicked guesser's vote to be dropped on the host's phone").catch(() => {
+      throw new Error(`a kicked guesser's vote still counts: ${JSON.stringify({ votes: host.view.board.votes, needed: host.view.board.needed })}`);
+    });
     if (host.view.board.cards[y].revealed) throw new Error('a kick settled a vote');
     const kickedTried = await errorOf(g2, { type: 'vote', card: y });
     if (!/not in this game/.test(kickedTried)) throw new Error(`a kicked guesser could vote: ${kickedTried}`);
