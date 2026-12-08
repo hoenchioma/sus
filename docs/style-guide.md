@@ -358,8 +358,11 @@ For the interface, the README and the docs alike:
   fallback. Test names are sentences that state the behaviour:
   `it('keeps a Jester who was voted out as a winner when the game is later given up', ...)`.
 - **Every bug fix gets a test** that fails without it; a review fix usually comes with one ("Tests for each fix").
-- **Fuzz tests** (`fuzz.test.ts`) play many whole Mafia games with random legal moves across rule variants and check
-  that nothing gets stuck, crashes or leaks a role into any view. `FUZZ_GAMES` raises the count locally.
+- **Fuzz tests**: each game with a phone room has a fuzz suite that plays many whole games with random legal moves
+  and checks that nothing gets stuck or crashes and that no view leaks what its viewer may not know: `fuzz.test.ts`
+  (Mafia, across rule variants), `fuzz: quest rooms` in `quest-online.test.ts` (roles, `knows`, and the stats records
+  through `expectAnonymous`) and `fuzz: word game rooms` in `words.test.ts` (the impostor and the word).
+  `FUZZ_GAMES` raises the count for all of them. A new game adds one.
   `bots.test.ts` (Mafia, Polashi/Avalon, Chameleon) and `grid-bot.test.ts` play the dummies through whole games with
   seeded randomness, checking that every move is accepted and nothing gets stuck; they don't check views.
 - **Deterministic**: tests never use real randomness or time. Build `Env` with a seeded generator and a counter for
