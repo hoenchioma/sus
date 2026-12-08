@@ -14,6 +14,7 @@ import { canStandIn, chooseHost, forgetOwner, HOST_GRACE_MS, handOverHost, hostI
 import { banMember, BANNED_MESSAGE, isBanned, leaveGame, nextGameMembers, offlinePlayers, takeOut, unban, type Ban, type OutReason } from '../core/people';
 import type { WordLang } from '../words/topics';
 import { GRID_WORD_LISTS } from './wordlists';
+import { GRID_THEMES, isLinkWord, themesOfWord, type GridTheme } from './themes';
 
 type PlayerId = string;
 
@@ -21,6 +22,9 @@ export type GridTeam = 'a' | 'b';
 export const GRID_TEAMS: GridTeam[] = ['a', 'b'];
 export type CardKind = GridTeam | 'neutral' | 'assassin';
 export type GridMode = 'host' | 'vote';
+/** How linked the board's words are: at random, or with clusters of words that share a theme, split between kinds. */
+export type GridHardness = 'easy' | 'medium' | 'hard';
+export const GRID_HARDNESS: GridHardness[] = ['easy', 'medium', 'hard'];
 
 export const GRID_CARDS = 25;
 /** The starting team has one word more, to make up for going first. */
@@ -33,6 +37,8 @@ export const MIN_TEAM_PLAYERS = 2;
 export const MAX_CLUE_COUNT = 9;
 /** Words dealt recently are kept off the next boards while the list has enough others. */
 const RECENT_WORDS = 150;
+/** Words the host may replace on one board before play: enough for the odd unknown word, not for re-rolling it. */
+export const MAX_REPLACES = 10;
 
 export const otherTeam = (team: GridTeam): GridTeam => (team === 'a' ? 'b' : 'a');
 
@@ -40,7 +46,12 @@ export interface GridSettings {
   mode: GridMode;
   /** The language the board is dealt in. The interface around it is always English. */
   lang: WordLang;
+  /** Missing in rooms saved before it existed: see `hardnessOf`. */
+  hardness?: GridHardness;
 }
+
+/** The room's board hardness; a room saved before the setting existed deals medium boards. */
+export const hardnessOf = (settings: GridSettings): GridHardness => settings.hardness ?? 'medium';
 
 export interface GridCard {
   word: string;
@@ -70,6 +81,8 @@ export interface GridBoard {
   last: number | null;
   /** Leaders replaced or taken out during this board: they've seen the key, so they don't vote until the next one. */
   sawKey?: PlayerId[];
+  /** Cards whose word the host replaced before play, in order (a card can appear more than once). */
+  replaced?: number[];
 }
 
 export interface GridRoom {
@@ -115,6 +128,11 @@ export type GridAdmin =
   /** Says whose turn it was meant for, so a tap that lands after the turn has passed does nothing. */
   | { kind: 'reveal'; card: number; team: GridTeam }
   | { kind: 'endTurn'; team: GridTeam }
+  /**
+   * Before play starts: swaps a word nobody knows for another, keeping the card's kind. See `boardUntouched`. Says which
+   * word it was meant for, so a repeated tap doesn't replace the new word too.
+   */
+  | { kind: 'replaceWord'; card: number; word?: string }
   /** In the lobby: out of the lobby. During a board: out of it, watching, and back for the next one. */
   | { kind: 'kick'; player: PlayerId }
   /** Out like a kick, and can't come back to the room until unbanned. */
@@ -135,7 +153,7 @@ export function createGridRoom(code: string, now: number): GridRoom {
     members: [],
     hostId: null,
     hostLostAt: null,
-    settings: { mode: 'host', lang: 'en' },
+    settings: { mode: 'host', lang: 'en', hardness: 'medium' },
     leaders: { a: null, b: null },
     teams: {},
     phase: 'lobby',
@@ -290,30 +308,145 @@ export function startProblem(room: GridRoom): string | null {
   return null;
 }
 
+/** How many clusters of linked words a board gets at each hardness, and how they're made. */
+const CLUSTERS: Record<Exclude<GridHardness, 'easy'>, { count: number; min: number; max: number; linkWeight: number; assassin: number }> = {
+  // Two small clusters among random words: a clue has to steer around a near miss or two.
+  medium: { count: 2, min: 3, max: 4, linkWeight: 1, assassin: 0.3 },
+  // Four bigger clusters, favouring words with two meanings (which tie the clusters to each other), and usually the
+  // assassin hiding in one of them.
+  hard: { count: 4, min: 4, max: 5, linkWeight: 4, assassin: 0.75 },
+};
+
+export interface DealtBoard {
+  starter: GridTeam;
+  cards: { word: string; kind: CardKind }[];
+  /** The linked words dealt on purpose (by card index), one cluster per theme. Easy boards have none. */
+  clusters: { theme: GridTheme; cards: number[] }[];
+}
+
+/** Picks `n` different items, each with a chance in proportion to its weight. */
+function weightedPicks<T>(items: readonly T[], n: number, weight: (item: T) => number, random: () => number): T[] {
+  const left = [...items];
+  const out: T[] = [];
+  while (out.length < n && left.length) {
+    let r = random() * left.reduce((sum, item) => sum + weight(item), 0);
+    let i = 0;
+    while (i < left.length - 1 && (r -= weight(left[i]!)) >= 0) i++;
+    out.push(left.splice(i, 1)[0]!);
+  }
+  return out;
+}
+
+/**
+ * Deals a board's 25 words and their kinds, keeping recent words off it while the list has enough others. Easy: the
+ * words at random. Medium and hard: a few themes each give several words (a cluster), the rest are random; each
+ * cluster is split across kinds (always a word of each team, on bigger ones a bystander or the assassin too), so a
+ * clue for one team's words in it also pulls towards the other team's. Uses only `random`.
+ */
+export function dealBoard(lang: WordLang, hardness: GridHardness, recent: readonly string[], random: () => number): DealtBoard {
+  const list = GRID_WORD_LISTS[lang];
+  const fresh = list.filter((w) => !recent.includes(w));
+  const pool = fresh.length >= GRID_CARDS ? fresh : list;
+  if (hardness === 'easy') {
+    const words = shuffle(pool, random).slice(0, GRID_CARDS);
+    const starter: GridTeam = random() < 0.5 ? 'a' : 'b';
+    const kinds = shuffle<CardKind>(
+      [
+        ...Array<CardKind>(STARTER_WORDS).fill(starter),
+        ...Array<CardKind>(OTHER_WORDS).fill(otherTeam(starter)),
+        ...Array<CardKind>(NEUTRAL_WORDS).fill('neutral'),
+        'assassin',
+      ],
+      random,
+    );
+    return { starter, cards: words.map((word, i) => ({ word, kind: kinds[i]! })), clusters: [] };
+  }
+  const shape = CLUSTERS[hardness];
+  const starter: GridTeam = random() < 0.5 ? 'a' : 'b';
+  const available = new Set(pool);
+  const clusters: { theme: GridTheme; words: string[] }[] = [];
+  for (const theme of shuffle(Object.keys(GRID_THEMES[lang]) as GridTheme[], random)) {
+    if (clusters.length >= shape.count) break;
+    const size = shape.min + Math.floor(random() * (shape.max - shape.min + 1));
+    const options = GRID_THEMES[lang][theme].filter((w) => available.has(w));
+    if (options.length < size) continue;
+    const words = weightedPicks(options, size, (w) => (isLinkWord(lang, w) ? shape.linkWeight : 1), random);
+    for (const w of words) available.delete(w);
+    clusters.push({ theme, words });
+  }
+  const linked = clusters.reduce((n, c) => n + c.words.length, 0);
+  const filler = shuffle([...available], random).slice(0, GRID_CARDS - linked);
+
+  // The kinds still to hand out.
+  const left: Record<CardKind, number> = { a: 0, b: 0, neutral: NEUTRAL_WORDS, assassin: 1 };
+  left[starter] = STARTER_WORDS;
+  left[otherTeam(starter)] = OTHER_WORDS;
+  const take = (kind: CardKind): CardKind => {
+    left[kind] -= 1;
+    return kind;
+  };
+  // Any kind but the assassin, in proportion to how many of each are left.
+  const draw = (): CardKind => take(weightedPicks((['a', 'b', 'neutral'] as const).filter((k) => left[k] > 0), 1, (k) => left[k], random)[0]!);
+  const withAssassin = clusters.length && random() < shape.assassin ? Math.floor(random() * clusters.length) : -1;
+  const entries: { word: string; kind: CardKind; cluster: number }[] = [];
+  clusters.forEach((c, i) => {
+    const kinds: CardKind[] = [take('a'), take('b')];
+    if (i === withAssassin) kinds.push(take('assassin'));
+    else if (c.words.length >= 4) kinds.push(take('neutral'));
+    while (kinds.length < c.words.length) kinds.push(draw());
+    shuffle(kinds, random).forEach((kind, j) => entries.push({ word: c.words[j]!, kind, cluster: i }));
+  });
+  const rest = shuffle(
+    (Object.keys(left) as CardKind[]).flatMap((k) => Array<CardKind>(left[k]).fill(k)),
+    random,
+  );
+  filler.forEach((word, i) => entries.push({ word, kind: rest[i]!, cluster: -1 }));
+  const placed = shuffle(entries, random);
+  return {
+    starter,
+    cards: placed.map(({ word, kind }) => ({ word, kind })),
+    clusters: clusters.map((c, i) => ({ theme: c.theme, cards: placed.flatMap((e, j) => (e.cluster === i ? [j] : [])) })),
+  };
+}
+
+/**
+ * A word to put in place of `old` on the board: never one on it, and off recent boards while the list has others.
+ * On medium and hard boards, a word from one of the old word's themes if one is free (the theme with the most words
+ * on the board first), so the board stays as linked as it was; otherwise any word.
+ */
+export function replacementWord(lang: WordLang, hardness: GridHardness, board: readonly string[], recent: readonly string[], old: string, random: () => number): string | null {
+  const onBoard = new Set(board);
+  const fresh = (w: string) => !onBoard.has(w) && !recent.includes(w);
+  const pick = (words: string[]) => (words.length ? words[Math.floor(random() * words.length)]! : null);
+  if (hardness !== 'easy') {
+    const themes = themesOfWord(lang, old)
+      .map((theme) => ({ theme, n: GRID_THEMES[lang][theme].filter((w) => w !== old && onBoard.has(w)).length }))
+      .sort((x, y) => y.n - x.n);
+    for (const { theme } of themes) {
+      const word = pick(GRID_THEMES[lang][theme].filter(fresh));
+      if (word) return word;
+    }
+  }
+  const list = GRID_WORD_LISTS[lang];
+  return pick(list.filter(fresh)) ?? pick(list.filter((w) => !onBoard.has(w)));
+}
+
+/** Nothing has happened on the board yet: no clue typed, no vote, no word revealed, the first turn still on. */
+export const boardUntouched = (b: GridBoard) =>
+  b.turn === b.starter && b.guesses === 0 && !b.clue && Object.keys(b.votes).length === 0 && b.cards.every((c) => !c.revealed);
+
 function deal(room: GridRoom, env: Env): string | null {
   everyoneBackIn(room);
   const problem = startProblem(room);
   if (problem) return problem;
   // Leaders are on their own teams, whatever the mode, so switching to vote mode later keeps them there.
   for (const team of GRID_TEAMS) room.teams[room.leaders[team]!] = team;
-  const list = GRID_WORD_LISTS[room.settings.lang];
-  const fresh = list.filter((w) => !room.recent.includes(w));
-  const words = shuffle(fresh.length >= GRID_CARDS ? fresh : list, env.random).slice(0, GRID_CARDS);
-  const starter: GridTeam = env.random() < 0.5 ? 'a' : 'b';
-  const kinds = shuffle<CardKind>(
-    [
-      ...Array<CardKind>(STARTER_WORDS).fill(starter),
-      ...Array<CardKind>(OTHER_WORDS).fill(otherTeam(starter)),
-      ...Array<CardKind>(NEUTRAL_WORDS).fill('neutral'),
-      'assassin',
-    ],
-    env.random,
-  );
+  const { starter, cards } = dealBoard(room.settings.lang, hardnessOf(room.settings), room.recent, env.random);
   room.boards += 1;
   room.board = {
     number: room.boards,
     starter,
-    cards: words.map((word, i) => ({ word, kind: kinds[i]!, revealed: false })),
+    cards: cards.map(({ word, kind }) => ({ word, kind, revealed: false })),
     turn: starter,
     clue: null,
     guesses: 0,
@@ -322,7 +455,7 @@ function deal(room: GridRoom, env: Env): string | null {
     ending: null,
     last: null,
   };
-  room.recent = [...room.recent, ...words].slice(-RECENT_WORDS);
+  room.recent = [...room.recent, ...cards.map((c) => c.word)].slice(-RECENT_WORDS);
   room.phase = 'play';
   cue(room, `turn:${starter}`);
   return null;
@@ -424,6 +557,7 @@ export function applyGrid(room: GridRoom, playerId: PlayerId, cmd: GridCommand, 
       const s = cmd.settings ?? {};
       if (s.mode === 'host' || s.mode === 'vote') room.settings.mode = s.mode;
       if (s.lang === 'en' || s.lang === 'bn') room.settings.lang = s.lang;
+      if (GRID_HARDNESS.includes(s.hardness as GridHardness)) room.settings.hardness = s.hardness;
       return null;
     }
 
@@ -543,6 +677,24 @@ function admin(room: GridRoom, action: GridAdmin, env: Env): string | null {
       reveal(room, action.card);
       return null;
     }
+    case 'replaceWord': {
+      // Only while nobody has used the board: a clue or a guess may already have built on the word.
+      if (!b || !boardUntouched(b)) return 'Words can only be replaced before play starts';
+      if (!isCard(room, action.card)) return 'Pick a word';
+      // A host who leads a team (or did on this board) has seen the key: swapping words would let them steer the board.
+      if (GRID_TEAMS.some((t) => room.leaders[t] === room.hostId) || b.sawKey?.includes(room.hostId!)) return "You've seen the key, so you can't replace words";
+      const card = b.cards[action.card]!;
+      if (action.word !== undefined && action.word !== card.word) return null;
+      if ((b.replaced?.length ?? 0) >= MAX_REPLACES) return `At most ${MAX_REPLACES} words can be replaced on one board`;
+      const words = b.cards.map((c) => c.word);
+      const word = replacementWord(room.settings.lang, hardnessOf(room.settings), words, room.recent, card.word, env.random);
+      if (!word) return 'There is no other word to put there';
+      // The kind stays, so the leaders' keys don't change.
+      card.word = word;
+      b.replaced = [...(b.replaced ?? []), action.card];
+      room.recent = [...room.recent, word].slice(-RECENT_WORDS);
+      return null;
+    }
     case 'endTurn':
       // A double tap, or one sent just as the turn ended some other way, mustn't end the next team's turn too.
       if (!b || action.team !== b.turn) return null;
@@ -616,7 +768,7 @@ export interface GridRoomView {
   kind: 'grid';
   code: string;
   phase: GridRoom['phase'];
-  settings: GridSettings;
+  settings: Required<GridSettings>;
   hostName: string | null;
   /** `absent`: out of this board (kicked, left, banned, or arrived mid-board); `out` says why. */
   players: { id: PlayerId; name: string; connected: boolean; absent: boolean; out?: OutReason; isHost: boolean; team: GridTeam | null; leader: GridTeam | null }[];
@@ -634,6 +786,8 @@ export interface GridRoomView {
     leader: GridTeam | null;
     /** Vote mode: on the team whose turn it is, and not its leader. */
     canVote: boolean;
+    /** The host, before play, who hasn't led a team on this board: they may replace a word. */
+    canReplace: boolean;
     vote: number | 'end' | null;
   } | null;
   board: {
@@ -654,6 +808,10 @@ export interface GridRoomView {
     winner: GridTeam | null;
     ending: GridBoard['ending'];
     last: number | null;
+    /** Nothing has happened on the board yet, so the host can still replace a word (see `boardUntouched`). */
+    fresh: boolean;
+    /** Until the first clue: the cards whose word the host replaced, so leaders planning it notice the new words. */
+    replaced: number[];
   } | null;
   cue: GridRoom['cue'];
   tvConnected: boolean;
@@ -674,7 +832,7 @@ export function viewGrid(room: GridRoom, viewer: PlayerId | 'tv'): GridRoomView 
     kind: 'grid',
     code: room.code,
     phase: room.phase,
-    settings: room.settings,
+    settings: { ...room.settings, hardness: hardnessOf(room.settings) },
     hostName: room.hostId ? nameOf(room, room.hostId) : null,
     players: room.members.map((m) => ({
       id: m.id,
@@ -697,6 +855,7 @@ export function viewGrid(room: GridRoom, viewer: PlayerId | 'tv'): GridRoomView 
           team: myTeam,
           leader: myLead,
           canVote: voting && !me.absent && myLead === null && myTeam === b!.turn && !b!.sawKey?.includes(me.id),
+          canReplace: room.phase === 'play' && !!b && boardUntouched(b) && me.id === room.hostId && myLead === null && !b.sawKey?.includes(me.id),
           vote: !me.absent ? b?.votes[me.id] ?? null : null,
         }
       : null,
@@ -716,6 +875,9 @@ export function viewGrid(room: GridRoom, viewer: PlayerId | 'tv'): GridRoomView 
           winner: b.winner,
           ending: b.ending,
           last: b.last,
+          fresh: room.phase === 'play' && boardUntouched(b),
+          // Until the first clue (a guesser's early vote doesn't count): that's when leaders plan around the words.
+          replaced: room.phase === 'play' && !b.clue && b.guesses === 0 && b.turn === b.starter && b.cards.every((c) => !c.revealed) ? [...new Set(b.replaced ?? [])] : [],
         }
       : null,
     cue: room.cue,

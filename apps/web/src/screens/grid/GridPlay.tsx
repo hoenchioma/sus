@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
 import { grid } from '@sus/engine';
 import { Button, Card, Chip, Screen, Sheet } from '../../components/ui';
@@ -268,6 +268,7 @@ function Lobby({ view, text, send, switchGame }: { view: View; text: GridText; s
   }, [url]);
   const configure = (settings: Partial<grid.GridSettings>) => send({ type: 'configure', settings });
   const mode = view.settings.mode;
+  const hardness = view.settings.hardness;
   const problem = view.problem;
 
   return (
@@ -303,12 +304,22 @@ function Lobby({ view, text, send, switchGame }: { view: View; text: GridText; s
               English
             </Chip>
           </Setting>
+          <Setting label={t.hardness} hint={t.hardnesses[hardness].hint}>
+            {grid.GRID_HARDNESS.map((h) => (
+              <Chip key={h} active={hardness === h} onClick={() => configure({ hardness: h })}>
+                {t.hardnesses[h].name}
+              </Chip>
+            ))}
+          </Setting>
         </>
       ) : (
         <Card>
           <div className="text-xs font-black uppercase tracking-widest text-haze">{t.mode}</div>
           <div className="mt-1 text-xl font-black">{t.modes[mode].name}</div>
           <p className="mt-1 text-sm text-mist">{t.modes[mode].hint}</p>
+          <div className="mt-3 text-xs font-black uppercase tracking-widest text-haze">{t.hardness}</div>
+          <div className="mt-1 font-black">{t.hardnesses[hardness].name}</div>
+          <p className="mt-1 text-sm text-mist">{t.hardnesses[hardness].hint}</p>
         </Card>
       )}
       {mode === 'vote' ? <VoteTeams view={view} text={text} send={send} /> : <HostLeaders view={view} text={text} send={send} />}
@@ -545,7 +556,7 @@ function ClueEntry({ view, text, send }: { view: View; text: GridText; send: Sen
   );
 }
 
-type Pending = { kind: 'reveal'; card: number } | { kind: 'vote'; card: number } | { kind: 'end' } | null;
+type Pending = { kind: 'reveal'; card: number } | { kind: 'vote'; card: number } | { kind: 'replace'; card: number } | { kind: 'end' } | null;
 
 function Board({ view, text, send }: { view: View; text: GridText; send: Send }) {
   const you = view.you!;
@@ -554,6 +565,11 @@ function Board({ view, text, send }: { view: View; text: GridText; send: Send })
   const [showKey, setShowKey] = useState(true);
   const [hostPick, setHostPick] = useState(false);
   const [pending, setPending] = useState<Pending>(null);
+  // Before play, the host can swap words nobody knows: a tap then picks the word to replace.
+  const [replacing, setReplacing] = useState(false);
+  // A host who leads a team, or led one on this board, has seen the key: the server refuses their swaps.
+  const canReplace = you.canReplace;
+  const swapping = canReplace && replacing;
 
   const vote = view.settings.mode === 'vote';
   const leading = you.leader !== null;
@@ -566,16 +582,23 @@ function Board({ view, text, send }: { view: View; text: GridText; send: Send })
   // another word revealed meanwhile doesn't touch the host's (that update can land just as they tap). A guesser's
   // confirm promises their vote reveals the word, so it goes once that's no longer true (a reveal clears every vote).
   const pendingGone =
-    pending !== null && pending.kind !== 'end' && (!!b.cards[pending.card]?.revealed || (pending.kind === 'vote' && !decides(pending.card)));
+    pending !== null &&
+    pending.kind !== 'end' &&
+    (!!b.cards[pending.card]?.revealed || (pending.kind === 'vote' && !decides(pending.card)) || (pending.kind === 'replace' && !b.fresh));
   useEffect(() => setPending(null), [b.turn, b.number]);
   useEffect(() => {
     if (pendingGone) setPending(null);
   }, [pendingGone]);
-  const onPick = hostReveals
-    ? (card: number) => setPending({ kind: 'reveal', card })
-    : you.canVote
-      ? (card: number) => (myVote !== card && decides(card) ? setPending({ kind: 'vote', card }) : send({ type: 'vote', card: myVote === card ? null : card }))
-      : undefined;
+  useEffect(() => {
+    if (!b.fresh) setReplacing(false);
+  }, [b.fresh]);
+  const onPick = swapping
+    ? (card: number) => setPending({ kind: 'replace', card })
+    : hostReveals
+      ? (card: number) => setPending({ kind: 'reveal', card })
+      : you.canVote
+        ? (card: number) => (myVote !== card && decides(card) ? setPending({ kind: 'vote', card }) : send({ type: 'vote', card: myVote === card ? null : card }))
+        : undefined;
   const endVotes = b.votes.filter((v) => v.choice === 'end').length;
   const lang = view.settings.lang;
   // Votes that already make a majority without having been acted on (a guesser was taken out since): a vote is only
@@ -586,6 +609,26 @@ function Board({ view, text, send }: { view: View; text: GridText; send: Send })
     <>
       {you.isHost && <NeedLeader view={view} text={text} send={send} />}
       <Status view={view} text={text} />
+      {canReplace && (
+        <Card className={`flex items-center gap-3 p-3 ${swapping ? 'ring-2 ring-sky' : ''}`}>
+          <p className="min-w-0 flex-1 text-sm font-bold text-mist">{swapping ? t.replaceHint : t.replaceOffer}</p>
+          <Button tone="ghost" className="min-h-10 shrink-0 px-3 text-sm" aria-pressed={swapping} onClick={() => setReplacing(!replacing)}>
+            {swapping ? t.done : `🔁 ${t.replaceWord}`}
+          </Button>
+        </Card>
+      )}
+      {leading && b.replaced.length > 0 && (
+        <p className="text-center text-sm font-bold text-sky">
+          {t.replacedNotice(
+            b.replaced.map((i, n) => (
+              <Fragment key={i}>
+                {n > 0 && ', '}
+                <BoardWord word={b.cards[i]!.word} />
+              </Fragment>
+            )),
+          )}
+        </p>
+      )}
       {you.leader === b.turn && b.guesses === 0 && <ClueEntry key={`${b.number}:${b.turn}`} view={view} text={text} send={send} />}
 
       <div>
@@ -612,7 +655,7 @@ function Board({ view, text, send }: { view: View; text: GridText; send: Send })
         )}
       </div>
 
-      {hostReveals && !vote && <p className="text-center text-sm font-bold text-mist">{t.hostPickHint}</p>}
+      {hostReveals && !vote && !swapping && <p className="text-center text-sm font-bold text-mist">{t.hostPickHint}</p>}
       {you.canVote && !hostPick && <p className="text-center text-sm font-bold text-mist">{t.voteHint(b.needed, b.voters)}</p>}
       {agreed !== null && (
         <Card className={`flex items-center gap-3 p-3 ring-2 ${TEAM_STYLE[b.turn].ring}`}>
@@ -652,9 +695,13 @@ function Board({ view, text, send }: { view: View; text: GridText; send: Send })
 
       {pending && (
         <div className="fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-lg px-4 pb-[max(1rem,env(safe-area-inset-bottom))] animate-rise">
-          <div className={`rounded-card bg-night-800 p-4 shadow-[0_-10px_40px_-10px_rgba(0,0,0,0.9)] ring-2 ${TEAM_STYLE[b.turn].ring}`}>
+          <div className={`rounded-card bg-night-800 p-4 shadow-[0_-10px_40px_-10px_rgba(0,0,0,0.9)] ring-2 ${pending.kind === 'replace' ? 'ring-sky' : TEAM_STYLE[b.turn].ring}`}>
             <p className="text-center text-lg font-black">
-              {pending.kind === 'end' ? t.endTurnAsk(t.team[b.turn]) : t.revealAsk(<BoardWord word={b.cards[pending.card]!.word} />, t.team[b.turn])}
+              {pending.kind === 'end'
+                ? t.endTurnAsk(t.team[b.turn])
+                : pending.kind === 'replace'
+                  ? t.replaceAsk(<BoardWord word={b.cards[pending.card]!.word} />)
+                  : t.revealAsk(<BoardWord word={b.cards[pending.card]!.word} />, t.team[b.turn])}
             </p>
             <div className="mt-3 flex gap-2">
               <Button tone="ghost" className="flex-1" onClick={() => setPending(null)}>
@@ -664,11 +711,12 @@ function Board({ view, text, send }: { view: View; text: GridText; send: Send })
                 className="flex-1"
                 onClick={() => {
                   if (pending.kind === 'vote') send({ type: 'vote', card: pending.card });
+                  else if (pending.kind === 'replace') send({ type: 'admin', action: { kind: 'replaceWord', card: pending.card, word: b.cards[pending.card]!.word } });
                   else send({ type: 'admin', action: pending.kind === 'reveal' ? { kind: 'reveal', card: pending.card, team: b.turn } : { kind: 'endTurn', team: b.turn } });
                   setPending(null);
                 }}
               >
-                {pending.kind === 'end' ? t.endTurn : t.reveal}
+                {pending.kind === 'end' ? t.endTurn : pending.kind === 'replace' ? t.replace : t.reveal}
               </Button>
             </div>
           </div>
