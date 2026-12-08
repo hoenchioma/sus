@@ -12,12 +12,12 @@ export interface QuestBalance {
 
 /**
  * How each table leans with no characters, per player count, fitted so that each preset on its own table shows
- * what it measured (Beginner's is the measured lean itself). Classic's only where it has a table of its own.
+ * what it measured (Beginner's is the measured lean itself). Full and Classic share Beginner's at 5–6.
  */
 const BASE: Record<QuestTableId, Record<number, number>> = {
-  beginner: { 5: 1.2, 6: 1.5, 7: -0.3, 8: 0.8, 9: 1.4, 10: 1.1, 11: -1.0, 12: -0.4, 13: -1.1, 14: -0.1, 15: -0.7 },
-  full: { 7: -2.1, 8: -2.4, 9: -4.4, 10: 1.9, 11: 3.1, 12: 2.9, 13: 3.2, 14: 3.0, 15: 2.8 },
-  classic: { 9: -1.6, 10: -0.8 },
+  beginner: { 5: 1.2, 6: 1.5, 7: -0.3, 8: 0.8, 9: 1.4, 10: 1.1, 11: -0.2, 12: -0.4, 13: -1.1, 14: -0.1, 15: -0.7 },
+  full: { 7: -2.1, 8: 0.4, 9: -2.7, 10: 1.8, 11: 2.8, 12: 2.8, 13: 4.1, 14: 4.3, 15: 2.7 },
+  classic: { 7: -1.7, 8: -1.1, 9: -1.6, 10: -0.8, 11: 0, 12: -0.3, 13: -0.6, 14: 0, 15: -0.8 },
 };
 
 /**
@@ -40,7 +40,7 @@ const charactersOf = (rules: QuestRules) => CHARACTERS.map((c) => rules[c]).join
 
 const PRESET_TABLE: Record<QuestPresetId, QuestTableId> = { full: 'full', classic: 'classic', first: 'beginner' };
 
-/** A table's base: its own, or that of the table it shares (Full and Classic at 5–6, Classic at 7–8 and 11–15). */
+/** A table's base: its own, or that of the table it shares (Full and Classic at 5–6). */
 function baseOf(table: QuestTableId, players: number): number {
   const shared = (Object.keys(BASE) as QuestTableId[]).find((id) => BASE[id][players] !== undefined && QUEST_TABLES[id][players] === QUEST_TABLES[table][players]);
   return shared ? BASE[shared][players]! : 0;

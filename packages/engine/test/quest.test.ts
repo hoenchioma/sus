@@ -39,15 +39,15 @@ describe('quest tables', () => {
     const counts = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
     expect(counts.map((n) => at('first', n))).toEqual([
       ['3/2', '23233'], ['4/2', '23434'], ['4/3', '33444'], ['5/3', '34455'], ['6/3', '34455'], ['6/4', '34455'],
-      ['7/4', '44566'], ['7/5', '44556'], ['8/5', '45556'], ['9/5', '45567'], ['10/5', '55567'],
+      ['7/4', '44555'], ['7/5', '44556'], ['8/5', '45556'], ['9/5', '45567'], ['10/5', '55567'],
     ]);
     expect(counts.map((n) => at('full', n))).toEqual([
-      ['3/2', '23233'], ['4/2', '23434'], ['4/3', '34444'], ['5/3', '45555'], ['5/4', '44555'], ['6/4', '44444'],
-      ['7/4', '33456'], ['8/4', '44456'], ['9/4', '44456'], ['10/4', '44566'], ['10/5', '44455'],
+      ['3/2', '23233'], ['4/2', '23434'], ['4/3', '34444'], ['5/3', '44445'], ['5/4', '44445'], ['6/4', '44445'],
+      ['7/4', '44445'], ['8/4', '44455'], ['9/4', '44455'], ['10/4', '44455'], ['10/5', '44455'],
     ]);
     expect(counts.map((n) => at('classic', n))).toEqual([
-      ['3/2', '23233'], ['4/2', '23434'], ['4/3', '34444'], ['5/3', '45555'], ['6/3', '45555'], ['6/4', '45555'],
-      ['7/4', '44566'], ['7/5', '44556'], ['8/5', '45556'], ['9/5', '45567'], ['10/5', '55567'],
+      ['3/2', '23233'], ['4/2', '23434'], ['4/3', '34444'], ['5/3', '34555'], ['6/3', '45555'], ['6/4', '45555'],
+      ['7/4', '45556'], ['7/5', '45556'], ['8/5', '45566'], ['9/5', '45567'], ['10/5', '55567'],
     ]);
     // The official 5–10 table stays for Beginner wherever it was already about even.
     for (const n of [5, 6, 8, 9, 10]) expect(QUEST_TABLES.beginner[n]!.teams).toEqual(setupTeams({ players: Array(n) }));
@@ -71,6 +71,22 @@ describe('quest tables', () => {
     expect(failsNeeded(15, 5)).toBe(1);
   });
 
+  it('grows gradually from 7 players up: no round, total, good or evil count ever shrinks as players join', () => {
+    for (const id of ['beginner', 'classic', 'full'] as const) {
+      for (let n = 7; n < 15; n++) {
+        const a = QUEST_TABLES[id][n]!;
+        const b = QUEST_TABLES[id][n + 1]!;
+        const where = `${id} ${n} → ${n + 1}`;
+        b.teams.forEach((s, i) => expect(s, `${where}, round ${i + 1}`).toBeGreaterThanOrEqual(a.teams[i]!));
+        const sum = (t: number[]) => t.reduce((x, y) => x + y, 0);
+        expect(sum(b.teams) - sum(a.teams), `${where}, places`).toBeGreaterThanOrEqual(0);
+        expect(sum(b.teams) - sum(a.teams), `${where}, places`).toBeLessThanOrEqual(3);
+        expect(b.good, `${where}, good`).toBeGreaterThanOrEqual(a.good);
+        expect(b.evil, `${where}, evil`).toBeGreaterThanOrEqual(a.evil);
+      }
+    }
+  });
+
   it('follows the characters that are on, not the preset label', () => {
     const full = QUEST_PRESETS.full.rules;
     // Full's characters as they come out at 5–6 (no room for Mordred or Oberon, no Spy) still get Full's table, which
@@ -88,9 +104,10 @@ describe('quest tables', () => {
     }
     // Full without Oberon at 10+ would lean good on Full's small teams: Beginner's instead.
     expect(questTableId({ ...full, oberon: false }, 12)).toBe('beginner');
-    // Percival or the Spy alone at 7–8 lean good: Full's bigger teams.
-    expect(questTableId({ percival: true }, 8)).toBe('full');
+    // Percival or the Spy alone at 7 lean good: Full's bigger teams there. At 8 Classic's are the biggest.
+    expect(questTableId({ percival: true }, 7)).toBe('full');
     expect(questTableId({ lady: true }, 7)).toBe('full');
+    expect(questTableId({ percival: true }, 8)).toBe('classic');
     // Rules that don't change who is in play don't change the table.
     expect(tableFor(10, { ...full, anonymousVotes: true, firstCommander: 'host' })).toBe(tableFor(10, full));
   });
@@ -154,8 +171,9 @@ describe('quest rules', () => {
   it('shows each preset about even on its own table, and how toggled characters lean', () => {
     for (let n = 7; n <= 15; n++) {
       for (const preset of ['full', 'classic', 'first'] as const) {
-        // Full at 7–8 gets as close as the limits on team sizes allow: about 54%.
-        const allowed = preset === 'full' && n <= 8 ? 2 : 1;
+        // Full at 7 gets as close as the round-1 limit allows (about 55%), and at 8 leans good (about 61%): its teams
+        // only grow from there, and bigger ones at 8 would leave 10–15 leaning evil.
+        const allowed = preset === 'full' && n === 8 ? 4 : preset === 'full' && n === 7 ? 2 : 1;
         expect(Math.abs(questBalance(quest.QUEST_PRESETS[preset].rules, n).score)).toBeLessThanOrEqual(allowed);
       }
     }
@@ -163,7 +181,7 @@ describe('quest rules', () => {
     expect(questBalance(quest.QUEST_PRESETS.full.rules, 5).score).toBe(3);
     expect(questBalance({ ...quest.QUEST_PRESETS.full.rules, lady: true }, 5).score).toBe(5);
     expect(questBalance({ percival: true, morgana: true }, 8).breakdown).toEqual([
-      { label: 'base', points: -2 },
+      { label: 'base', points: -1 },
       { label: 'percival', points: 4 },
       { label: 'morgana', points: -2 },
     ]);

@@ -256,7 +256,7 @@ describe('quest defaults', () => {
     expect(viewQuest(r, members[0]!.id).balance?.score).toBe(quest.questBalance(quest.QUEST_PRESETS.full.rules, 12).score);
     expect(applyQuest(r, members[0]!.id, { type: 'start' }, env())).toBeNull();
     for (const m of members) applyQuest(r, m.id, { type: 'seenRole' }, env());
-    expect(viewQuest(r, 'tv').board?.teams).toEqual([4, 4, 4, 5, 6]);
+    expect(viewQuest(r, 'tv').board?.teams).toEqual([4, 4, 4, 5, 5]);
     expect(Object.values(r.setup!.roles).filter((role) => sideOf(role) === 'evil')).toHaveLength(4);
   });
 
@@ -296,7 +296,7 @@ describe('quest defaults', () => {
     const members = Array.from({ length: 11 }, (_, i) => joinQuest(r, `P${i}`, env()) as Member);
     expect(applyQuest(r, members[0]!.id, { type: 'start' }, env())).toBeNull();
     expect(r.settings.preset).toBe('first');
-    expect(quest.setupTeams(r.setup!)).toEqual([4, 4, 5, 6, 6]);
+    expect(quest.setupTeams(r.setup!)).toEqual([4, 4, 5, 5, 5]);
   });
 });
 
@@ -398,8 +398,8 @@ describe('quest games across a table change', () => {
   const seats = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, name: `P${i}` }));
 
   it("saves the team sizes of the rules' table with every dealt game", () => {
-    expect(quest.dealQuest(seats(11), {}, rng(9)).teams).toEqual({ players: 11, sizes: [4, 4, 5, 6, 6] });
-    expect(quest.dealQuest(seats(11), quest.QUEST_PRESETS.full.rules, rng(9)).teams).toEqual({ players: 11, sizes: [3, 3, 4, 5, 6] });
+    expect(quest.dealQuest(seats(11), {}, rng(9)).teams).toEqual({ players: 11, sizes: [4, 4, 5, 5, 5] });
+    expect(quest.dealQuest(seats(11), quest.QUEST_PRESETS.full.rules, rng(9)).teams).toEqual({ players: 11, sizes: [4, 4, 4, 4, 5] });
   });
 
   it('keeps a game dealt with the earlier Full table on its own sizes and split, and still takes its upload', () => {
@@ -414,7 +414,7 @@ describe('quest games across a table change', () => {
       firstCommander: 0,
       teams: { players: 14, sizes: [4, 5, 5, 6, 6] },
     };
-    expect(quest.tableFor(14, setup.rules)).toMatchObject({ good: 10, evil: 4, teams: [4, 4, 5, 6, 6] });
+    expect(quest.tableFor(14, setup.rules)).toMatchObject({ good: 10, evil: 4, teams: [4, 4, 4, 5, 5] });
     expect(quest.setupTeams(setup)).toEqual([4, 5, 5, 6, 6]);
     const good = players.slice(0, 9).map((p) => p.id);
     const steps: quest.QuestStep[] = [];
