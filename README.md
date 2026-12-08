@@ -68,7 +68,7 @@ Optional rules:
 - **Spy / Lady of the Lake:** after rounds 2–4, the holder secretly learns one player's side.
 - **Anonymous votes:** hides who voted for or against each team.
 - **Choosing the first commander:** host's pick or random.
-- **Team sizes:** each round's team size follows the table for the player count and the characters in play (below); the host can change any of them before dealing (from 1 to the number of players), in the phone lobby or on the one-phone setup screen, or go back to the standard sizes. A dealt game keeps its sizes.
+- **Team sizes:** each round's team size follows the table for the player count and the characters in play (below); the host can change any of them before dealing (from 1 to the number of players), in the phone lobby or on the one-phone setup screen, or go back to the standard sizes. The phone lobby shows the split and sizes the server will deal with. A dealt game keeps its sizes.
 - **Past votes:** tap a round number on the track, or **Past votes**, to see each team proposed in that round, who voted which way, and how the round went (with secret votes, only the counts until the game ends). On phones and in one-phone mode.
 - **Seating:** in the lobby (and the one-phone setup), drag a player by the ⠿ handle to a new seat, or use the ↑↓ arrows.
 
@@ -76,7 +76,7 @@ On phones, while that last guess is being made, every phone and the TV say at th
 
 On phones, a player kicked, banned or leaving during a game keeps their seat: it approves every team and plays Success. The host's **Skip waiting** proposes a random team for a stuck commander, picks at random for a stuck Spy, and makes a random final guess if nobody on the evil side is there to make it.
 
-**Presets:** **Full** (the default for a new room and a new one-phone game: every character that fits at the player count, and the Spy), **Classic** (Mohon Lal / Percival and Ghoseti Begum / Morgana) and **Beginner** (no extra characters; it used to be called First game). Rooms and one-phone setups saved before keep their settings.
+**Presets:** **Full** (the default for a new room and a new one-phone game: every character that fits at the player count, and the Spy from 7 players), **Classic** (Mohon Lal / Percival and Ghoseti Begum / Morgana) and **Beginner** (no extra characters; it used to be called First game). Rooms and one-phone setups saved before keep their settings.
 
 Each preset has its own table, tuned from simulated games so the good side wins about half the time at every player count (good / evil, then the team size for rounds 1–5; see [docs/quest-balance.md](docs/quest-balance.md)):
 
@@ -92,10 +92,11 @@ Each preset has its own table, tuned from simulated games so the good side wins 
 | 12 | 7/5: 4/4/5/5/6 | as Beginner | 8/4: 4/4/4/5/6 |
 | 13 | 8/5: 4/5/5/5/6 | as Beginner | 9/4: 4/4/4/5/6 |
 | 14 | 9/5: 4/5/5/6/7 | as Beginner | 10/4: 4/4/5/6/6 |
-| 15 | 10/5: 5/5/5/6/7 | as Beginner | 11/4: 5/5/5/6/6 |
+| 15 | 10/5: 5/5/5/6/7 | as Beginner | 10/5: 4/4/4/5/5 |
 
 - The 5–10 Beginner sizes are the official ones, except 7.
-- Full leans good at 5–6 (about 60%) whatever the sizes; the balance meter says so.
+- Full leaves the Spy out below 7 players, as the rulebook advises, and brings it in when the room reaches 7; a Spy the host turns on or off stays that way. Even so, Full leans good at 5–6 (about 58–59%) whatever the sizes; the balance meter says so.
+- Full at 15 keeps 10 good / 5 evil, with smaller teams, so every Polashi card has a named character.
 - The table follows the characters that are on, not the preset's name. A preset's own characters get its table. Any other mix gets whichever table the balance meter rates closest to even: Oberon alone at 10+ plays with Full's table, for example, and Full without Oberon at 11+ with Beginner's.
 
 ### Chameleon

@@ -324,6 +324,7 @@ function Lobby({ view, text, send, switchGame }: { view: View; text: QuestText; 
             skin={view.settings.skin}
             text={text}
             onChange={(p) => configure(p)}
+            served={{ balance: view.balance, table: view.table }}
             extra={
               <>
                 <Setting label={text.t.timer}>
@@ -334,7 +335,14 @@ function Lobby({ view, text, send, switchGame }: { view: View; text: QuestText; 
                   ))}
                 </Setting>
                 {n >= quest.MIN_QUEST_PLAYERS && n <= quest.MAX_QUEST_PLAYERS && (
-                  <TeamSizes players={n} rules={view.settings.rules} custom={view.settings.teams ?? null} text={text} onChange={(teams) => configure({ teams })} />
+                  <TeamSizes
+                    players={n}
+                    rules={view.settings.rules}
+                    custom={view.settings.teams ?? null}
+                    served={view.table?.teams}
+                    text={text}
+                    onChange={(teams) => configure({ teams })}
+                  />
                 )}
                 <Setting label={text.t.firstCommander}>
                   <Chip active={view.settings.firstCommander === null} onClick={() => configure({ firstCommander: null })}>

@@ -1,6 +1,6 @@
 import { canStandIn, chooseHost, forgetOwner, handOverHost, hostIsBack, peopleOf, tickHost, type Env, type Member, type RoomPeople } from '../mafia/online';
 import { banMember, BANNED_MESSAGE, isBanned, leaveGame, nextGameMembers, offlinePlayers, takeOut, unban, type Ban, type OutReason } from '../core/people';
-import { questBalance, type QuestBalance } from './balance';
+import { questBalance, tableFor, type QuestBalance } from './balance';
 import { cardFaces, type QuestSkinId } from './cards';
 import {
   applyQuestStep,
@@ -15,7 +15,7 @@ import {
 import { knowledgeOf } from './knowledge';
 import { sideOf, type QuestRole, type Side } from './roles';
 import { defaultQuestChoice, type QuestPresetId, type QuestRuleChoices } from './rules';
-import { failsNeeded, MAX_QUEST_PLAYERS, MIN_QUEST_PLAYERS, setupTeams, validTeams, type CustomTeams } from './tables';
+import { failsNeeded, MAX_QUEST_PLAYERS, MIN_QUEST_PLAYERS, setupTeams, validTeams, type CustomTeams, type Table } from './tables';
 
 export interface QuestSettings {
   rules: QuestRuleChoices;
@@ -544,6 +544,12 @@ export interface QuestRoomView {
   phase: QuestRoom['phase'];
   settings: QuestSettings;
   balance: QuestBalance | null;
+  /**
+   * In the lobby, the split and standard team sizes these rules get at this player count, as this server deals them.
+   * The lobby shows these rather than working them out itself, so a phone on an older copy of the app still shows
+   * the sizes the game will use. A server from before this field sends none, and the phone works them out.
+   */
+  table?: Table | null;
   hostName: string | null;
   /** The seats of the game being played (everyone, in the lobby). `absent`: out of this game, the seat stays. */
   players: { id: PlayerId; name: string; connected: boolean; absent: boolean; out?: OutReason; isHost: boolean; role?: QuestRole; card?: string }[];
@@ -683,6 +689,7 @@ export function viewQuest(room: QuestRoom, viewer: PlayerId | 'tv'): QuestRoomVi
     phase: room.phase,
     settings: room.settings,
     balance: room.phase === 'lobby' && n >= MIN_QUEST_PLAYERS ? questBalance(room.settings.rules, n) : null,
+    table: room.phase === 'lobby' && n >= MIN_QUEST_PLAYERS && n <= MAX_QUEST_PLAYERS ? tableFor(n, room.settings.rules) : null,
     hostName: room.hostId ? nameOf(room, room.hostId) : null,
     players: room.members.filter((m) => seated(room, m.id)).map((m) => ({
       id: m.id,

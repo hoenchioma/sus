@@ -30,8 +30,9 @@ function room(players: number, settings: Partial<QuestRoom['settings']> = {}, se
 }
 
 describe('quest room', () => {
-  it('plays a full game through phones: reveal, propose, secret votes, cards, guess', () => {
-    const { r, members, env } = room(5);
+  it('plays a full game through phones: reveal, propose, secret votes, cards, Spy, guess', () => {
+    const { r, members, env } = room(7);
+    let spied = 0;
     for (const m of members) applyQuest(r, m.id, { type: 'seenRole' }, env());
     expect(r.phase).toBe('game');
 
@@ -47,7 +48,8 @@ describe('quest room', () => {
       } else if (s.phase === 'chapter') {
         for (const id of s.team!) applyQuest(r, id, { type: 'play', card: 'success' }, env());
       } else if (s.phase === 'spy') {
-        // A new room plays Full, so the Spy is in.
+        // A new room plays Full, so the Spy is in at 7 players.
+        spied++;
         const target = members.find((m) => m.id !== s.spy && !s.pastSpies.includes(m.id))!;
         expect(applyQuest(r, s.spy!, { type: 'spy', target: target.id }, env())).toBeNull();
       } else if (s.phase === 'guess') {
@@ -58,6 +60,7 @@ describe('quest room', () => {
       }
     }
     expect(r.phase).toBe('over');
+    expect(spied).toBeGreaterThan(0);
     expect(viewQuest(r, 'tv').outcome).toMatchObject({ winner: 'good', reason: 'missed' });
   });
 
@@ -140,7 +143,7 @@ function expectNoOverdueAlarm(due: number | null, now: number) {
 
 describe('fuzz: quest rooms', () => {
   const GAMES = Number(process.env.FUZZ_GAMES ?? 40);
-  const RULES: quest.QuestRuleChoices[] = [{}, { percival: true, morgana: true }, { percival: true, morgana: true, mordred: true, oberon: true, lady: true }, { lady: true, anonymousVotes: true }];
+  const RULES: quest.QuestRuleChoices[] = [{}, { percival: true, morgana: true }, { percival: true, morgana: true, mordred: true, oberon: true, lady: true }, { lady: true, anonymousVotes: true }, quest.QUEST_PRESETS.full.rules];
 
   function play(seed: number) {
     const random = rng(seed);
@@ -255,6 +258,34 @@ describe('quest defaults', () => {
     for (const m of members) applyQuest(r, m.id, { type: 'seenRole' }, env());
     expect(viewQuest(r, 'tv').board?.teams).toEqual([4, 4, 4, 5, 6]);
     expect(Object.values(r.setup!.roles).filter((role) => sideOf(role) === 'evil')).toHaveLength(4);
+  });
+
+  it('opens a small room without the Spy, brings it in as the room reaches 7, and keeps a Spy the host set', () => {
+    const r = createQuestRoom('SPY7', 0);
+    let n = 0;
+    const env = (): Env => ({ now: 0, random: rng(8), id: () => `s-${++n}` });
+    const members = Array.from({ length: 6 }, (_, i) => joinQuest(r, `P${i}`, env()) as Member);
+    const host = members[0]!.id;
+    const lobby = () => viewQuest(r, host);
+    expect(lobby().balance?.warnings).not.toContain('ladySmall');
+    expect(lobby().balance?.breakdown.map((b) => b.label)).not.toContain('lady');
+    // The lobby shows the server's own split and standard sizes for these rules and this count.
+    expect(lobby().table).toEqual({ good: 4, evil: 2, teams: [2, 3, 4, 3, 4] });
+    members.push(joinQuest(r, 'P6', env()) as Member);
+    expect(lobby().balance?.breakdown.map((b) => b.label)).toContain('lady');
+    expect(lobby().table).toEqual(quest.QUEST_TABLES.full[7]);
+    expect(applyQuest(r, host, { type: 'start' }, env())).toBeNull();
+    expect(lobby().table).toBeNull();
+    for (const m of members) applyQuest(r, m.id, { type: 'seenRole' }, env());
+    expect(questRoomState(r)!.spy).not.toBeNull();
+
+    // The host turns the Spy on at 5: it stays on, warning and all.
+    const small = createQuestRoom('SPY5', 0);
+    const five = Array.from({ length: 5 }, (_, i) => joinQuest(small, `Q${i}`, env()) as Member);
+    expect(applyQuest(small, five[0]!.id, { type: 'configure', settings: { rules: { ...small.settings.rules, lady: true } } }, env())).toBeNull();
+    expect(viewQuest(small, five[0]!.id).balance?.warnings).toContain('ladySmall');
+    expect(applyQuest(small, five[0]!.id, { type: 'start' }, env())).toBeNull();
+    expect(questRoomState(small)!.spy).not.toBeNull();
   });
 
   it('keeps the settings a room was saved with', () => {

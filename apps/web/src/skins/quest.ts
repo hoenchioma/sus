@@ -238,6 +238,8 @@ export interface UiText {
   howToWin: string;
   tip: string;
   spyPick: string;
+  /** Full's Spy, below 7 players. */
+  spyFrom7: string;
   spyWaiting: (spy: string) => string;
   spyResult: (target: string, side: string) => string;
   spyDone: (target: string) => string;
@@ -358,6 +360,7 @@ const en: UiText = {
   howToWin: 'How to win',
   tip: 'Tip',
   spyPick: 'Choose someone to inspect',
+  spyFrom7: 'Joins at 7 players, as the rulebook advises',
   spyWaiting: (s) => `${s} is inspecting someone…`,
   spyResult: (t, side) => `${t} is on the ${side} side.`,
   spyDone: (t) => `You inspected ${t}.`,
@@ -506,6 +509,7 @@ const bn: UiText = {
   howToWin: 'কীভাবে জিতবেন',
   tip: 'পরামর্শ',
   spyPick: 'কাকে পরীক্ষা করবেন বেছে নিন',
+  spyFrom7: 'নিয়ম বই মেনে ৭ জন খেলোয়াড় হলে যোগ দেবে',
   spyWaiting: (s) => `${s} একজনকে পরীক্ষা করছেন…`,
   spyResult: (t, side) => `${t} ${side} পক্ষের।`,
   spyDone: (t) => `আপনি ${t}-কে পরীক্ষা করলেন।`,

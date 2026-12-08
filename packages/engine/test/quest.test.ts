@@ -43,7 +43,7 @@ describe('quest tables', () => {
     ]);
     expect(counts.map((n) => at('full', n))).toEqual([
       ['3/2', '23233'], ['4/2', '23434'], ['4/3', '34444'], ['5/3', '45555'], ['5/4', '44555'], ['6/4', '44444'],
-      ['7/4', '33456'], ['8/4', '44456'], ['9/4', '44456'], ['10/4', '44566'], ['11/4', '55566'],
+      ['7/4', '33456'], ['8/4', '44456'], ['9/4', '44456'], ['10/4', '44566'], ['10/5', '44455'],
     ]);
     expect(counts.map((n) => at('classic', n))).toEqual([
       ['3/2', '23233'], ['4/2', '23434'], ['4/3', '34444'], ['5/3', '45555'], ['6/3', '45555'], ['6/4', '45555'],
@@ -73,14 +73,19 @@ describe('quest tables', () => {
 
   it('follows the characters that are on, not the preset label', () => {
     const full = QUEST_PRESETS.full.rules;
-    // Full's characters as they come out at 5–6 (no room for Mordred or Oberon) still get Full's table.
+    // Full's characters as they come out at 5–6 (no room for Mordred or Oberon, no Spy) still get Full's table, which
+    // there is the official one that every mix plays with.
     expect(questTableId(full, 6)).toBe('full');
-    expect(questTableId({ percival: true, morgana: true, lady: true }, 6)).toBe('full');
+    for (const rules of [{}, { percival: true, morgana: true, lady: true }, { ...full, lady: true }]) expect(tableFor(6, rules)).toBe(QUEST_TABLES.full[6]);
     // Morgana without Percival is locked, so that's a Beginner game.
     expect(questTableId({ morgana: true }, 12)).toBe('beginner');
     // Oberon alone at 10+ leans evil: Full's table, which makes up for him.
     expect(questTableId({ oberon: true }, 12)).toBe('full');
     expect(tableFor(12, { oberon: true }).evil).toBe(4);
+    // At 15, Full's table keeps 10 good / 5 evil with smaller teams, for Full and for Oberon's mixes that use it.
+    for (const rules of [full, { oberon: true }, { ...full, lady: false }, { percival: true, oberon: true }]) {
+      expect(tableFor(15, rules)).toEqual({ good: 10, evil: 5, teams: [4, 4, 4, 5, 5] });
+    }
     // Full without Oberon at 10+ would lean good on Full's small teams: Beginner's instead.
     expect(questTableId({ ...full, oberon: false }, 12)).toBe('beginner');
     // Percival or the Spy alone at 7–8 lean good: Full's bigger teams.
@@ -123,6 +128,29 @@ describe('quest rules', () => {
     expect(questBalance({}, 12).warnings).toContain('experimental');
   });
 
+  it("leaves Full's Spy out below 7 players and brings it in from 7, unless the host set it", () => {
+    const full = quest.QUEST_PRESETS.full.rules;
+    const spyAt = (rules: quest.QuestRuleChoices, n: number) => quest.effectiveQuestRules(rules, n).lady;
+    expect([5, 6, 7, 8, 15].map((n) => spyAt(full, n))).toEqual([false, false, true, true, true]);
+    // So a small room opens without the Spy warning, and the same choice follows the room as it grows.
+    expect(questBalance(full, 5).warnings).not.toContain('ladySmall');
+    expect(questBalance(full, 6).warnings).not.toContain('ladySmall');
+    expect(questBalance(full, 6).breakdown.map((b) => b.label)).not.toContain('lady');
+    expect(questBalance(full, 7).breakdown.map((b) => b.label)).toContain('lady');
+    // The host's own choice stays as set, whatever the count.
+    expect(spyAt({ ...full, lady: true }, 5)).toBe(true);
+    expect(questBalance({ ...full, lady: true }, 6).warnings).toContain('ladySmall');
+    expect(spyAt({ ...full, lady: false }, 9)).toBe(false);
+    // Beginner and Classic have no Spy, as before; the setting isn't shown as locked.
+    expect(spyAt(quest.QUEST_PRESETS.classic.rules, 9)).toBe(false);
+    expect(spyAt({}, 9)).toBe(false);
+    expect(resolveQuestRules(full, 6).status.lady).toEqual({ kind: 'normal' });
+    // A game dealt at 6 has no Spy phase; one dealt at 7 does.
+    const deal = (n: number) => initialQuestState(dealQuest(ids(n).map((id) => ({ id, name: id })), full, () => 0.5));
+    expect(deal(6).spy).toBeNull();
+    expect(deal(7).spy).not.toBeNull();
+  });
+
   it('shows each preset about even on its own table, and how toggled characters lean', () => {
     for (let n = 7; n <= 15; n++) {
       for (const preset of ['full', 'classic', 'first'] as const) {
@@ -131,8 +159,9 @@ describe('quest rules', () => {
         expect(Math.abs(questBalance(quest.QUEST_PRESETS[preset].rules, n).score)).toBeLessThanOrEqual(allowed);
       }
     }
-    // At 5–6 nothing evens out Percival and the Spy: Full leans good there, and the meter says so.
-    expect(questBalance(quest.QUEST_PRESETS.full.rules, 5).score).toBeGreaterThanOrEqual(4);
+    // At 5–6 nothing evens out Percival: Full (without the Spy there) leans good, and the meter says so.
+    expect(questBalance(quest.QUEST_PRESETS.full.rules, 5).score).toBe(3);
+    expect(questBalance({ ...quest.QUEST_PRESETS.full.rules, lady: true }, 5).score).toBe(5);
     expect(questBalance({ percival: true, morgana: true }, 8).breakdown).toEqual([
       { label: 'base', points: -2 },
       { label: 'percival', points: 4 },
@@ -279,5 +308,45 @@ describe('quest dealing', () => {
     const small = dealQuest(ids(10).map((id) => ({ id, name: id })), {}, random, cardFaces('polashi'));
     expect(Object.values(small.cards)).not.toEqual(expect.arrayContaining(['robertClive']));
     expect(Object.values(small.cards)).toContain('mohonLal');
+  });
+
+  // Every mix of characters a host can choose, including Full's Spy from 7 players.
+  const mixes: quest.QuestRuleChoices[] = [];
+  for (let bits = 0; bits < 16; bits++) {
+    for (const lady of [false, true, quest.SPY_FROM_7] as const) {
+      const [percival, morgana, mordred, oberon] = [1, 2, 4, 8].map((b) => (bits & b) !== 0);
+      mixes.push({ percival, morgana, mordred, oberon, lady });
+    }
+  }
+  const generic = new Set(Object.keys(quest.QUEST_ROLES));
+
+  it('gives every Polashi card a name of its own at 5–15 players, whatever the characters (no generic Avalon face)', () => {
+    let seed = 11;
+    const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let n = 5; n <= 15; n++) {
+      const players = ids(n).map((id) => ({ id, name: id }));
+      for (const rules of mixes) {
+        // Polashi has ten named good characters and six named evil ones.
+        const { good, evil } = tableFor(n, rules);
+        expect(good, `${n} players, ${JSON.stringify(rules)}`).toBeLessThanOrEqual(10);
+        expect(evil).toBeLessThanOrEqual(6);
+        for (let deal = 0; deal < 3; deal++) {
+          const faces = Object.values(dealQuest(players, rules, random, cardFaces('polashi')).cards);
+          expect(faces.filter((f) => generic.has(f)), `${n} players, ${JSON.stringify(rules)}`).toEqual([]);
+          expect(new Set(faces).size).toBe(n);
+        }
+      }
+    }
+  });
+
+  it('deals Avalon its own role cards, as before', () => {
+    let seed = 5;
+    const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (const n of [5, 10, 15]) {
+      for (const rules of mixes) {
+        const setup = dealQuest(ids(n).map((id) => ({ id, name: id })), rules, random, cardFaces('avalon'));
+        expect(setup.cards).toEqual(setup.roles);
+      }
+    }
   });
 });
