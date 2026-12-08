@@ -8,16 +8,18 @@ export interface QuestBalance {
   warnings: string[];
 }
 
-// From simulated games (docs/quest-balance.md): 1 point ≈ 2.5 points of good win rate, 0 ≈ 50%.
+// From simulated games (docs/quest-balance.md): 1 point ≈ 2.5 points of good win rate, 0 ≈ 50%, at the bots' read
+// skill calibrated so the rulebook's own 5–10 game comes out even (0.55).
 
 /**
  * How each table leans with no characters, per player count, fitted so that each preset on its own table shows
- * what it measured (Beginner's is the measured lean itself). Full and Classic share Beginner's at 5–6.
+ * what it measured (Beginner's is the measured lean itself). At 5–10 every preset plays the rulebook's table, so
+ * they share Beginner's base (Full at 9, with one evil more, has its own).
  */
 const BASE: Record<QuestTableId, Record<number, number>> = {
-  beginner: { 5: 1.2, 6: 1.5, 7: -0.3, 8: 0.8, 9: 1.4, 10: 1.1, 11: -0.2, 12: -0.4, 13: -1.1, 14: -0.1, 15: -0.7 },
-  full: { 7: -2.1, 8: 0.4, 9: -2.7, 10: 1.8, 11: 2.8, 12: 2.8, 13: 4.1, 14: 4.3, 15: 2.7 },
-  classic: { 7: -1.7, 8: -1.1, 9: -1.6, 10: -0.8, 11: 0, 12: -0.3, 13: -0.6, 14: 0, 15: -0.8 },
+  beginner: { 5: 0.4, 6: 1.1, 7: 1, 8: -0.2, 9: 0, 10: -1.2, 11: 0, 12: -0.8, 13: -1.2, 14: -0.6, 15: -1.7 },
+  full: { 9: -3.8, 11: 1.5, 12: 2.8, 13: 3.4, 14: 4.8, 15: 2 },
+  classic: { 11: 0.6, 12: -0.6, 13: -1.3, 14: -1.2, 15: -1.1 },
 };
 
 /**
@@ -86,7 +88,8 @@ export const teamsFor = (players: number, chosen: QuestRuleChoices, custom?: Cus
 export function questBalance(chosen: QuestRuleChoices, players: number): QuestBalance {
   const rules = effectiveQuestRules(chosen, players);
   const breakdown = powerPoints(rules, players);
-  const base = Math.round(baseOf(questTableId(chosen, players), players));
+  // `|| 0` turns a -0 (from a small negative base) into 0.
+  const base = Math.round(baseOf(questTableId(chosen, players), players)) || 0;
   if (base) breakdown.unshift({ label: 'base', points: base });
   const score = breakdown.reduce((a, b) => a + b.points, 0);
 
