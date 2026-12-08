@@ -87,7 +87,7 @@ describe('Clocktower with a human Storyteller', () => {
     expect(send(host, { type: 'start' })).toBeNull();
     const id = Object.keys(room.seats).find((id) => room.seats[id]?.role === 'lunatic')!;
     const view = viewClocktower(room, id);
-    expect(view.current).toBe(room.seats[id]?.shown);
+    expect(view.current).toBe(room.seats[id]?.shown === 'pukka' ? 'pukka' : null);
     expect(view.current).not.toBe('lunatic');
     expect(view.you?.role).toBe(room.seats[id]?.shown);
     expect(view.you?.evilTeam).toHaveLength(1);

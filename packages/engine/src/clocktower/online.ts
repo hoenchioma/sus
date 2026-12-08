@@ -264,6 +264,8 @@ export function applyClocktower(room: ClocktowerRoom, id: Id, raw: ClocktowerCom
       if (!current || (room.seats[id]?.role !== current &&
           !(room.seats[id]?.role === 'drunk' && room.seats[id]?.shown === current)))
         return 'Wait for your character to wake';
+      if (room.seats[id]?.role === 'lunatic' && room.night === 1 && room.seats[id]?.shown !== 'pukka')
+        return 'Wait for your character to wake';
       if (!Array.isArray(raw.targets) || raw.targets.length > 3 ||
           raw.targets.some((v) => typeof v !== 'string' || !isId(room, v))) return 'Pick up to three players';
       room.choices[id] = [...raw.targets];
@@ -433,7 +435,8 @@ export function viewClocktower(room: ClocktowerRoom, viewer: Id | 'tv') {
     queue: storyteller ? room.queue : null,
     wake: storyteller ? room.wake : null,
     current: room.phase !== 'night' ? null : storyteller ? current
-      : seat?.role === 'lunatic' ? current === 'lunatic' ? seat.shown : null
+      : seat?.role === 'lunatic' ? current === 'lunatic' && (room.night > 1 || seat.shown === 'pukka')
+        ? seat.shown : null
       : seat && (seat.role === current || (seat.role === 'drunk' && seat.shown === current))
         ? seat.shown : null,
     nominated: room.nominated, nominators: room.nominators, nomination: room.nomination && {
