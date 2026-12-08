@@ -90,7 +90,7 @@ export const SECTS_AND_VIOLETS: Character[] = [
   ...make('outsider', [
     ['Mutant', 'If openly claiming Outsider, you may be executed.'],
     ['Sweetheart', 'When you die, one player is drunk for the rest of the game.'],
-    ['Barber', 'After you die, the Demon may swap two players' characters.'],
+    ['Barber', "After you die, the Demon may swap two players' characters."],
     ['Klutz', 'On death name an alive player; if evil, good loses.'],
   ]),
   ...make('minion', [
