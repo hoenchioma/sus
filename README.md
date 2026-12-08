@@ -1,6 +1,6 @@
 # Sus
 
-A helper app for in-person party games: the social deduction games Mafia / Werewolf, Polashi / Avalon and Chameleon, the team word game Word Grid, and the Murder Mystery party.
+A helper app for in-person party games: the social deduction games Mafia / Werewolf, Polashi / Avalon and Chameleon, the team word game Codenames, and the Murder Mystery party.
 
 - **Mode 1 — Host tracker:** one phone; the host runs the game out loud and the app tracks choices, deaths, votes, and lets you step back and forth.
 - **Mode 2 — Everyone on their phone:** the app runs the game, with an optional TV dashboard.
@@ -97,7 +97,7 @@ Rounds repeat with a new word and a new impostor, and the scores carry over unti
 
 The topics and their words are in [`packages/engine/src/words/topics.ts`](packages/engine/src/words/topics.ts). Each topic has exactly 12 words, to fill the 3×4 grid. Every word and topic name needs English; Bangla is optional per word, and where a word has none, a game played in Bangla shows the English instead.
 
-### Word Grid
+### Codenames
 
 A team word game for 4+ players, played mainly on the TV. 25 words are laid out 5×5. Two teams, Gold and Purple, each have a leader. The team that starts (picked at random) has 9 words, the other 8; 7 are bystanders and 1 is the assassin.
 
@@ -119,7 +119,7 @@ Who is in a board follows the room rules above, with "board" for "game": a playe
 
 ### Murder Mystery
 
-A murder mystery party for an evening (about 90 minutes), played on everyone's phone with an optional TV. Everyone is a guest at the scene of a murder, and one of them did it. The stories are in English. The game's display name (English "Murder Mystery", Bangla "খুনের রহস্য") is set in the names config, [`apps/web/src/config/games.ts`](apps/web/src/config/games.ts).
+A murder mystery party for an evening (about 90 minutes), played on everyone's phone with an optional TV. Everyone is a guest at the scene of a murder, and one of them did it. The stories are in English. The game's display name ("Murder Mystery") is set in the names config, [`apps/web/src/config/games.ts`](apps/web/src/config/games.ts).
 
 1. **Lobby.** The host picks a story. Each story shows its title, tagline, tone (spooky, comic or both) and player range, and whether it fits the people in the room. The host also picks who narrates and a suggested act length.
 2. **Casting.** Players are dealt the story's characters at random; the host can re-roll, or tap two players to swap their parts. A story has *core* characters (always played: the killer and everyone the solution needs) and optional ones that fill seats up to its maximum. Anyone beyond the maximum plays the story's **detective**: no secrets and no goals, they just solve it. Someone who arrives while the story is being played (up to the accusation) joins as a detective too; after that, they watch and are in the next story.
@@ -162,9 +162,9 @@ A murder mystery party for an evening (about 90 minutes), played on everyone's p
 
 A hidden page, **`/test`** (not linked anywhere), makes a **test room** on the same server as everyone else: pick a game and you're taken to its room. Only a room made there is a test room, and nothing played in one is recorded in the game stats. Its host menu has a **🧪 Test tools** panel (in English or Bangla, like the game):
 
-- **Dummies:** in the lobby, add dummy players (up to 15) or remove them. Dummies always count as here, are never the host, and play on their own: every second or two, one of them makes a random legal move (looking at their role; Mafia night picks and votes; Polashi/Avalon teams, votes and cards; the word game's vote and grid guess, its clues being said out loud; Word Grid clues and team votes; murder-mystery accusations and reports).
+- **Dummies:** in the lobby, add dummy players (up to 15) or remove them. Dummies always count as here, are never the host, and play on their own: every second or two, one of them makes a random legal move (looking at their role; Mafia night picks and votes; Polashi/Avalon teams, votes and cards; the word game's vote and grid guess, its clues being said out loud; Codenames clues and team votes; murder-mystery accusations and reports).
 - **Open phone:** opens a dummy's phone in a new tab (`/play/CODE#as=…`), to play its seat yourself; your own seat on your phone stays yours. While that tab is open the dummy waits for you, and when you close it, it plays on.
-- **Skip timer** ends the current countdown; **Finish this step** has every dummy who owes a move make it now (except one whose phone you have open); **Jump to…** plays on (everyone, you too, making random moves, with the host's Next and timers pressed for you) to a point ahead: e.g. Mafia's next nights and days or the end, a Polashi/Avalon chapter, the last guess or the end, a word-game round or its scores, a murder mystery's acts through to the scores, a Word Grid turn or the end of the board. A room takes one Finish this step or Jump every 1.5 seconds.
+- **Skip timer** ends the current countdown; **Finish this step** has every dummy who owes a move make it now (except one whose phone you have open); **Jump to…** plays on (everyone, you too, making random moves, with the host's Next and timers pressed for you) to a point ahead: e.g. Mafia's next nights and days or the end, a Polashi/Avalon chapter, the last guess or the end, a word-game round or its scores, a murder mystery's acts through to the scores, a Codenames turn or the end of the board. A room takes one Finish this step or Jump every 1.5 seconds.
 
 Each game's dummies are its `bot.ts` (the interface is [`core/bots.ts`](packages/engine/src/core/bots.ts)); the server runs them through [`core/dummies.ts`](packages/engine/src/core/dummies.ts), so a new game only registers its bot in `BOTS` in [`apps/server/src/index.ts`](apps/server/src/index.ts).
 
@@ -177,7 +177,7 @@ npm run build        # typecheck + production build
 npm run dev          # web app on http://localhost:5173 (Mode 1 works on its own)
 npm run dev:server   # Mode 2: builds the web app and serves it + rooms on http://localhost:8787
 npm run typecheck    # tsc across engine, web and server
-npm run e2e          # simulated games (Mafia, Polashi, Avalon, the hidden-word game, Word Grid and a murder mystery) plus host hand-over, rejoin-by-name, room (offline, kick, leave, ban) and test mode checks: starts the local Worker and plays full games with bot phones in Chromium
+npm run e2e          # simulated games (Mafia, Polashi, Avalon, the hidden-word game, Codenames and a murder mystery) plus host hand-over, rejoin-by-name, room (offline, kick, leave, ban) and test mode checks: starts the local Worker and plays full games with bot phones in Chromium
 ```
 
 For Mode 2 with hot reload, run `npm run dev:server` and `npm run dev` side by side; Vite proxies `/api` to the local Worker.
@@ -280,8 +280,8 @@ A debug build can point at `wrangler dev`; from the Android emulator that's `SUS
 
 ## Layout
 
-- `packages/engine` — pure TypeScript game logic: `mafia/` (roles, night resolution, votes, win checks, house rules, balance meter), `quest/` (Polashi/Avalon tables, rounds, knowledge, balance), `words/` (the hidden-word game: topics and word lists in English, with optional Bangla, rounds, votes, scores) `grid/` (Word Grid: word lists, boards, turns, votes) and `mystery/` (the murder mystery: the story format, its checker, the stories and the evening). A game is a setup plus a list of steps; state is always derived by replaying the steps, which is what makes back/forward editing safe. `core/people.ts` holds what every phone game shares about who is in a room: taking a player out of a game, bans, and who carries into the next lobby.
-- `apps/web` — React + Vite + Tailwind PWA (Mafia, Werewolf, Polashi and Avalon skins in `src/skins/`, Polashi/Avalon screens in `src/screens/quest/`, hidden-word game screens in `src/screens/words/`, Word Grid screens in `src/screens/grid/`, murder mystery screens in `src/screens/mystery/`, SVG character art; room controls every game shares, from Leave to the host's kick, ban and offline notice, in `src/components/RoomControls.tsx`). The display names of the games (including "Murder Mystery") live in one file, [`apps/web/src/config/games.ts`](apps/web/src/config/games.ts): edit a name there and every screen picks it up. The game buttons and pickers name every game in English except Polashi, a Bangla game, which keeps its Bangla name (পলাশী · Avalon). Routes: `/` (home + Mode 1), `/play/CODE` (player phone), `/tv/CODE` (TV dashboard).
+- `packages/engine` — pure TypeScript game logic: `mafia/` (roles, night resolution, votes, win checks, house rules, balance meter), `quest/` (Polashi/Avalon tables, rounds, knowledge, balance), `words/` (the hidden-word game: topics and word lists in English, with optional Bangla, rounds, votes, scores) `grid/` (Codenames: word lists, boards, turns, votes) and `mystery/` (the murder mystery: the story format, its checker, the stories and the evening). A game is a setup plus a list of steps; state is always derived by replaying the steps, which is what makes back/forward editing safe. `core/people.ts` holds what every phone game shares about who is in a room: taking a player out of a game, bans, and who carries into the next lobby.
+- `apps/web` — React + Vite + Tailwind PWA (Mafia, Werewolf, Polashi and Avalon skins in `src/skins/`, Polashi/Avalon screens in `src/screens/quest/`, hidden-word game screens in `src/screens/words/`, Codenames screens in `src/screens/grid/`, murder mystery screens in `src/screens/mystery/`, SVG character art; room controls every game shares, from Leave to the host's kick, ban and offline notice, in `src/components/RoomControls.tsx`). The display names of the games (including "Murder Mystery") live in one file, [`apps/web/src/config/games.ts`](apps/web/src/config/games.ts): edit a name there and every screen picks it up. The game buttons and pickers name every game in English except Polashi, a Bangla game, which keeps its Bangla name (পলাশী · Avalon). Routes: `/` (home + Mode 1), `/play/CODE` (player phone), `/tv/CODE` (TV dashboard).
 - `apps/androidtv` — the Android TV app: a small Android wrapper around `/tv` that adds the TV's voice and keeps the screen on.
 - `apps/server` — Cloudflare Worker + `RoomObject` Durable Object. The room logic itself lives in `packages/engine/src/mafia/online.ts`, `packages/engine/src/quest/online.ts`, `packages/engine/src/words/online.ts`, `packages/engine/src/grid/online.ts` and `packages/engine/src/mystery/online.ts`; the server only holds sockets, persists the room and sends each client its own view.
 - Narration clips go in `apps/web/public/audio/<skin>/<cue>.mp3` (e.g. `wake-mafia.mp3`, `sleep-doctor.mp3`, `night.mp3`, `dawn.mp3`); until they exist the browser's voice reads the lines.
