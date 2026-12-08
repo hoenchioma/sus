@@ -153,10 +153,13 @@ export async function play(browser, base, artifacts) {
         throw new Error('the clues screen has no "go round" line');
       }
       // Another phone's screen can be a moment behind the host's (its view arrives a little later): wait for it.
-      const movesOn = await players[2].page.getByText(re.hostMovesOn).first().waitFor({ timeout: 5000 }).then(() => true, () => false);
+      // On a busy CI runner it has taken more than 5 seconds.
+      const movesOn = await players[2].page.getByText(re.hostMovesOn).first().waitFor({ timeout: 15000 }).then(() => true, () => false);
       if (!movesOn) {
-        const screen = (await players[2].page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300);
-        throw new Error(`${players[2].name} doesn't see that the host moves on; their screen: ${screen}`);
+        if (!(await visible(cluesDone))) return false;
+        await saveScreens(artifacts, [...players.map((p) => p.page), tv]);
+        const screen = (await players[2].page.locator('main').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(-400);
+        throw new Error(`${players[2].name} doesn't see that the host moves on; the end of their screen: ${screen}`);
       }
       const tapped = await tap(cluesDone);
       if (tapped) cluesEnded += 1;
@@ -195,10 +198,22 @@ export async function play(browser, base, artifacts) {
 
   /** Checks the round that just ended against what the phones saw, and adds it to the tally. */
   const recordResult = async () => {
+    // Read from the host's phone, which is on the results now (its Next round button was seen), then check that
+    // another phone gets there too: its view comes over its own socket and can be behind, more so on the live site.
+    const host = players[0].page;
+    const impostorName = (await host.locator('div.text-2xl.text-mafia').innerText()).trim();
+    const word = (await host.locator('div.text-2xl.text-sun').innerText()).trim();
+    const headline = (await host.getByRole('heading', { level: 1 }).innerText()).trim();
     const viewer = players[2].page;
-    const impostorName = (await viewer.locator('div.text-2xl.text-mafia').innerText()).trim();
-    const word = (await viewer.locator('div.text-2xl.text-sun').innerText()).trim();
-    const headline = (await viewer.getByRole('heading', { level: 1 }).innerText()).trim();
+    const caughtUp = await viewer.getByRole('heading', { level: 1, name: headline }).waitFor({ timeout: 15000 }).then(() => true, () => false);
+    if (!caughtUp) {
+      await saveScreens(artifacts, [...players.map((p) => p.page), tv]);
+      const screen = (await viewer.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300);
+      throw new Error(`${players[2].name}'s phone didn't show the round's result within 15s; its screen: ${screen}`);
+    }
+    if ((await viewer.locator('div.text-2xl.text-mafia').innerText()).trim() !== impostorName) {
+      throw new Error(`${players[2].name}'s result names a different impostor than the host's`);
+    }
     const impostors = [...seen].filter(([, s]) => s.impostor).map(([n]) => n);
     const roundNo = rounds.length + 1;
     if (impostors.length !== 1) throw new Error(`round ${roundNo}: ${impostors.length} phones saw "impostor"`);
