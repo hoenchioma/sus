@@ -171,6 +171,8 @@ Each game's dummies are its `bot.ts` (the interface is [`core/bots.ts`](packages
 
 ## Development
 
+How code, text and commits are written here: [docs/style-guide.md](docs/style-guide.md).
+
 ```bash
 npm install
 npm test             # engine tests
