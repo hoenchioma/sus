@@ -74,7 +74,8 @@ function cue(room: ClocktowerRoom, id: string) {
 }
 function queueFor(room: ClocktowerRoom) {
   const order = room.night === 1 ? SCRIPTS[room.script].first : SCRIPTS[room.script].later;
-  return order.filter((id) => Object.values(room.seats).some((seat) => seat.role === id && seat.alive));
+  return order.filter((id) => Object.values(room.seats).some((seat) =>
+    seat.alive && (seat.role === id || (seat.role === 'drunk' && seat.shown === id))));
 }
 function suggested(room: ClocktowerRoom) {
   const n = town(room).length;
@@ -219,7 +220,9 @@ export function applyClocktower(room: ClocktowerRoom, id: Id, raw: ClocktowerCom
       if (room.phase !== 'night' || !playing(room, id) || !room.seats[id]?.alive)
         return 'Not your night action';
       const current = room.queue[room.wake];
-      if (!current || room.seats[id]?.role !== current) return 'Wait for your character to wake';
+      if (!current || (room.seats[id]?.role !== current &&
+          !(room.seats[id]?.role === 'drunk' && room.seats[id]?.shown === current)))
+        return 'Wait for your character to wake';
       if (!Array.isArray(raw.targets) || raw.targets.length > 3 ||
           raw.targets.some((v) => typeof v !== 'string' || !isId(room, v))) return 'Pick up to three players';
       room.choices[id] = [...raw.targets];
@@ -375,7 +378,8 @@ export function viewClocktower(room: ClocktowerRoom, viewer: Id | 'tv') {
     choices: storyteller ? room.choices : null,
     queue: storyteller ? room.queue : null,
     wake: storyteller ? room.wake : null,
-    current: room.phase === 'night' && (storyteller || seat?.role === current) ? current : null,
+    current: room.phase === 'night' && (storyteller || seat?.role === current ||
+      (seat?.role === 'drunk' && seat.shown === current)) ? current : null,
     nominated: room.nominated, nominators: room.nominators, nomination: room.nomination && {
       by: room.nomination.by, target: room.nomination.target,
       yes: storyteller || room.phase === 'over' ? room.nomination.yes : [],
