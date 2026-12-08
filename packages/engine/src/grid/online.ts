@@ -786,6 +786,8 @@ export interface GridRoomView {
     leader: GridTeam | null;
     /** Vote mode: on the team whose turn it is, and not its leader. */
     canVote: boolean;
+    /** The host, before play, who hasn't led a team on this board: they may replace a word. */
+    canReplace: boolean;
     vote: number | 'end' | null;
   } | null;
   board: {
@@ -808,7 +810,7 @@ export interface GridRoomView {
     last: number | null;
     /** Nothing has happened on the board yet, so the host can still replace a word (see `boardUntouched`). */
     fresh: boolean;
-    /** While fresh: the cards whose word the host replaced, so leaders planning a clue notice the new words. */
+    /** Until the first clue: the cards whose word the host replaced, so leaders planning it notice the new words. */
     replaced: number[];
   } | null;
   cue: GridRoom['cue'];
@@ -853,6 +855,7 @@ export function viewGrid(room: GridRoom, viewer: PlayerId | 'tv'): GridRoomView 
           team: myTeam,
           leader: myLead,
           canVote: voting && !me.absent && myLead === null && myTeam === b!.turn && !b!.sawKey?.includes(me.id),
+          canReplace: room.phase === 'play' && !!b && boardUntouched(b) && me.id === room.hostId && myLead === null && !b.sawKey?.includes(me.id),
           vote: !me.absent ? b?.votes[me.id] ?? null : null,
         }
       : null,
@@ -873,7 +876,8 @@ export function viewGrid(room: GridRoom, viewer: PlayerId | 'tv'): GridRoomView 
           ending: b.ending,
           last: b.last,
           fresh: room.phase === 'play' && boardUntouched(b),
-          replaced: room.phase === 'play' && boardUntouched(b) ? [...new Set(b.replaced ?? [])] : [],
+          // Until the first clue (a guesser's early vote doesn't count): that's when leaders plan around the words.
+          replaced: room.phase === 'play' && !b.clue && b.guesses === 0 && b.turn === b.starter && b.cards.every((c) => !c.revealed) ? [...new Set(b.replaced ?? [])] : [],
         }
       : null,
     cue: room.cue,

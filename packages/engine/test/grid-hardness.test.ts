@@ -269,6 +269,29 @@ describe('grid: the host replaces a word before play', () => {
     expect(wordsOf(r)).toEqual(words);
   });
 
+  it('a host who led this board and handed the lead on still may not replace; leaders keep seeing new words through an early vote', () => {
+    const led = room(3, {}, 23);
+    expect(led.admin({ kind: 'leader', team: 'a', player: led.host })).toBeNull();
+    led.run(led.host, { type: 'start' });
+    expect(viewGrid(led.r, led.host).you!.canReplace).toBe(false);
+    // Handing the lead to someone else mid-board doesn't unsee the key.
+    expect(led.admin({ kind: 'leader', team: 'a', player: led.members[1]!.id })).toBeNull();
+    expect(viewGrid(led.r, led.host).you!.canReplace).toBe(false);
+    expect(led.admin({ kind: 'replaceWord', card: 0 })).toBe("You've seen the key, so you can't replace words");
+
+    const vote = room(6, { mode: 'vote' }, 24);
+    expect(vote.run(vote.host, { type: 'pickTeam', team: 'b' })).toBeNull();
+    vote.run(vote.host, { type: 'start' });
+    expect(viewGrid(vote.r, vote.host).you!.canReplace).toBe(true);
+    expect(vote.admin({ kind: 'replaceWord', card: 2 })).toBeNull();
+    const turn = vote.r.board!.turn;
+    const guesser = vote.members.find((m) => vote.r.teams[m.id] === turn && vote.r.leaders[turn] !== m.id)!;
+    expect(vote.run(guesser.id, { type: 'vote', card: 5 })).toBeNull();
+    // The early vote ends the host's chance to swap, but not the leaders' notice: that lasts until the first clue.
+    expect(viewGrid(vote.r, vote.host).you!.canReplace).toBe(false);
+    expect(viewGrid(vote.r, vote.r.leaders[turn]!).board!.replaced).toEqual([2]);
+  });
+
   it('does nothing when the word has already changed (a repeated or late tap), and stops after the limit', () => {
     const { r, run, host, admin, members } = room(3, {}, 22);
     run(host, { type: 'start' });

@@ -567,8 +567,8 @@ function Board({ view, text, send }: { view: View; text: GridText; send: Send })
   const [pending, setPending] = useState<Pending>(null);
   // Before play, the host can swap words nobody knows: a tap then picks the word to replace.
   const [replacing, setReplacing] = useState(false);
-  // A host who leads a team has seen the key, so the server refuses their swaps: they don't get the offer.
-  const canReplace = you.isHost && b.fresh && you.leader === null;
+  // A host who leads a team, or led one on this board, has seen the key: the server refuses their swaps.
+  const canReplace = you.canReplace;
   const swapping = canReplace && replacing;
 
   const vote = view.settings.mode === 'vote';
@@ -617,7 +617,7 @@ function Board({ view, text, send }: { view: View; text: GridText; send: Send })
           </Button>
         </Card>
       )}
-      {leading && b.fresh && b.replaced.length > 0 && (
+      {leading && b.replaced.length > 0 && (
         <p className="text-center text-sm font-bold text-sky">
           {t.replacedNotice(
             b.replaced.map((i, n) => (
