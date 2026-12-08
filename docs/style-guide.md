@@ -425,9 +425,13 @@ For the interface, the README and the docs alike:
 - **No session links** in commits or PR descriptions; the repository is public. AI-assisted commits end with the
   `Co-Authored-By` trailer.
 - **Same change, same branch**: code, tests, the README's Games tables and the balance docs move together.
-- **Every pull request gets an independent `pr-attacker` review** (`.claude/agents/pr-attacker.md`) right after it is
-  opened. Findings are checked, posted as one comment with severity, file:line and the failure scenario, and fixed on
-  the same branch, with a reply naming the commit. Major security findings go to the owner first and are posted only
-  with their fix. Don't force-push after posting commit references. The full steps are in `CLAUDE.md`.
+- **A pull request is opened only when its work is finished**: code, tests, docs and README done, and `npm run build`,
+  `npm run typecheck` and `npm test` (plus the e2e scenarios it touches) passing locally. No draft or
+  work-in-progress PRs: with auto-merge on, a PR can merge as soon as its checks pass. Push unfinished work to the
+  branch without a PR.
+- **Every pull request is reviewed by the Claude review workflow** (`.github/workflows/claude-review.yml`) when it
+  opens and on each push. Findings are checked against the code and fixed on the same branch, with a reply naming the
+  commit; major security findings go to the owner first. Don't force-push after posting commit references. The full
+  steps, and the `pr-attacker` fallback, are in `CLAUDE.md`.
 - CI: every push runs the typecheck; pull requests run the engine tests, the simulated games and the Android TV
   build. Run `npm run build` and `npm test` before pushing code.
