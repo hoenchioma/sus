@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyClocktower, createClocktowerRoom, joinClocktower, tickClocktower, viewClocktower, type ClocktowerCommand } from '../src/clocktower';
+import { applyClocktower, createClocktowerRoom, joinClocktower, setClocktowerConnected, tickClocktower, viewClocktower, type ClocktowerCommand } from '../src/clocktower';
 
 function setup(script: 'troubleBrewing' | 'badMoonRising' | 'sectsAndViolets' = 'troubleBrewing') {
   let next = 0;
@@ -40,7 +40,7 @@ describe('Clocktower with a human Storyteller', () => {
       expect(viewClocktower(room, 'tv').grimoire).toBeNull();
       expect(viewClocktower(room, host).grimoire).toEqual(room.seats);
       expect(send(id, { type: 'admin', action: { kind: 'end', winner: 'good' } })).toBe('Only the Storyteller can do that');
-      expect(send(host, { type: 'leave' })).toBe('Hand the Storyteller seat over before leaving');
+      expect(send(host, { type: 'leave' })).toBe('The Storyteller must finish this game before leaving');
       room.hostLostAt = env.now - 100_000;
       expect(tickClocktower(room, env)).toBe(true);
       expect(room.phase).toBe('night');
@@ -84,6 +84,34 @@ describe('Clocktower with a human Storyteller', () => {
     expect(send(b, { type: 'vote', yes: true })).toBeNull();
     expect(send(host, { type: 'admin', action: { kind: 'closeVote' } })).toBeNull();
     expect(room.marked).toBe(b);
+  });
+
+  it('keeps a stand-in Storyteller as owner when the first host returns', () => {
+    let next = 0;
+    const env = { now: 100, random: () => 0.3, id: () => `id-${++next}` };
+    const room = createClocktowerRoom('HOST', env.now);
+    for (let i = 0; i < 7; i++) joinClocktower(room, `Person ${i}`, env);
+    const first = room.hostId!;
+    setClocktowerConnected(room, first, false, env.now - 100_000);
+    expect(tickClocktower(room, env)).toBe(true);
+    const storyteller = room.hostId!;
+    expect(storyteller).not.toBe(first);
+    expect(applyClocktower(room, storyteller, { type: 'start' }, env)).toBeNull();
+    setClocktowerConnected(room, first, true, env.now);
+    expect(room.hostId).toBe(storyteller);
+    expect(viewClocktower(room, first).grimoire).toBeNull();
+    expect(viewClocktower(room, storyteller).grimoire).toEqual(room.seats);
+  });
+
+  it('allows a temporary host to leave without handing out the Grimoire', () => {
+    const { room, env, host, send } = setup();
+    setClocktowerConnected(room, host, false, env.now - 100_000);
+    expect(tickClocktower(room, env)).toBe(true);
+    const standIn = room.hostId!;
+    expect(send(standIn, { type: 'leave' })).toBeNull();
+    expect(room.phase).toBe('night');
+    expect(room.hostId).not.toBe(standIn);
+    expect(viewClocktower(room, room.hostId!).grimoire).toBeNull();
   });
 
   it('wakes the Drunk as the character they were shown', () => {

@@ -67,7 +67,7 @@ export function ClocktowerPlay({ code }: { code: string }) {
       {you.isHost && !storyteller && view.phase !== 'lobby' && view.phase !== 'over' &&
         <Button tone="danger" onClick={() => confirm('The Storyteller is away. Abandon this game and return to the lobby?') &&
           admin({ kind: 'lobby' })}>Abandon stalled game</Button>}
-      {!you.isHost || view.phase === 'lobby' || view.phase === 'over' ?
+      {!storyteller || view.phase === 'lobby' || view.phase === 'over' ?
         <Button tone="ghost" onClick={() => { send({ type: 'leave' }); location.assign('/'); }}>Leave room</Button> :
         <p className="text-sm text-mist">The host stays until the game ends.</p>}
     </Card>}

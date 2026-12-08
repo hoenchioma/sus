@@ -240,6 +240,7 @@ export function applyClocktower(room: ClocktowerRoom, id: Id, raw: ClocktowerCom
           roleCount(room.selected, room, 'demon') !== 1) return 'Role counts do not match the player count';
       const roles = shuffle(room.selected, env.random);
       room.storytellerId = id;
+      room.ownerId = id;
       room.tutorial = null;
       room.bluffs = shuffle(SCRIPTS[room.script].roles.filter((r) =>
         (r.type === 'townsfolk' || r.type === 'outsider') && !room.selected.includes(r.id)).map((r) => r.id),
@@ -289,7 +290,8 @@ export function applyClocktower(room: ClocktowerRoom, id: Id, raw: ClocktowerCom
     }
     case 'leave': {
       const next = raw.successor ? player(room, raw.successor) : room.members.find((m) => m.id !== id && m.connected && !m.absent);
-      if (host && (room.phase !== 'lobby' && room.phase !== 'over')) return 'Hand the Storyteller seat over before leaving';
+      if (host && storyteller && room.phase !== 'lobby' && room.phase !== 'over')
+        return 'The Storyteller must finish this game before leaving';
       if (room.phase === 'lobby' || room.phase === 'over') room.members = room.members.filter((m) => m.id !== id);
       else leaveGame(me, env);
       if (room.phase === 'lobby') reconcileSelection(room);
