@@ -26,7 +26,7 @@ const mafia: Skin = {
   roles: {
     villager: {
       name: 'Civilian',
-      blurb: 'No powers. Just your wits and your vote.',
+      blurb: 'No special power. You vote by day like everyone else.',
       lore: "Runs a bakery, has three cats and zero secrets. A model citizen who has never once missed a town hall meeting.",
     },
     mafia: {
@@ -66,7 +66,7 @@ const mafia: Skin = {
     },
     vigilante: {
       name: 'Vigilante',
-      blurb: 'Once per game, take a shot at night.',
+      blurb: 'Once per game, kill one player at night.',
       lore: "Has an insane sense of justice, a dramatic cape and exactly one bullet, kept in a velvet box. He's waiting for the night he's absolutely sure.",
     },
     mayor: {
@@ -76,7 +76,7 @@ const mafia: Skin = {
     },
     serialKiller: {
       name: 'Serial Killer',
-      blurb: 'Kill every night. Win by being the last one standing.',
+      blurb: 'Kill one player every night. Win by being the last one standing.',
       lore: "The quiet neighbour who waters his plants at 3 a.m. and owns too many shovels. Works alone, can't stand the Mafia either, and plans to be the last one left in town.",
     },
     jester: {
@@ -111,22 +111,22 @@ const werewolf: Skin = {
   roles: {
     villager: {
       name: 'Villager',
-      blurb: 'No powers. Just your wits and your vote.',
+      blurb: 'No special power. You vote by day like everyone else.',
       lore: "Keeps goats, talks to them, and is fairly sure one of them is a werewolf. A model villager who has never once missed a village meeting.",
     },
     mafia: {
       name: 'Werewolf',
-      blurb: 'Hunt one villager with your pack each night.',
+      blurb: 'Choose someone to kill with your pack each night.',
       lore: "Bakes bread by day and howls by night; very defensive about the hair in the bread. Every full moon the pack picks one door to scratch at.",
     },
     godfather: {
       name: 'Alpha Wolf',
-      blurb: 'Leads the pack and has the final say on the hunt.',
+      blurb: 'Leads the Werewolves and has the final say on the kill.',
       lore: "Big, grey and extremely dramatic about it. The pack can howl their opinions all night; the Alpha picks the menu.",
     },
     roleblocker: {
       name: 'Witch',
-      blurb: "Werewolf ally. Hex one player's ability each night.",
+      blurb: "Werewolf ally. Block one player's ability each night.",
       lore: "Sides with the wolves, mostly out of spite. Brews a sleeping draught every night, and whoever she slips it to snores right through their big moment.",
     },
     doctor: {
@@ -136,7 +136,7 @@ const werewolf: Skin = {
     },
     detective: {
       name: 'Seer',
-      blurb: 'Gaze at one player each night: wolf or not?',
+      blurb: 'Check one player each night: Werewolf or not?',
       lore: "Stares into a cracked crystal ball that only works if you whack it twice. Each night it shows one face, and whether there's fur under the skin.",
     },
     bodyguard: {
@@ -151,7 +151,7 @@ const werewolf: Skin = {
     },
     vigilante: {
       name: 'Hunter',
-      blurb: 'Once per game, fire a silver arrow at night.',
+      blurb: 'Once per game, kill one player at night.',
       lore: "Has hunted wolves for forty years, still talks about the one that got away, and keeps exactly one silver arrow for it. One shot. He's waiting.",
     },
     mayor: {
@@ -161,7 +161,7 @@ const werewolf: Skin = {
     },
     serialKiller: {
       name: 'Lone Wolf',
-      blurb: 'Hunt alone every night. Win by being the last one standing.',
+      blurb: 'Kill one player every night. Win by being the last one standing.',
       lore: "Too weird even for the pack. Hunts alone, eats alone, and won't rest until he's the only thing left howling in these woods.",
     },
     jester: {
