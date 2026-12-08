@@ -75,6 +75,9 @@ export const RULE_DEFS: MafiaRuleDef[] = [
     ],
     default: false,
     appliesIf: (c) => has(c, 'lover'),
+    // Unless roles are fully revealed, the partner dying with a voted-out Lover would give both of them away.
+    lockedUnless: (c) => (c.rules.deathReveal === 'full' ? null : 'Off unless roles are fully revealed on death'),
+    lockedValue: false,
     roles: ['lover'],
   },
   {
@@ -267,9 +270,9 @@ export const PRESETS: Record<'classic' | 'beginner' | 'hidden' | 'ghosts' | 'few
     label: 'Ghosts',
     description: 'Roles stay secret on death, and the dead keep playing: a ghost chat, nightly guesses and one ghost vote.',
     rules: { ghostChat: true, ghostGuess: true, ghostVote: true },
-    // Calling dead roles at night too keeps the narration from telling who has died, and a voted-out Lover taking
-    // their partner with them would give both away.
-    forced: { deathReveal: 'none', deadRoleReminder: 'on', loverDayDeath: false },
+    // Calling dead roles at night too keeps the narration from telling who has died (and, with nothing revealed, a
+    // voted-out Lover never takes their partner with them: see the loverDayDeath rule).
+    forced: { deathReveal: 'none', deadRoleReminder: 'on' },
     hideComplexRoles: false,
     online: true,
   },

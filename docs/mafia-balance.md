@@ -85,7 +85,7 @@ Each row adds one card to the row above. Win shares are Village / Mafia / Serial
 
 "core" is Godfather, Mafia, Serial Killer, Detective, Doctor and Lover.
 
-**Ghosts** deals the same cards; roles are never revealed on death, the dead have a ghost chat, guesses and one ghost vote, and the Lover's partner never dies on a vote (locked off). Hidden roles cost the Village a few points, so no kills on night 1 comes in at **10** instead of 14 (any earlier, 7–9 would be at 51–59%).
+**Ghosts** deals the same cards; roles are never revealed on death, the dead have a ghost chat, guesses and one ghost vote, and the Lover's partner never dies on a vote (locked off, as in any game where roles aren't fully revealed on death, Hidden roles included: it would give the Lover and partner away). Hidden roles cost the Village a few points, so no kills on night 1 comes in at **10** instead of 14 (any earlier, 7–9 would be at 51–59%).
 
 | Players | s = 0.25 | s = 0.35 | s = 0.45 |
 |---|---|---|---|

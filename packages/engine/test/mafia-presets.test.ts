@@ -185,10 +185,32 @@ describe('presets', () => {
       expect(rules.loverDayDeath).toBe(false);
       const r = resolveMafiaRules({ ...rules, loverDayDeath: true }, { ...counts, lover: 1 }, 'ghosts');
       expect(r.values.loverDayDeath).toBe(false);
-      expect(r.status.loverDayDeath).toEqual({ kind: 'locked', reason: 'Set by the Ghosts preset' });
+      expect(r.status.loverDayDeath).toEqual({ kind: 'locked', reason: 'Off unless roles are fully revealed on death' });
     }
     // Moving between counts keeps it off, though Classic turns it on from 8.
     expect(rulesForNewCount(suggestedRules(7, 'ghosts'), 7, 12, 'ghosts').loverDayDeath).toBe(false);
+  });
+
+  it("never takes a voted-out Lover's partner unless roles are fully revealed, in every preset and setup", () => {
+    for (const preset of [undefined, ...Object.keys(PRESETS)] as (PresetId | undefined)[]) {
+      for (let n = 5; n <= 20; n++) {
+        const { counts, rules } = preset ? presetSetup(preset, n) : { counts: suggestedRoles(n), rules: suggestedRules(n) };
+        const withLover = { ...counts, lover: 1 };
+        for (const deathReveal of ['full', 'team', 'none'] as const) {
+          // Whatever was chosen, the host's reveal choice or the preset's decides.
+          const r = resolveMafiaRules({ ...rules, deathReveal, loverDayDeath: true }, withLover, preset);
+          if (r.values.deathReveal === 'full') expect(r.values.loverDayDeath).toBe(true);
+          else {
+            expect(r.values.loverDayDeath, `${preset ?? 'no preset'} at ${n}, ${deathReveal}`).toBe(false);
+            expect(r.status.loverDayDeath).toEqual({ kind: 'locked', reason: 'Off unless roles are fully revealed on death' });
+          }
+        }
+        // A preset that hides roles doesn't suggest it either.
+        if (preset && effectiveRules(rules, withLover, preset).deathReveal !== 'full') expect(rules.loverDayDeath).toBe(false);
+      }
+    }
+    // The Hidden roles preset, past 8 where Classic turns it on.
+    expect(effectiveRules(presetSetup('hidden', 12).rules, suggestedRoles(12, 'hidden'), 'hidden').loverDayDeath).toBe(false);
   });
 
   it('treats an unknown preset (from a newer version, say) as Classic', () => {

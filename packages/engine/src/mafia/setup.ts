@@ -80,6 +80,9 @@ function presetHolds(preset: PresetId): RuleChoices {
   return Object.fromEntries(Object.entries(all).filter(([id]) => id in SUGGESTION_DEFAULTS)) as RuleChoices;
 }
 
+/** Whether a preset reveals less than the full role on death. */
+const hidesRoles = (preset: PresetId) => (presetOf(preset).forced?.deathReveal ?? presetOf(preset).rules.deathReveal ?? 'full') !== 'full';
+
 /**
  * Rule settings that go with the suggested mix for this many players (applied together with it, whenever the player
  * count changes). It names every rule any count sets, so moving from one count to another leaves none behind.
@@ -89,6 +92,8 @@ export function suggestedRules(players: number, preset?: PresetId): RuleChoices 
   const nk1From = (preset && NO_KILL_NIGHT_1_FROM[preset]) || NO_KILL_NIGHT_1_FROM.classic;
   const rules: RuleChoices = { ...SUGGESTION_DEFAULTS, noKillNight1: n >= nk1From };
   if (n >= GROUP_RULES_FROM) Object.assign(rules, GROUP_RULES);
+  // With roles hidden on death, the Lover's day death is locked off (it would give the Lover and partner away).
+  if (preset && hidesRoles(preset)) rules.loverDayDeath = false;
   // A suggested Jester wins without ending the game: when it ends it, the Jester wins about a third of simulated games.
   if (suggestedRoles(n, preset).jester) rules.jesterEnds = false;
   if (preset) Object.assign(rules, presetHolds(preset));
