@@ -432,7 +432,7 @@ export function viewClocktower(room: ClocktowerRoom, viewer: Id | 'tv') {
       absent: m.absent, out: m.out, isHost: m.id === room.hostId })),
     you: me ? { id: me.id, name: me.name, isHost: me.id === room.hostId, isStoryteller: storyteller, out: me.out,
       role: seat?.shown, message: seat ? room.messages[me.id] ?? null : null,
-      evilTeam: publicSeats.length >= 7 ? (seat?.role === 'lunatic'
+      evilTeam: Object.keys(room.seats).length >= 7 ? (seat?.role === 'lunatic'
         ? room.lunaticInfo[me.id]?.evilTeam ?? [] : seat?.team === 'evil'
           ? Object.entries(room.seats).filter(([id, other]) => id !== me.id && other.team === 'evil')
             .map(([id]) => id) : []).map((id) => ({ id, name: player(room, id)?.name ?? '' })) : [],

@@ -114,6 +114,18 @@ describe('Clocktower with a human Storyteller', () => {
     expect(viewClocktower(room, room.hostId!).grimoire).toBeNull();
   });
 
+  it('does not let a watcher change the evil introduction threshold', () => {
+    let next = 0;
+    const env = { now: 100, random: () => 0.2, id: () => `id-${++next}` };
+    const room = createClocktowerRoom('SMAL', env.now);
+    for (let i = 0; i < 7; i++) joinClocktower(room, `Person ${i}`, env);
+    expect(applyClocktower(room, room.hostId!, { type: 'start' }, env)).toBeNull();
+    const evil = Object.keys(room.seats).find((id) => room.seats[id]?.team === 'evil')!;
+    expect(viewClocktower(room, evil).you?.evilTeam).toEqual([]);
+    joinClocktower(room, 'Watcher', env);
+    expect(viewClocktower(room, evil).you?.evilTeam).toEqual([]);
+  });
+
   it('wakes the Drunk as the character they were shown', () => {
     const { room, host, send } = setup();
     const id = Object.keys(room.seats)[0]!;
