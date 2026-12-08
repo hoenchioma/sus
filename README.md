@@ -24,7 +24,7 @@ Who is in the game:
 
 A hidden team kills one player each night; everyone else talks it out by day and votes someone out. The town wins by removing every killer. The Mafia wins once it matches the rest in number, but only after any Serial Killer is dead. If nobody survives, it's a draw. For 5+ players (up to 20 on phones). The setup screen suggests a balanced mix for the player count and scores any mix you pick.
 
-The two games play by the same rules; only the names, art and narration differ. Each role is listed below as **Mafia name / Werewolf name**.
+The two games play by the same rules; only the names, art and narration differ. Each role is listed below as **Mafia name / Werewolf name**. Each role card also tells a short, quirky story about its character in each skin (the Lover who protects her beloved with black magic, the Jester who has rigged the town hall with fireworks), which hints at the power; the power itself is spelled out underneath in its own colour, and the rules for the game's settings below that.
 
 | Role | Team | Power |
 |---|---|---|
