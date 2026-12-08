@@ -146,7 +146,9 @@ export async function play(browser, base, artifacts) {
       // The clues are said out loud; the host moves on once everyone has had a go (here: once every grid is checked).
       if ([...seen.keys()].some((n) => !gridChecked.has(n))) return false;
       if (!(await visible(page.getByText(re.goRound)))) throw new Error('the clues screen has no "go round" line');
-      if (!(await visible(players[2].page.getByText(re.hostMovesOn)))) throw new Error(`${players[2].name} doesn't see that the host moves on`);
+      // Another phone's screen can be a moment behind the host's (its view arrives a little later): wait for it.
+      const movesOn = await players[2].page.getByText(re.hostMovesOn).first().waitFor({ timeout: 5000 }).then(() => true, () => false);
+      if (!movesOn) throw new Error(`${players[2].name} doesn't see that the host moves on`);
       const tapped = await tap(cluesDone);
       if (tapped) cluesEnded += 1;
       return tapped;
