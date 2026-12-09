@@ -15,6 +15,8 @@ import {
   MAX_DUMMIES,
   mafiaOffline,
   mafiaRoomRecord,
+  deceptionRoomRecord,
+  clocktowerRoomRecord,
   nextAlarm,
   roomWithPeople,
   quest,
@@ -132,6 +134,8 @@ const BOTS: { [G in GameId]?: GameBot<any, any> } = {
   quest: quest.questBot,
   words: words.wordsBot,
   grid: grid.gridBot,
+  deception: deception.deceptionBot,
+  clocktower: clocktower.clocktowerBot,
 };
 
 /** A room's game as the test-room code sees it: its bot, and the game's own apply and tick. */
@@ -149,8 +153,8 @@ interface RetiredScreens {
 const isTestRoom = (room: AnyRoom) => (room as RoomPeople).test === true;
 
 /** A game that is recorded in the stats (Mafia/Werewolf or Polashi/Avalon, not in a test room), in progress. */
-const recordedInProgress = (room: AnyRoom): room is Room | quest.QuestRoom =>
-  !isTestRoom(room) && (isQuest(room) || gameOf(room) === 'mafia') && room.phase !== 'lobby' && room.phase !== 'over';
+const recordedInProgress = (room: AnyRoom): room is Room | quest.QuestRoom | deception.DeceptionRoom | clocktower.ClocktowerRoom =>
+  !isTestRoom(room) && !isWords(room) && !isGrid(room) && room.phase !== 'lobby' && room.phase !== 'over';
 
 /** What the host of a test room can ask for. Everything else refuses these. */
 type TestAction =
@@ -309,17 +313,28 @@ export class RoomObject extends DurableObject<Env> {
   private finishedGame(): GameRecord | null {
     const room = this.room!;
     // Test rooms are never recorded; neither are word-game rounds and grid boards.
-    if (isTestRoom(room) || isWords(room) || isGrid(room) || isDeception(room) || isClocktower(room) || room.phase !== 'over') return null;
+    if (isTestRoom(room) || isWords(room) || isGrid(room) || room.phase !== 'over') return null;
+    // Rooms finished before result logging was introduced have no deal id or reliable end time.
+    if ((isDeception(room) || isClocktower(room)) && !room.gameId) {
+      room.recorded = 'legacy:over';
+      return null;
+    }
     // Changes whenever the ending changes, e.g. a host undoes the last vote and it goes the other way.
-    const key = `${room.gameId}:${hashOf(JSON.stringify(room.steps))}`;
+    const key = isDeception(room) || isClocktower(room)
+      ? `${room.gameId}:over:${room.winner}`
+      : `${room.gameId}:${hashOf(JSON.stringify(room.steps))}`;
     // Rooms recorded before the key above existed hold `gameId:stepCount`; treat those as recorded too.
-    if (room.recorded === key || room.recorded === `${room.gameId}:${room.steps.length}`) return null;
+    if (room.recorded === key || ((!isDeception(room) && !isClocktower(room)) &&
+      room.recorded === `${room.gameId}:${room.steps.length}`)) return null;
     // Marked even with stats off, so turning them on later doesn't record old games with the wrong end time.
     room.recorded = key;
     if (!statsReady(this.env)) return null;
     try {
       const meta = { endedAt: Date.now() };
-      return isQuest(room) ? questRoomRecord(room, meta) : mafiaRoomRecord(room, meta);
+      return isQuest(room) ? questRoomRecord(room, meta)
+        : isDeception(room) ? deceptionRoomRecord(room, meta)
+        : isClocktower(room) ? clocktowerRoomRecord(room, meta)
+        : mafiaRoomRecord(room, meta);
     } catch (error) {
       console.error('stats record failed', error);
       return null;
@@ -337,7 +352,10 @@ export class RoomObject extends DurableObject<Env> {
     if (!recordedInProgress(room) || room.recorded === `${room.gameId}:unfinished` || !statsReady(this.env)) return null;
     try {
       const meta = { endedAt };
-      const record = isQuest(room) ? questRoomRecord(room, meta, { unfinished: true }) : mafiaRoomRecord(room, meta, { unfinished: true });
+      const record = isQuest(room) ? questRoomRecord(room, meta, { unfinished: true })
+        : isDeception(room) ? deceptionRoomRecord(room, meta, { unfinished: true })
+        : isClocktower(room) ? clocktowerRoomRecord(room, meta, { unfinished: true })
+        : mafiaRoomRecord(room, meta, { unfinished: true });
       if (record) room.recorded = `${room.gameId}:unfinished`;
       return record;
     } catch (error) {
@@ -541,7 +559,7 @@ export class RoomObject extends DurableObject<Env> {
       dummies: dummiesOf(room).map((m) => ({ id: m.id, name: m.name, token: m.token, held: held.has(m.id), absent: m.absent })),
       targets: game?.bot.targets(room) ?? [],
       lobby: room.phase === 'lobby',
-      max: MAX_DUMMIES,
+      max: isDeception(room) ? Math.min(MAX_DUMMIES, 12 - room.members.filter((m) => !m.bot).length) : MAX_DUMMIES,
       bots: !!game,
     };
   }

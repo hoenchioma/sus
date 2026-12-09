@@ -34,6 +34,9 @@ export interface ClocktowerRoom extends RoomPeople {
   marked: Id | null;
   high: number;
   winner: Team | null;
+  gameId?: string | null;
+  startedAt?: number | null;
+  recorded?: string | null;
   cue: { seq: number; id: string } | null;
 }
 
@@ -124,6 +127,7 @@ export function createClocktowerRoom(code: string, now: number): ClocktowerRoom 
     bluffs: [], lunaticInfo: {}, night: 0,
     day: 0, wake: 0, queue: [], choices: {}, messages: {}, nomination: null, nominated: [], nominators: [],
     ballots: [], marked: null, high: 0, winner: null, cue: null,
+    gameId: null, startedAt: null, recorded: null,
   };
 }
 export function clocktowerRoomWithPeople(previous: RoomPeople): ClocktowerRoom {
@@ -185,7 +189,8 @@ function nominate(room: ClocktowerRoom, by: Id, target: Id): string | null {
   return null;
 }
 function reset(room: ClocktowerRoom) {
-  room.phase = 'lobby'; room.tutorial = null; room.seats = {}; room.storytellerId = null; room.bluffs = [];
+  room.phase = 'lobby'; room.gameId = null; room.startedAt = null; room.recorded = null;
+  room.tutorial = null; room.seats = {}; room.storytellerId = null; room.bluffs = [];
   room.lunaticInfo = {}; room.outsiderAdjustment = 0; room.night = 0; room.day = 0; room.queue = [];
   room.choices = {}; room.messages = {}; room.nomination = null; room.ballots = [];
   room.marked = null; room.high = 0; room.winner = null;
@@ -241,6 +246,7 @@ export function applyClocktower(room: ClocktowerRoom, id: Id, raw: ClocktowerCom
       const roles = shuffle(room.selected, env.random);
       room.storytellerId = id;
       room.ownerId = id;
+      room.gameId = env.id(); room.startedAt = env.now; room.recorded = null;
       room.tutorial = null;
       room.bluffs = shuffle(SCRIPTS[room.script].roles.filter((r) =>
         (r.type === 'townsfolk' || r.type === 'outsider') && !room.selected.includes(r.id)).map((r) => r.id),

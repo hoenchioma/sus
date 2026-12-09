@@ -22,6 +22,9 @@ export interface DeceptionRoom extends RoomPeople {
   nextSpeaker: number;
   badges: Id[];
   winner: Side | null;
+  gameId?: string | null;
+  startedAt?: number | null;
+  recorded?: string | null;
   cue: { seq: number; id: string } | null;
 }
 
@@ -63,6 +66,7 @@ export function createDeceptionRoom(code: string, now: number): DeceptionRoom {
     kind: 'deception', code, createdAt: now, members: [], hostId: null, hostLostAt: null, tvConnected: false,
     phase: 'lobby', tutorial: null, settings: { accomplice: false, witness: false, cards: 4 }, roles: {}, hands: {},
     solution: null, round: 0, tiles: [], freshTile: null, deck: [], nextSpeaker: 0, badges: [], winner: null, cue: null,
+    gameId: null, startedAt: null, recorded: null,
   };
 }
 
@@ -105,6 +109,7 @@ export const deceptionOffline = (room: DeceptionRoom) =>
 
 function reset(room: DeceptionRoom) {
   room.phase = 'lobby';
+  room.gameId = null; room.startedAt = null; room.recorded = null;
   room.tutorial = null;
   room.roles = {};
   room.hands = {};
@@ -160,6 +165,7 @@ export function applyDeception(room: DeceptionRoom, id: Id, raw: DeceptionComman
       if (room.settings.witness && !room.settings.accomplice) return 'Witness needs an accomplice';
       // The host runs the room, and acts as the silent Forensic Scientist.
       room.ownerId = id;
+      room.gameId = env.id(); room.startedAt = env.now; room.recorded = null;
       const remaining = shuffle(players.filter((m) => m.id !== id), env.random);
       room.roles = Object.fromEntries(players.map((m) => [m.id, 'investigator' as Role]));
       room.roles[id] = 'scientist';

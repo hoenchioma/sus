@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { deception } from '@sus/engine';
 import { Button, Card, HoldButton, Screen } from '../../components/ui';
 import { BannedScreen, HostRoomControls, JoinNameHint, ShareRoomLink } from '../../components/RoomControls';
+import { TestControls } from '../../components/TestControls';
 import { GamePicker } from '../../components/GamePicker';
 import { useRoom } from '../../lib/room';
 import { familyLabel } from '../../config/games';
@@ -60,6 +61,7 @@ export function DeceptionPlay({ code }: { code: string }) {
       {menu && <Card className="mb-4 flex flex-col gap-2">
         <ShareRoomLink code={code} lang="en" />
         {host && <HostRoomControls code={code} lang="en" />}
+        {host && <TestControls />}
         {host && (view.phase === 'lobby' || view.phase === 'over') &&
           <GamePicker current="deception" onPick={room.switchGame} label="Play another game" />}
         {host && role === 'scientist' && view.phase !== 'lobby' && view.phase !== 'over' &&
