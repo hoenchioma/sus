@@ -49,6 +49,8 @@ const isWords = (room: AnyRoom): room is words.WordsRoom => 'kind' in room && ro
 const isGrid = (room: AnyRoom): room is grid.GridRoom => 'kind' in room && room.kind === 'grid';
 const isDeception = (room: AnyRoom): room is deception.DeceptionRoom => 'kind' in room && room.kind === 'deception';
 const gameOf = (room: AnyRoom): GameId => (isQuest(room) ? 'quest' : isWords(room) ? 'words' : isGrid(room) ? 'grid' : isDeception(room) ? 'deception' : 'mafia');
+/** A host-approved rejoin must never transfer a game's private moderator seat to another phone. */
+const privateModeratorSeat = (room: AnyRoom, seatId: string) => isDeception(room) && room.roles[seatId] === 'scientist';
 /** Whether a game is between games, so the host can switch. */
 const betweenGames = (room: AnyRoom) => room.phase === 'lobby' || room.phase === 'over';
 
@@ -733,6 +735,7 @@ export class RoomObject extends DurableObject<Env> {
       if (seat) {
         if (seat.out === 'banned') return this.turnAway(ws, true);
         if (!isPhoneKey(msg.phone) || seat.phone !== msg.phone) {
+          if (privateModeratorSeat(room, seat.id)) return fail('This seat can only rejoin from its original phone.');
           // A seat whose player is here can only be taken over as a replacement: the host is told they're here, and
           // if they allow it, the player's current phone is signed out.
           const replace = seat.connected && !seat.absent;
@@ -783,7 +786,7 @@ export class RoomObject extends DurableObject<Env> {
       const { seat, replace, test } = asker.att.ask!;
       const member = room.members.find((m) => m.id === seat);
       // A seat whose player has since been banned can't be let back into, even by the host.
-      if (msg.allow !== true || !member || member.out === 'banned' || banFor(room, { name: member.name })) {
+      if (msg.allow !== true || !member || privateModeratorSeat(room, seat) || member.out === 'banned' || banFor(room, { name: member.name })) {
         asker.ws.serializeAttachment({ ...asker.att, ask: undefined } satisfies Attachment);
         asker.ws.send(JSON.stringify({ type: 'error', message: "The host didn't let you back in." }));
         asker.ws.send(JSON.stringify({ type: 'askDone' }));
