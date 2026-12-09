@@ -290,7 +290,7 @@ export function applyDeception(room: DeceptionRoom, id: Id, raw: DeceptionComman
       if (!host) return 'Only the host can do that';
       const a = raw.action;
       if (!a || typeof a !== 'object') return 'Unknown action';
-      if (room.phase !== 'lobby' && room.phase !== 'over' && !isScientist)
+      if (room.phase !== 'lobby' && room.phase !== 'over' && !isScientist && a.kind !== 'lobby')
         return 'Only the original scientist can control this game';
       if (a.kind === 'end') {
         if (room.phase === 'lobby' || room.phase === 'over') return 'Not now';
