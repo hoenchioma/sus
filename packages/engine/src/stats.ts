@@ -10,6 +10,8 @@ import type { Game, PlayerId, Setup, Step, Winner } from './mafia/types';
 import { questBalance } from './quest/balance';
 import { questDeck, questRulesOf, replayQuest, type QuestSetup, type QuestStep } from './quest/game';
 import type { QuestRoom } from './quest/online';
+import type { DeceptionRoom } from './deception/online';
+import type { ClocktowerRoom } from './clocktower/online';
 import { QUEST_ROLES, sideOf } from './quest/roles';
 import { QUEST_RULE_DEFS } from './quest/rules';
 import { MAX_QUEST_PLAYERS, MIN_QUEST_PLAYERS, QUEST_SIDES, QUEST_TABLES, setupTeams } from './quest/tables';
@@ -43,7 +45,7 @@ export interface SeatRecord {
 
 export interface GameRecord {
   id: string;
-  family: 'mafia' | 'quest';
+  family: 'mafia' | 'quest' | 'deception' | 'clocktower';
   /** `phones`: everyone on their phone. `tracker`: one phone, run by the host. */
   source: 'phones' | 'tracker';
   skin: string;
@@ -447,6 +449,84 @@ export function questRoomRecord(room: QuestRoom, meta: Omit<Meta, 'skin' | 'test
 /** A finished one-phone Polashi/Avalon game. */
 export const questTrackerRecord = (setup: QuestSetup, steps: QuestStep[], meta: Meta) =>
   questRecord(meta, { source: 'tracker', setup, steps, endedByHost: false, settings: {}, hostId: null, devices: {} });
+
+/* ---------- Deception and Blood on the Clocktower ---------- */
+
+/** Anonymous result of a phone game, or a meaningful game abandoned before its ending. */
+export function deceptionRoomRecord(room: DeceptionRoom, meta: { endedAt: number }, options: RoomRecordOptions = {}): GameRecord | null {
+  const players = room.members.filter((m) => !!room.roles[m.id]);
+  if (!players.length || !(room.phase === 'over' || (options.unfinished && room.solution))) return null;
+  const index = new Map(players.map((m, i) => [m.id, i]));
+  const seat = (id: string) => index.get(id) ?? null;
+  const winner = room.phase === 'over' && room.winner !== 'abandoned' ? room.winner : null;
+  return {
+    id: room.gameId ?? `${room.code}-${room.createdAt}`, family: 'deception', source: 'phones',
+    skin: 'deception', test: players.some((m) => m.test), startedAt: room.startedAt ?? null,
+    endedAt: meta.endedAt, players: players.length, winner: winner ?? 'none',
+    endReason: winner ? 'win' : options.unfinished ? 'unfinished' : 'host',
+    rounds: room.round, balance: null, settings: { ...room.settings },
+    timeline: {
+      stoppedAt: room.phase === 'over' ? null : { phase: room.phase, round: room.round },
+      solution: room.solution ? { player: seat(players.find((m) => room.roles[m.id] === 'murderer')?.id ?? ''),
+        clue: room.solution.clue, means: room.solution.means } : null,
+      markers: room.tiles.map((t) => ({ tile: t.tile.id, option: t.bullet })),
+      badgesLeft: room.badges.map(seat),
+    },
+    version: RECORD_VERSION,
+    seats: players.map((m, i) => {
+      const role = room.roles[m.id]!;
+      const team = role === 'murderer' || role === 'accomplice' ? 'murderer' : 'investigators';
+      return {
+        seat: i, name: m.name, device: m.device ?? null, host: role === 'scientist', role, team,
+        won: winner === team, survived: null, diedRound: null, diedPhase: null, diedCause: null,
+        stats: { solveAttempts: role === 'investigator' || role === 'witness'
+          ? Number(!room.badges.includes(m.id)) : 0 },
+      };
+    }),
+  };
+}
+
+export function clocktowerRoomRecord(room: ClocktowerRoom, meta: { endedAt: number }, options: RoomRecordOptions = {}): GameRecord | null {
+  const players = room.members.filter((m) => !!room.seats[m.id]);
+  if (!players.length || !(room.phase === 'over' || (options.unfinished && room.day > 0))) return null;
+  const index = new Map(players.map((m, i) => [m.id, i]));
+  const seat = (id: string) => index.get(id) ?? null;
+  const winner = room.phase === 'over' ? room.winner : null;
+  const storyteller = room.members.find((m) => m.id === room.storytellerId);
+  return {
+    id: room.gameId ?? `${room.code}-${room.createdAt}`, family: 'clocktower', source: 'phones',
+    skin: room.script, test: room.members.some((m) => m.test), startedAt: room.startedAt ?? null,
+    endedAt: meta.endedAt, players: players.length + (storyteller ? 1 : 0), winner: winner ?? 'none',
+    endReason: winner ? 'storyteller' : 'unfinished', rounds: room.day, balance: null,
+    settings: { script: room.script, selected: room.selected, outsiderAdjustment: room.outsiderAdjustment },
+    timeline: {
+      stoppedAt: room.phase === 'over' ? null : { phase: room.phase, night: room.night, day: room.day },
+      night: room.night, day: room.day, currentWake: room.wake,
+      choices: Object.fromEntries(Object.entries(room.choices).map(([id, targets]) =>
+        [seat(id), targets.map(seat)])),
+      ballots: room.ballots.map((b) => ({ by: seat(b.by), target: seat(b.target), votes: b.votes })),
+      marked: room.marked ? seat(room.marked) : null,
+    },
+    version: RECORD_VERSION,
+    seats: [
+      ...(storyteller ? [{
+        seat: players.length, name: storyteller.name, device: storyteller.device ?? null,
+        host: true, role: 'storyteller', team: 'storyteller', won: false,
+        survived: null, diedRound: null, diedPhase: null, diedCause: null,
+        stats: {} as Record<string, number>,
+      }] : []),
+      ...players.map((m, i) => {
+        const role = room.seats[m.id]!;
+        return {
+          seat: i, name: m.name, device: m.device ?? null, host: false,
+          role: role.role, team: role.team, won: winner === role.team,
+          survived: role.alive, diedRound: null, diedPhase: null, diedCause: null,
+          stats: { nominationsToday: Number(room.nominators.includes(m.id)) },
+        };
+      }),
+    ],
+  };
+}
 
 /* ---------- one-phone uploads ---------- */
 

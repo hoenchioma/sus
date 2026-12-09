@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { clocktower } from '@sus/engine';
 import { Button, Card, HoldButton, Screen } from '../../components/ui';
 import { BannedScreen, HostRoomControls, JoinNameHint, ShareRoomLink } from '../../components/RoomControls';
+import { TestControls } from '../../components/TestControls';
 import { GamePicker } from '../../components/GamePicker';
 import { useRoom } from '../../lib/room';
 import { familyLabel } from '../../config/games';
@@ -58,6 +59,7 @@ export function ClocktowerPlay({ code }: { code: string }) {
     {menu && <Card className="mb-4 flex flex-col gap-2">
       <ShareRoomLink code={code} lang="en" />
       {storyteller && <HostRoomControls code={code} lang="en" />}
+        {storyteller && <TestControls />}
       {storyteller && (view.phase === 'lobby' || view.phase === 'over') &&
         <GamePicker current="clocktower" onPick={room.switchGame} label="Play another game" />}
       {storyteller && view.phase !== 'lobby' && view.phase !== 'over' && <>

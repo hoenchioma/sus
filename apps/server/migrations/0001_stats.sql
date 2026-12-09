@@ -4,9 +4,9 @@
 
 CREATE TABLE games (
   id TEXT PRIMARY KEY,
-  family TEXT NOT NULL,          -- mafia (Mafia/Werewolf) | quest (Polashi/Avalon)
+  family TEXT NOT NULL,          -- mafia | quest | deception | clocktower
   source TEXT NOT NULL,          -- phones (everyone on their phone) | tracker (one phone, run by the host)
-  skin TEXT NOT NULL,            -- mafia | werewolf | polashi | avalon
+  skin TEXT NOT NULL,            -- mafia | werewolf | polashi | avalon | deception | a Clocktower script
   is_test INTEGER NOT NULL,      -- 1 for the automated test games
   started_at TEXT,               -- ISO 8601, UTC
   ended_at TEXT NOT NULL,
