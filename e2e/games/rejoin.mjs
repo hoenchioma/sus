@@ -103,12 +103,18 @@ export async function play(_browser, base) {
 /** The private moderator seat is never transferable by host approval, even from another phone. */
 async function protectModeratorSeat(base, game, count) {
   const room = await wsRoom(base, { game });
+  const keepAlivePhones = [];
+  const keepAlive = setInterval(() => {
+    for (const p of keepAlivePhones)
+      if (p.socket.readyState === WebSocket.OPEN) room.send(p, { type: 'ping' });
+  }, 10_000);
   try {
     const people = [];
     for (let i = 0; i < count; i++) {
       const joined = await room.open({ name: `Moderator ${i}` });
       if (!joined.ok) throw new Error(`${game}: failed to join moderator test room: ${joined.error}`);
       people.push(joined.p);
+      keepAlivePhones.push(joined.p);
     }
     const host = people[0];
     room.command(host, { type: 'start' });
@@ -119,10 +125,12 @@ async function protectModeratorSeat(base, game, count) {
       throw new Error(`${game}: another phone could request the private moderator seat`);
     host.socket.close();
     const ownPhone = await room.open({ name: host.name, phone: host.phone });
+    keepAlivePhones.push(ownPhone.p);
     if (!ownPhone.ok || ownPhone.p.view.you?.id !== seat)
       throw new Error(`${game}: the original phone could not return to the private moderator seat`);
     // Leave an ordinary player's request pending, then let another player become temporary host.
     const borrowed = await room.open({ name: people[2].name });
+    keepAlivePhones.push(borrowed.p);
     if (!borrowed.asking) throw new Error(`${game}: ordinary rejoin request was not queued`);
     await until(() => ownPhone.p.options?.requests?.some((r) => r.name === people[2].name), `${game} moderator to see the request`);
     const requestId = ownPhone.p.options.requests.find((r) => r.name === people[2].name).id;
@@ -137,6 +145,7 @@ async function protectModeratorSeat(base, game, count) {
     if (!returned.ok || returned.p.view.you?.id !== seat)
       throw new Error(`${game}: the original moderator could not reclaim the host seat`);
   } finally {
+    clearInterval(keepAlive);
     room.close();
   }
 }
