@@ -54,6 +54,7 @@ export async function play(browser, base) {
     await until(() => host.view?.grimoire && player.view?.you?.role, 'private Grimoire and role');
     if (player.view.grimoire || !host.view.grimoire) throw new Error('Grimoire leaked');
     if (await room.attempt(host, { type: 'admin', action: { kind: 'dawn' } })) throw new Error('dawn refused');
+    await until(() => player.view.phase === 'day', 'day on the player phone');
     if (await room.attempt(player, { type: 'nominate', player: phones[2].view.you.id })) throw new Error('nomination refused');
     if (await room.attempt(player, { type: 'vote', yes: true })) throw new Error('vote refused');
     if (await room.attempt(host, { type: 'admin', action: { kind: 'closeVote' } })) throw new Error('closing vote refused');
