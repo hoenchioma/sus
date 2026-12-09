@@ -92,7 +92,34 @@ export async function play(_browser, base) {
     await sleep(300);
     const off = await open({ name: 'Dee', phone: dee.phone });
     if (off.ok || !/taken/.test(off.error ?? '')) throw new Error(`with the option off, a lost token rejoined: ${off.error ?? 'joined'}`);
+    await protectModeratorSeat(base, 'deception', 4);
     return 'the same phone came back by name on its own; another phone needed the host (Deny kept it out, Allow shared the seat); rejoin codes are gone; a kicked player came back by name only to watch; the option off refused a lost token';
+  } finally {
+    room.close();
+  }
+}
+
+/** The private moderator seat is never transferable by host approval, even from another phone. */
+async function protectModeratorSeat(base, game, count) {
+  const room = await wsRoom(base, { game });
+  try {
+    const people = [];
+    for (let i = 0; i < count; i++) {
+      const joined = await room.open({ name: `Moderator ${i}` });
+      if (!joined.ok) throw new Error(`${game}: failed to join moderator test room: ${joined.error}`);
+      people.push(joined.p);
+    }
+    const host = people[0];
+    room.command(host, { type: 'start' });
+    await until(() => host.view?.phase === 'night' || host.view?.phase === 'crime', `${game} to start`);
+    const seat = host.view.you.id;
+    const wrongPhone = await room.open({ name: host.name });
+    if (wrongPhone.asking || wrongPhone.ok || !/original phone/.test(wrongPhone.error ?? ''))
+      throw new Error(`${game}: another phone could request the private moderator seat`);
+    host.socket.close();
+    const ownPhone = await room.open({ name: host.name, phone: host.phone });
+    if (!ownPhone.ok || ownPhone.p.view.you?.id !== seat)
+      throw new Error(`${game}: the original phone could not return to the private moderator seat`);
   } finally {
     room.close();
   }
