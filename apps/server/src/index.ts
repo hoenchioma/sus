@@ -775,14 +775,16 @@ export class RoomObject extends DurableObject<Env> {
     if (!att.playerId) return fail('Join the room first');
 
     if (msg.type === 'roomOptions') {
-      if (att.playerId !== room.hostId || !trustedRoomHost(room, att.playerId)) return fail('Only the original moderator can change that during this game');
+      if (att.playerId !== room.hostId) return fail('Only the host can change that');
+      if (!trustedRoomHost(room, att.playerId)) return fail('Only the original moderator can change that during this game');
       if (typeof msg.rejoinByName !== 'boolean' || msg.rejoinByName === (room.rejoinByName !== false)) return;
       room.rejoinByName = msg.rejoinByName;
       return this.commit();
     }
 
     if (msg.type === 'answerRejoin') {
-      if (att.playerId !== room.hostId || !trustedRoomHost(room, att.playerId)) return fail('Only the original moderator can approve rejoining during this game');
+      if (att.playerId !== room.hostId) return fail('Only the host can let someone back in');
+      if (!trustedRoomHost(room, att.playerId)) return fail('Only the original moderator can approve rejoining during this game');
       if (typeof msg.id !== 'string') return;
       const asker = this.sockets().find((s) => s.att.ask?.id === msg.id);
       if (!asker) return;
@@ -821,7 +823,8 @@ export class RoomObject extends DurableObject<Env> {
     }
     if (msg.type === 'test') {
       if (!isTestRoom(room)) return fail('Test controls only work in a test room');
-      if (att.playerId !== room.hostId || !trustedRoomHost(room, att.playerId)) return fail('Only the original moderator can use test controls during this game');
+      if (att.playerId !== room.hostId) return fail('Only the host can use the test controls');
+      if (!trustedRoomHost(room, att.playerId)) return fail('Only the original moderator can use test controls during this game');
       const error = this.test(ws, room, msg.action, env);
       if (error) fail(error);
       this.dummyMisses = 0;
