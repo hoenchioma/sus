@@ -16,4 +16,5 @@ export * from './core/people';
 export * from './core/bots';
 export * from './core/dummies';
 export * from './core/retired';
+export * as deception from './deception';
 export * as clocktower from './clocktower';

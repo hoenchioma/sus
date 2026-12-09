@@ -1,6 +1,6 @@
 import { familyLabel, type GameFamily } from '../config/games';
 
-export const GAME_FAMILIES: GameFamily[] = ['mafia', 'quest', 'words', 'grid', 'clocktower'];
+export const GAME_FAMILIES: GameFamily[] = ['mafia', 'quest', 'words', 'grid', 'deception', 'clocktower'];
 
 /** The host's switch between the game families; the room, players and TV all stay. */
 export function GamePicker({ current, onPick, label }: { current: GameFamily; onPick: (game: GameFamily) => void; label: string }) {

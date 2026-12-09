@@ -20,6 +20,20 @@ Who is in the game:
 
 ## Games
 
+### Deception: Murder in Hong Kong (phones)
+
+The host can show an animated six-slide how-to presentation on joined phones and the optional TV before dealing.
+
+Four to twelve people join on their own phones. The host is the silent Forensic Scientist. Everyone sees clue and means cards, while the Murderer chooses the answer privately; an optional Accomplice and Witness are available from six players. The Scientist places six scene markers, advances spoken presentations and replaces a scene tile in each later round. Each non-Scientist has one solve attempt, and a correct answer with a Witness triggers the culprits' final Witness guess. An optional TV shows only public evidence. If the Scientist does not return after the host grace period, the room returns to a clean lobby rather than exposing the answer.
+
+| Role | Team | Power |
+|---|---|---|
+| Forensic Scientist | Investigators | Places evidence markers and guides presentations without speaking during discussion. |
+| Murderer | Murderer | Privately chooses one clue and one means from their own cards. |
+| Accomplice | Murderer | Knows the answer and helps mislead investigators. Optional with six or more players. |
+| Witness | Investigators | Knows both culprits but not which is the Murderer. Optional with Accomplice. |
+| Investigator | Investigators | Studies the public cards and evidence, with one solve attempt. |
+
 ### Blood on the Clocktower (phones)
 
 The Storyteller can show an animated six-slide how-to presentation on joined phones and the optional TV before dealing.

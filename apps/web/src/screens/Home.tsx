@@ -15,6 +15,7 @@ const BLURBS: Record<GameFamily, string> = {
   quest: `${gameName('polashi')} and ${gameName('avalon')}: chapters, secret votes and one last guess.`,
   words: `${gameName('words')}: everyone gets the secret word except one impostor. Give a clue, then vote out the bluffer.`,
   grid: `${gameName('grid')}: two teams, 25 words on the TV. Follow your leader's one-word clues to your team's words, and steer clear of the assassin.`,
+  deception: 'A murderer hides a clue and a means among the other cards. The Forensic Scientist points to evidence; everyone has one solve attempt.',
   clocktower: 'A Storyteller guides hidden characters through nights, discussions, nominations and executions across three base scripts.',
 };
 
@@ -63,6 +64,8 @@ export function Home({ canContinue, onContinue, onNew }: { canContinue: boolean;
           <WordsArt className="mb-2" />
         ) : game === 'grid' ? (
           <GridArt className="mb-4 mt-2" />
+        ) : game === 'deception' ? (
+          <div className="mb-4 mt-2 flex h-28 w-28 items-center justify-center rounded-3xl bg-night-700 text-6xl" aria-hidden="true">🔎</div>
         ) : game === 'clocktower' ? (
           <div className="mb-4 mt-2 flex h-28 w-28 items-center justify-center rounded-3xl bg-night-700 text-6xl" aria-hidden="true">🕯️</div>
         ) : (
@@ -125,7 +128,7 @@ export function Home({ canContinue, onContinue, onNew }: { canContinue: boolean;
           {error && <p className="mt-2 text-sm font-bold text-mafia">{error}</p>}
         </div>
 
-        {(game === 'words' || game === 'clocktower') ? (
+        {(game === 'words' || game === 'deception' || game === 'clocktower') ? (
           <p className="px-4 text-center text-sm text-mist">{gameName(game)} is played on everyone's phone, with an optional TV.</p>
         ) : game === 'grid' ? (
           <p className="px-4 text-center text-sm text-mist">{gameName('grid')} is played on a TV, with the host's and the two leaders' phones (or everyone's).</p>
