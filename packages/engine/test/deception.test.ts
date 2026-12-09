@@ -156,17 +156,24 @@ describe('Deception on phones', () => {
     expect(room.tiles[2]?.bullet).toBe(2);
   });
 
-  it('returns to a clean lobby after a scientist connection loss, without handing out the answer', () => {
+  it('preserves the game and answer when the scientist disconnects, then restores control', () => {
     const { room, env, host, send } = setup(4, false);
     const killer = Object.keys(room.roles).find((id) => room.roles[id] === 'murderer')!;
     expect(send(killer, { type: 'crime', clue: 0, means: 0 })).toBeNull();
     room.hostLostAt = env.now - 100_000;
     room.members.find((m) => m.id === host)!.connected = false;
     expect(tickDeception(room, env)).toBe(true);
-    expect(room.phase).toBe('lobby');
+    expect(room.phase).toBe('evidence');
     expect(room.hostId).not.toBe(host);
-    expect(viewDeception(room, room.hostId!).solution).toBeNull();
-    expect(room.roles).toEqual({});
+    const standIn = room.hostId!;
+    expect(viewDeception(room, standIn).solution).toBeNull();
+    expect(room.roles[host]).toBe('scientist');
+    expect(send(standIn, { type: 'admin', action: { kind: 'lobby' } })).toBe('Only the original scientist can control this game');
+    expect(send(standIn, { type: 'admin', action: { kind: 'kick', player: killer } })).toBe('Only the original scientist can control this game');
+    setDeceptionConnected(room, host, true, env.now);
+    expect(room.hostId).toBe(host);
+    expect(viewDeception(room, host).solution).not.toBeNull();
+    expect(send(host, { type: 'bullet', tile: 0, option: 0 })).toBeNull();
   });
 
   it('ending early records no winner', () => {
