@@ -274,7 +274,7 @@ export function applyDeception(room: DeceptionRoom, id: Id, raw: DeceptionComman
     }
     case 'leave': {
       const next = raw.successor ? player(room, raw.successor) : room.members.find((m) => m.id !== id && m.connected && !m.absent);
-      if (host && room.phase !== 'lobby' && room.phase !== 'over') return 'The scientist must finish this game before leaving';
+      if (isScientist && room.phase !== 'lobby' && room.phase !== 'over') return 'The scientist must finish this game before leaving';
       if (host && next?.id === id) return 'Pick another host';
       if (room.phase === 'lobby' || room.phase === 'over') room.members = room.members.filter((m) => m.id !== id);
       else leaveGame(me, env);
@@ -290,6 +290,8 @@ export function applyDeception(room: DeceptionRoom, id: Id, raw: DeceptionComman
       if (!host) return 'Only the host can do that';
       const a = raw.action;
       if (!a || typeof a !== 'object') return 'Unknown action';
+      if (room.phase !== 'lobby' && room.phase !== 'over' && !isScientist && a.kind !== 'end')
+        return 'Only the original scientist can control this game';
       if (a.kind === 'end') {
         if (room.phase === 'lobby' || room.phase === 'over') return 'Not now';
         finish(room, 'abandoned');
@@ -332,13 +334,7 @@ export function applyDeception(room: DeceptionRoom, id: Id, raw: DeceptionComman
 }
 
 export function tickDeception(room: DeceptionRoom, env: Env): boolean {
-  if (room.phase !== 'lobby' && room.phase !== 'over' && room.hostLostAt !== null &&
-      canStandIn(room) && env.now >= room.hostLostAt + HOST_GRACE_MS) {
-    reset(room);
-    tickHost(room, env.now);
-    return true;
-  }
-  return room.phase === 'lobby' || room.phase === 'over' ? tickHost(room, env.now) !== null : false;
+  return tickHost(room, env.now) !== null;
 }
 export function deceptionNextAlarm(room: DeceptionRoom): number | null {
   return room.hostLostAt !== null && canStandIn(room) ? room.hostLostAt + HOST_GRACE_MS : null;
