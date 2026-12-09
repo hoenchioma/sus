@@ -170,6 +170,7 @@ describe('Deception on phones', () => {
     expect(room.roles[host]).toBe('scientist');
     expect(send(standIn, { type: 'admin', action: { kind: 'lobby' } })).toBe('Only the original scientist can control this game');
     expect(send(standIn, { type: 'admin', action: { kind: 'kick', player: killer } })).toBe('Only the original scientist can control this game');
+    expect(send(standIn, { type: 'admin', action: { kind: 'end' } })).toBe('Only the original scientist can control this game');
     setDeceptionConnected(room, host, true, env.now);
     expect(room.hostId).toBe(host);
     expect(viewDeception(room, host).solution).not.toBeNull();

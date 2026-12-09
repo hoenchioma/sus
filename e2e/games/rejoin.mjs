@@ -120,6 +120,21 @@ async function protectModeratorSeat(base, game, count) {
     const ownPhone = await room.open({ name: host.name, phone: host.phone });
     if (!ownPhone.ok || ownPhone.p.view.you?.id !== seat)
       throw new Error(`${game}: the original phone could not return to the private moderator seat`);
+    // Leave an ordinary player's request pending, then let another player become temporary host.
+    const borrowed = await room.open({ name: people[2].name });
+    if (!borrowed.asking) throw new Error(`${game}: ordinary rejoin request was not queued`);
+    await until(() => ownPhone.p.options?.requests?.some((r) => r.name === people[2].name), `${game} moderator to see the request`);
+    const requestId = ownPhone.p.options.requests.find((r) => r.name === people[2].name).id;
+    ownPhone.p.socket.close();
+    const standIn = people[1];
+    await until(() => standIn.view?.you?.isHost === true, `${game} stand-in host`, 75_000);
+    room.send(standIn, { type: 'answerRejoin', id: requestId, allow: true });
+    await until(() => standIn.errors.length > 0, `${game} stand-in approval denial`);
+    if (borrowed.p.view || !/original moderator/.test(standIn.errors.at(-1)))
+      throw new Error(`${game}: stand-in host could approve another player's rejoin`);
+    const returned = await room.open({ name: host.name, phone: host.phone });
+    if (!returned.ok || returned.p.view.you?.id !== seat)
+      throw new Error(`${game}: the original moderator could not reclaim the host seat`);
   } finally {
     room.close();
   }
