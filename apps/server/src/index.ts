@@ -314,6 +314,11 @@ export class RoomObject extends DurableObject<Env> {
     const room = this.room!;
     // Test rooms are never recorded; neither are word-game rounds and grid boards.
     if (isTestRoom(room) || isWords(room) || isGrid(room) || room.phase !== 'over') return null;
+    // Rooms finished before result logging was introduced have no deal id or reliable end time.
+    if ((isDeception(room) || isClocktower(room)) && !room.gameId) {
+      room.recorded = 'legacy:over';
+      return null;
+    }
     // Changes whenever the ending changes, e.g. a host undoes the last vote and it goes the other way.
     const key = isDeception(room) || isClocktower(room)
       ? `${room.gameId}:over:${room.winner}`

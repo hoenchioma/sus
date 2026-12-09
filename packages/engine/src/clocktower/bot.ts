@@ -24,7 +24,8 @@ export const clocktowerBot: GameBot<ClocktowerRoom, ClocktowerCommand> = {
       return { type: 'vote', yes: true };
     }
     if (!seat.alive || room.nominators.includes(id)) return null;
-    const target = pick(Object.keys(room.seats).filter((p) => !room.nominated.includes(p)), env.random);
+    const target = pick(Object.keys(room.seats).filter((p) => !room.nominated.includes(p) &&
+      !room.members.find((m) => m.id === p)?.absent), env.random);
     return target ? { type: 'nominate', player: target } : null;
   },
   advance(room) {

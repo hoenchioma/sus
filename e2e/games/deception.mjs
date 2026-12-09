@@ -54,8 +54,11 @@ export async function play(browser, base) {
     await until(() => phones.every((p) => p.view?.you?.role), 'private roles');
     const murderer = phones.find((p) => p.view.you.role === 'murderer');
     const investigator = phones.find((p) => p.view.you.role === 'investigator');
-    if (!murderer || !investigator || investigator.view.solution) throw new Error('roles or answer leaked');
+    if (!murderer || !investigator) throw new Error('roles missing');
     if (await room.attempt(murderer, { type: 'crime', clue: 0, means: 0 })) throw new Error('crime refused');
+    await until(() => investigator.view.phase === 'evidence' && murderer.view.solution, 'crime and private solution');
+    if (investigator.view.solution || investigator.view.suspects?.length || investigator.view.roles)
+      throw new Error('answer or roles leaked to investigator');
     const answer = { type: 'solve', player: murderer.view.you.id, clue: 0, means: 0 };
     if (await room.attempt(investigator, answer)) throw new Error('correct solve refused');
     await until(() => host.view.phase === 'over' && host.view.winner === 'investigators', 'investigator win');

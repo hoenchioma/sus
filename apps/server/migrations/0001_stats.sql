@@ -11,9 +11,9 @@ CREATE TABLE games (
   started_at TEXT,               -- ISO 8601, UTC
   ended_at TEXT NOT NULL,
   players INTEGER NOT NULL,
-  winner TEXT NOT NULL,          -- mafia: village | mafia | serialKiller | jester | draw; quest: good | evil; none = stopped by the host, or unfinished
-  end_reason TEXT NOT NULL,      -- mafia: win | jester | host; quest: chapters | rejections | guessed | missed | host; both: unfinished (given up mid-game)
-  rounds INTEGER NOT NULL,       -- mafia: nights played; quest: chapters played
+  winner TEXT NOT NULL,          -- mafia: village | mafia | serialKiller | jester | draw; quest/clocktower: good | evil; deception: investigators | murderer; none = stopped by the host, or unfinished
+  end_reason TEXT NOT NULL,      -- mafia: win | jester | host; quest: chapters | rejections | guessed | missed | host; deception: win | host; clocktower: storyteller; all: unfinished (given up mid-game)
+  rounds INTEGER NOT NULL,       -- mafia: nights played; quest: chapters played; deception: evidence round; clocktower: days played
   balance REAL,                  -- the setup screen's balance score (positive favours the village / good side)
   phone_code TEXT,               -- device code of the phone that ran a one-phone game, or of the host's phone
   settings TEXT NOT NULL,        -- JSON: roles and house rules in effect
@@ -28,7 +28,7 @@ CREATE TABLE game_players (
   device_code TEXT,              -- null in one-phone games
   is_host INTEGER NOT NULL,
   role TEXT NOT NULL,
-  team TEXT NOT NULL,            -- mafia: village | mafia | neutral; quest: good | evil
+  team TEXT NOT NULL,            -- mafia: village | mafia | neutral; quest/clocktower: good | evil; deception: investigators | murderer; Storyteller: storyteller
   won INTEGER NOT NULL,
   survived INTEGER,              -- mafia only
   died_round INTEGER,
