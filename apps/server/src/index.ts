@@ -26,6 +26,7 @@ import {
   words,
   grid,
   deception,
+  clocktower,
   RELOAD_TV,
   reloadToken,
   reopenRetiredRoom,
@@ -40,20 +41,25 @@ import {
 } from '@sus/engine';
 import { isDeviceId, saveRecord, statsReady, uploadsToday, UPLOADS_PER_DAY, type StatsEnv } from './stats';
 
-type AnyRoom = Room | quest.QuestRoom | words.WordsRoom | grid.GridRoom | deception.DeceptionRoom;
-type GameId = 'mafia' | 'quest' | 'words' | 'grid' | 'deception';
-const GAME_IDS: readonly GameId[] = ['mafia', 'quest', 'words', 'grid', 'deception'];
+type AnyRoom = Room | quest.QuestRoom | words.WordsRoom | grid.GridRoom | deception.DeceptionRoom | clocktower.ClocktowerRoom;
+type GameId = 'mafia' | 'quest' | 'words' | 'grid' | 'deception' | 'clocktower';
+const GAME_IDS: readonly GameId[] = ['mafia', 'quest', 'words', 'grid', 'deception', 'clocktower'];
 
 const isQuest = (room: AnyRoom): room is quest.QuestRoom => 'kind' in room && room.kind === 'quest';
 const isWords = (room: AnyRoom): room is words.WordsRoom => 'kind' in room && room.kind === 'words';
 const isGrid = (room: AnyRoom): room is grid.GridRoom => 'kind' in room && room.kind === 'grid';
 const isDeception = (room: AnyRoom): room is deception.DeceptionRoom => 'kind' in room && room.kind === 'deception';
-const gameOf = (room: AnyRoom): GameId => (isQuest(room) ? 'quest' : isWords(room) ? 'words' : isGrid(room) ? 'grid' : isDeception(room) ? 'deception' : 'mafia');
+const isClocktower = (room: AnyRoom): room is clocktower.ClocktowerRoom => 'kind' in room && room.kind === 'clocktower';
+const gameOf = (room: AnyRoom): GameId => (isQuest(room) ? 'quest' : isWords(room) ? 'words' : isGrid(room) ? 'grid' : isDeception(room) ? 'deception' : isClocktower(room) ? 'clocktower' : 'mafia');
 /** A host-approved rejoin must never transfer a game's private moderator seat to another phone. */
-const privateModeratorSeat = (room: AnyRoom, seatId: string) => isDeception(room) && room.roles[seatId] === 'scientist';
-/** A temporary host cannot exercise room privileges while the Scientist is away. */
+const privateModeratorSeat = (room: AnyRoom, seatId: string) =>
+  (isDeception(room) && room.roles[seatId] === 'scientist') ||
+  (isClocktower(room) && room.storytellerId === seatId);
+/** Temporary hosts cannot exercise room privileges while a game's moderator is away. */
 const trustedRoomHost = (room: AnyRoom, id: string) =>
-  betweenGames(room) || !isDeception(room) || room.roles[id] === 'scientist';
+  betweenGames(room) ||
+  (isDeception(room) ? room.roles[id] === 'scientist' :
+    isClocktower(room) ? room.storytellerId === id : true);
 /** Whether a game is between games, so the host can switch. */
 const betweenGames = (room: AnyRoom) => room.phase === 'lobby' || room.phase === 'over';
 
@@ -68,10 +74,12 @@ const games = {
           ? grid.joinGrid(room, name, env)
           : isDeception(room)
             ? deception.joinDeception(room, name, env)
-            : join(room, name, env),
+            : isClocktower(room)
+              ? clocktower.joinClocktower(room, name, env)
+          : join(room, name, env),
   /** In-game players whose phones are offline: the game is waiting for them, and the host is told. */
   offline: (room: AnyRoom) =>
-    isQuest(room) ? quest.questOffline(room) : isWords(room) ? words.wordsOffline(room) : isGrid(room) ? grid.gridOffline(room) : isDeception(room) ? deception.deceptionOffline(room) : mafiaOffline(room),
+    isQuest(room) ? quest.questOffline(room) : isWords(room) ? words.wordsOffline(room) : isGrid(room) ? grid.gridOffline(room) : isDeception(room) ? deception.deceptionOffline(room) : isClocktower(room) ? clocktower.clocktowerOffline(room) : mafiaOffline(room),
   connected: (room: AnyRoom, id: string, on: boolean, now: number) =>
     isQuest(room)
       ? quest.setQuestConnected(room, id, on, now)
@@ -81,7 +89,9 @@ const games = {
           ? grid.setGridConnected(room, id, on, now)
           : isDeception(room)
             ? deception.setDeceptionConnected(room, id, on, now)
-            : setConnected(room, id, on, now),
+            : isClocktower(room)
+              ? clocktower.setClocktowerConnected(room, id, on, now)
+          : setConnected(room, id, on, now),
   apply: (room: AnyRoom, id: string, cmd: unknown, env: GameEnv) =>
     isQuest(room)
       ? quest.applyQuest(room, id, cmd as quest.QuestCommand, env)
@@ -91,11 +101,13 @@ const games = {
           ? grid.applyGrid(room, id, cmd as grid.GridCommand, env)
           : isDeception(room)
             ? deception.applyDeception(room, id, cmd as deception.DeceptionCommand, env)
-            : apply(room, id, cmd as Command, env),
+            : isClocktower(room)
+              ? clocktower.applyClocktower(room, id, cmd as clocktower.ClocktowerCommand, env)
+          : apply(room, id, cmd as Command, env),
   tick: (room: AnyRoom, env: GameEnv) =>
-    isQuest(room) ? quest.tickQuest(room, env) : isWords(room) ? words.tickWords(room, env) : isGrid(room) ? grid.tickGrid(room, env) : isDeception(room) ? deception.tickDeception(room, env) : tick(room, env),
+    isQuest(room) ? quest.tickQuest(room, env) : isWords(room) ? words.tickWords(room, env) : isGrid(room) ? grid.tickGrid(room, env) : isDeception(room) ? deception.tickDeception(room, env) : isClocktower(room) ? clocktower.tickClocktower(room, env) : tick(room, env),
   alarm: (room: AnyRoom) =>
-    isQuest(room) ? quest.questNextAlarm(room) : isWords(room) ? words.wordsNextAlarm(room) : isGrid(room) ? grid.gridNextAlarm(room) : isDeception(room) ? deception.deceptionNextAlarm(room) : nextAlarm(room),
+    isQuest(room) ? quest.questNextAlarm(room) : isWords(room) ? words.wordsNextAlarm(room) : isGrid(room) ? grid.gridNextAlarm(room) : isDeception(room) ? deception.deceptionNextAlarm(room) : isClocktower(room) ? clocktower.clocktowerNextAlarm(room) : nextAlarm(room),
   view: (room: AnyRoom, viewer: string) =>
     isQuest(room)
       ? quest.viewQuest(room, viewer)
@@ -105,12 +117,14 @@ const games = {
           ? grid.viewGrid(room, viewer)
           : isDeception(room)
             ? deception.viewDeception(room, viewer)
-            : viewFor(room, viewer),
+            : isClocktower(room)
+              ? clocktower.viewClocktower(room, viewer)
+          : viewFor(room, viewer),
 };
 
 /**
  * Each game's dummy players for test rooms (see packages/engine/src/core/bots.ts). Adding a game's bot here is all the
- * test-room code needs: dummies, Finish this step and Jump to… work through it.
+ * test-room code needs: dummies, Finish this step and Jump to. work through it.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const BOTS: { [G in GameId]?: GameBot<any, any> } = {
@@ -151,7 +165,7 @@ type TestAction =
 const dummyDelay = () => 1000 + Math.floor(Math.random() * 1500);
 /** Dummy moves in a row the game refused before the dummies stop until something else happens in the room. */
 const MAX_DUMMY_MISSES = 5;
-/** The least time between two "Finish this step" or "Jump to…" in one room. */
+/** The least time between two "Finish this step" or "Jump to." in one room. */
 const HEAVY_TEST_GAP_MS = 1500;
 
 /** A fresh lobby of the given game holding the room's people, or why they don't fit. */
@@ -160,6 +174,7 @@ function roomFor(game: GameId, people: AnyRoom): AnyRoom | string {
   if (game === 'words') return words.wordsRoomWithPeople(people);
   if (game === 'grid') return grid.gridRoomWithPeople(people);
   if (game === 'deception') return deception.deceptionRoomWithPeople(people);
+  if (game === 'clocktower') return clocktower.clocktowerRoomWithPeople(people);
   return roomWithPeople(people);
 }
 
@@ -237,7 +252,7 @@ export class RoomObject extends DurableObject<Env> {
   private storageFull = false;
   /** Test rooms: when the next dummy moves (memory only; after a restart the next save schedules it again). */
   private dummyAt: number | null = null;
-  /** Until when the last "Finish this step" or "Jump to…" keeps the next one waiting. */
+  /** Until when the last "Finish this step" or "Jump to." keeps the next one waiting. */
   private busyUntil = 0;
   /** Test rooms: dummy moves refused in a row (a bot bug); past a few, the dummies wait for something else to happen. */
   private dummyMisses = 0;
@@ -294,7 +309,7 @@ export class RoomObject extends DurableObject<Env> {
   private finishedGame(): GameRecord | null {
     const room = this.room!;
     // Test rooms are never recorded; neither are word-game rounds and grid boards.
-    if (isTestRoom(room) || isWords(room) || isGrid(room) || isDeception(room) || room.phase !== 'over') return null;
+    if (isTestRoom(room) || isWords(room) || isGrid(room) || isDeception(room) || isClocktower(room) || room.phase !== 'over') return null;
     // Changes whenever the ending changes, e.g. a host undoes the last vote and it goes the other way.
     const key = `${room.gameId}:${hashOf(JSON.stringify(room.steps))}`;
     // Rooms recorded before the key above existed hold `gameId:stepCount`; treat those as recorded too.
@@ -620,7 +635,9 @@ export class RoomObject extends DurableObject<Env> {
               ? grid.createGridRoom(code, Date.now())
               : game === 'deception'
                 ? deception.createDeceptionRoom(code, Date.now())
-                : createRoom(code, Date.now());
+                : game === 'clocktower'
+                  ? clocktower.createClocktowerRoom(code, Date.now())
+              : createRoom(code, Date.now());
       // Only ever set here, when the room is made: a normal room never becomes a test room.
       if (test === true) (this.room as RoomPeople).test = true;
       await this.save();
@@ -1032,3 +1049,5 @@ export default {
     return env.ASSETS.fetch(request);
   },
 } satisfies ExportedHandler<Env>;
+
+
