@@ -64,6 +64,8 @@ export function DeceptionPlay({ code }: { code: string }) {
           <GamePicker current="deception" onPick={room.switchGame} label="Play another game" />}
         {host && role === 'scientist' && view.phase !== 'lobby' && view.phase !== 'over' &&
           <Button tone="danger" onClick={() => confirm('End this game?') && send({ type: 'admin', action: { kind: 'end' } })}>End game</Button>}
+        {host && role !== 'scientist' && view.phase !== 'lobby' && view.phase !== 'over' &&
+          <Button tone="danger" onClick={() => confirm('Abandon this game and return to the lobby?') && send({ type: 'admin', action: { kind: 'lobby' } })}>Abandon game</Button>}
         {!host || role !== 'scientist' || view.phase === 'lobby' || view.phase === 'over' ?
           <Button tone="ghost" onClick={() => { send({ type: 'leave' }); location.assign('/'); }}>Leave room</Button> :
           <p className="text-sm text-mist">The scientist stays until the game ends.</p>}

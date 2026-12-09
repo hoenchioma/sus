@@ -24,7 +24,7 @@ Who is in the game:
 
 The host can show an animated six-slide how-to presentation on joined phones and the optional TV before dealing.
 
-Four to twelve people join on their own phones. The host is the silent Forensic Scientist. Everyone sees clue and means cards, while the Murderer chooses the answer privately; an optional Accomplice and Witness are available from six players. The Scientist places six scene markers, advances spoken presentations and replaces a scene tile in each later round. Each non-Scientist has one solve attempt, and a correct answer with a Witness triggers the culprits' final Witness guess. An optional TV shows only public evidence. If the Scientist disconnects, the game and answer stay private and the other players wait for the Scientist's original phone to return. A stand-in cannot take over moderation.
+Four to twelve people join on their own phones. The host is the silent Forensic Scientist. Everyone sees clue and means cards, while the Murderer chooses the answer privately; an optional Accomplice and Witness are available from six players. The Scientist places six scene markers, advances spoken presentations and replaces a scene tile in each later round. Each non-Scientist has one solve attempt, and a correct answer with a Witness triggers the culprits' final Witness guess. An optional TV shows only public evidence. If the Scientist disconnects, the game and answer stay private until the original phone returns. A stand-in cannot moderate, but may explicitly abandon the game back to the lobby without revealing the answer.
 
 | Role | Team | Power |
 |---|---|---|
