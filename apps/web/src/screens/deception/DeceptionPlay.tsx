@@ -62,7 +62,7 @@ export function DeceptionPlay({ code }: { code: string }) {
         {host && <HostRoomControls code={code} lang="en" />}
         {host && (view.phase === 'lobby' || view.phase === 'over') &&
           <GamePicker current="deception" onPick={room.switchGame} label="Play another game" />}
-        {host && view.phase !== 'lobby' && view.phase !== 'over' &&
+        {host && role === 'scientist' && view.phase !== 'lobby' && view.phase !== 'over' &&
           <Button tone="danger" onClick={() => confirm('End this game?') && send({ type: 'admin', action: { kind: 'end' } })}>End game</Button>}
         {!host || role !== 'scientist' || view.phase === 'lobby' || view.phase === 'over' ?
           <Button tone="ghost" onClick={() => { send({ type: 'leave' }); location.assign('/'); }}>Leave room</Button> :
