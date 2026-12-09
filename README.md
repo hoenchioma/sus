@@ -20,6 +20,20 @@ Who is in the game:
 
 ## Games
 
+### Deception: Murder in Hong Kong (phones)
+
+The host can show an animated six-slide how-to presentation on joined phones and the optional TV before dealing.
+
+Four to twelve people join on their own phones. The host is the silent Forensic Scientist. Everyone sees clue and means cards, while the Murderer chooses the answer privately; an optional Accomplice and Witness are available from six players. The Scientist places six scene markers, advances spoken presentations and replaces a scene tile in each later round. Each non-Scientist has one solve attempt, and a correct answer with a Witness triggers the culprits' final Witness guess. An optional TV shows only public evidence. If the Scientist disconnects, the game and answer stay private until the original phone returns. A stand-in cannot moderate, but may explicitly abandon the game back to the lobby without revealing the answer.
+
+| Role | Team | Power |
+|---|---|---|
+| Forensic Scientist | Investigators | Places evidence markers and guides presentations without speaking during discussion. |
+| Murderer | Murderer | Privately chooses one clue and one means from their own cards. |
+| Accomplice | Murderer | Knows the answer and helps mislead investigators. Optional with six or more players. |
+| Witness | Investigators | Knows both culprits but not which is the Murderer. Optional with Accomplice. |
+| Investigator | Investigators | Studies the public cards and evidence, with one solve attempt. |
+
 ### Mafia / Werewolf
 
 A hidden team kills one player each night; everyone else talks it out by day and votes someone out. The town wins by removing every killer. The Mafia wins once it matches the rest in number, but only after any Serial Killer is dead. If nobody survives, it's a draw. For 5+ players (up to 20 on phones). The setup screen suggests a balanced mix for the player count and scores any mix you pick.
